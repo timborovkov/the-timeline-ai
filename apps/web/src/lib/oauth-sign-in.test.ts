@@ -6,7 +6,6 @@ import {
   createOAuthRegistrationAttempt,
   decideOAuthSignIn,
   googleSignInAuthorizationParams,
-  googleSignInRequestsDriveAccess,
   googleSignInScopeList,
   GOOGLE_SIGN_IN_SCOPES,
   isGitHubEmailVerified,
@@ -45,7 +44,9 @@ describe('Google sign-in scopes', () => {
     const params = googleSignInAuthorizationParams();
     expect(params.scope.split(' ')).toEqual([...GOOGLE_SIGN_IN_SCOPES]);
     expect(googleSignInScopeList(params.scope).sort()).toEqual(['email', 'openid', 'profile']);
-    expect(googleSignInRequestsDriveAccess(params.scope)).toBe(false);
+    expect(
+      googleSignInScopeList(params.scope).some((scope) => scope.toLowerCase().includes('drive')),
+    ).toBe(false);
     expect(params.include_granted_scopes).toBe('false');
     expect(params).not.toHaveProperty('access_type');
     expect(params).not.toHaveProperty('prompt');
@@ -53,14 +54,6 @@ describe('Google sign-in scopes', () => {
     expect(GOOGLE_SIGN_IN_SCOPES).not.toContain(
       'https://www.googleapis.com/auth/drive.metadata.readonly',
     );
-  });
-
-  it('detects Drive scopes if they are mixed into an authorize URL', () => {
-    expect(
-      googleSignInRequestsDriveAccess(
-        'openid email profile https://www.googleapis.com/auth/drive.readonly',
-      ),
-    ).toBe(true);
   });
 });
 
@@ -75,6 +68,26 @@ describe('isGoogleEmailVerified', () => {
 });
 
 describe('GitHub account email', () => {
+  it('rejects failed or malformed identity responses before reading email addresses', async () => {
+    for (const response of [
+      Response.json({ message: 'private detail' }, { status: 401 }),
+      Response.json({ login: 'missing-id' }),
+    ]) {
+      let calls = 0;
+      await expect(
+        readGitHubOAuthProfile({
+          accessToken: 'synthetic',
+          fetchImpl: (_url, init) => {
+            calls++;
+            expect(init?.signal).toBeInstanceOf(AbortSignal);
+            expect(init?.redirect).toBe('error');
+            return Promise.resolve(response);
+          },
+        }),
+      ).rejects.toThrow('GitHub identity');
+      expect(calls).toBe(1);
+    }
+  });
   it('prefers a verified primary address and ignores unverified emails', () => {
     expect(
       selectGitHubAccountEmail([
@@ -356,7 +369,7 @@ describe('authenticationMethod', () => {
 
 describe('oauthSignInErrorMessage', () => {
   it('explains linking denials without confirming whether an account exists', () => {
-    expect(oauthSignInErrorMessage('OAuthAccountNotLinked')).toMatch(/verify/i);
+    expect(oauthSignInErrorMessage('OAuthAccountNotLinked')).toMatch(/original sign-in method/i);
     expect(oauthSignInErrorMessage('AccessDenied')).toMatch(/never linked automatically/i);
     expect(oauthSignInErrorMessage('OAuthCallback')).toMatch(/cancelled/i);
     expect(oauthSignInErrorMessage(undefined)).toBeNull();

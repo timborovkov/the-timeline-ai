@@ -1,8 +1,10 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
+import type { ZodType } from 'zod';
 
 import { resetEnvForTests } from '#src/env.js';
+import type { ChatStructuredInput, ChatStructuredResult } from '#src/llm/chat.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { buildTimelineMoments, type TimelineMomentEvent } from '#src/timeline-moments/index.js';
 import {
@@ -14,8 +16,6 @@ import {
   timelineMomentPresentationEligibility,
 } from '#src/timeline-moments/presentation.js';
 
-import type { ChatStructuredInput, ChatStructuredResult } from '#src/llm/chat.js';
-import type { ZodType } from 'zod';
 const ENV_BACKUP = { ...process.env };
 const liveOpenRouterIt =
   ENV_BACKUP.OPENROUTER_API_KEY && ENV_BACKUP.OPENROUTER_LIVE_TESTS === '1' ? it : it.skip;
@@ -451,7 +451,7 @@ describe('timeline moment AI presentation', () => {
           event({
             id: 'message-a',
             source: 'telegram',
-            contentText: 'Can we meet at 16:20 to review AuditAI timeline moments?',
+            contentText: 'Can we meet at 16:20 to review CedarAI timeline moments?',
             sourceMetadata: { tg_chat_id: 'chat-a', tg_sender_name: 'Ada' },
           }),
           event({
@@ -494,7 +494,7 @@ describe('timeline moment AI presentation', () => {
       const presentedText =
         `${result.suggestion.title} ${result.suggestion.summary}`.toLocaleLowerCase();
       expect(presentedText).toContain('16:20');
-      expect(presentedText).toMatch(/auditai|timeline|screenshot/);
+      expect(presentedText).toMatch(/cedarai|timeline|screenshot/);
     },
     60_000,
   );

@@ -1,10 +1,9 @@
 import { type Db, notifications, objectNoteMentions, teamMembers, users } from '@timeline/db';
 import { and, eq, isNull } from 'drizzle-orm';
 
+import type { ActorKind } from '#src/objects/identity-facets.js';
 import { actorDisplayName, parseMentions, type MentionMember } from '#src/objects/mentions.js';
 import { buildObjectDiscussionAgentContext } from '#src/objects/object-discussion-context.js';
-
-import type { ActorKind } from '#src/objects/identity-facets.js';
 
 const MENTION_EXCERPT_LENGTH = 180;
 
@@ -120,9 +119,10 @@ export async function pingObjectDiscussionAgent(input: {
     import('#src/conversation-surfaces/object-discussion.js'),
   ]);
   const { withTeam } = await import('#src/team-scope.js');
+  const scope = withTeam(input.db, input.teamId, input.userId);
   const adapter = createObjectDiscussionDeliveryAdapter({
     postComment: async (text) => {
-      await withTeam(input.db, input.teamId, input.userId).objects.createNote({
+      await scope.objects.createNote({
         entityId: input.entityId,
         body: text,
         authorUserId: null,
@@ -132,9 +132,7 @@ export async function pingObjectDiscussionAgent(input: {
     },
   });
   const objectContext = await buildObjectDiscussionAgentContext({
-    db: input.db,
-    teamId: input.teamId,
-    userId: input.userId,
+    scope,
     entityId: input.entityId,
   });
   await acceptDirectAgentTurn(

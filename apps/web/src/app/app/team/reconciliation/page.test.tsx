@@ -41,6 +41,11 @@ await vi.mock(
   () => import('@/app/actions/reconciliation'),
 );
 await vi.mock(
+  import.meta.resolve('@/lib/app-region'),
+  () => ({ readAppRegion: () => Promise.resolve({ locale: 'en-US', timezone: 'UTC' }) }),
+  () => import('@/lib/app-region'),
+);
+await vi.mock(
   import.meta.resolve('@/lib/auth'),
   () => ({ auth: fakes.auth }),
   () => import('@/lib/auth'),
@@ -171,7 +176,7 @@ describe('ReconciliationDashboardPage', () => {
   });
 
   it('tells members the dashboard is admins only without loading the snapshot', async () => {
-    fakes.requireMembership.mockRejectedValueOnce(new Error('Requires admin role'));
+    fakes.requireMembership.mockResolvedValueOnce('member');
 
     const html = renderToStaticMarkup(
       await ReconciliationDashboardPage({ searchParams: Promise.resolve({}) }),

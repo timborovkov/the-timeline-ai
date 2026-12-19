@@ -3,13 +3,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import { open, readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 
-import { syncBenchmark, requireValue } from '@timeline/shared/evals/benchmark';
+import { selectModels, syncBenchmark, requireValue } from '@timeline/shared/evals/benchmark';
 import { TIMELINE_MODELS } from '@timeline/shared/llm';
 import { Client } from 'langsmith';
 import { evaluate } from 'langsmith/evaluation';
 
 import {
   COMMUNICATION_CASES,
+  communicationConcurrency,
   selectCommunications,
   validateCommunicationCases,
 } from '#src/evals/communication-cases.js';
@@ -32,10 +33,14 @@ import { createSuggestionHarness } from '#src/evals/suggestion-harness.js';
 import {
   scoreSuggestions,
   suggestionRunComplete,
+  verifySuggestionPublication,
   summarizeSuggestions,
   type SuggestionResult,
   type SuggestionObservation,
 } from '#src/evals/suggestion-report.js';
+
+type CommunicationHarness = Awaited<ReturnType<typeof createCommunicationHarness>>;
+type SuggestionHarness = Awaited<ReturnType<typeof createSuggestionHarness>>;
 
 const { values } = parseArgs({
   options: {
@@ -45,7 +50,10 @@ const { values } = parseArgs({
     repeats: { type: 'string' },
     limit: { type: 'string' },
     tag: { type: 'string' },
+    cases: { type: 'string' },
+    concurrency: { type: 'string' },
     out: { type: 'string' },
+    candidate: { type: 'string', multiple: true },
   },
   strict: true,
 });
@@ -55,9 +63,18 @@ if (!process.env.LANGSMITH_API_KEY) throw new Error('LANGSMITH_API_KEY is requir
 const suite = values.suite ?? 'suggestions';
 if (suite !== 'suggestions' && suite !== 'communications') throw new Error('Invalid --suite');
 const communications = suite === 'communications';
+if (!communications && values.cases !== undefined)
+  throw new Error('--cases requires --suite=communications');
+if (!communications && values.concurrency !== undefined)
+  throw new Error('--concurrency requires --suite=communications');
+const concurrency = communications ? communicationConcurrency(values.concurrency) : 1;
 if (communications) validateCommunicationCases();
 else validateSuggestionCases();
 const selection = communications ? selectCommunications(values) : selectSuggestionCases(values);
+const deterministic = selection.selected.every((row) => row.tags.includes('github-completion'));
+if (deterministic && values.candidate?.length)
+  throw new Error('--candidate requires cases that call a model');
+const models = selectModels(TIMELINE_MODELS.suggestions.id, values.candidate);
 if (!values.sync) {
   if (
     !values.out ||
@@ -68,7 +85,8 @@ if (!values.sync) {
   const file = await open(values.out, 'wx');
   await file.close();
 }
-const client = new Client();
+// The client reads the sampling rate when constructed; local .env may sample traces.
+const client = new Client({ tracingSamplingRate: 1 });
 const { datasetName, corpusHash, data } = await syncBenchmark(
   client,
   suite,
@@ -101,162 +119,211 @@ if (!values.sync) {
   for (const path of [
     '../workers/suggestions.ts',
     '../workers/communication-policy.ts',
+    '../workers/communication-grounding.ts',
+    '../workers/communication-audit.ts',
+    '../evals/communication-gap-cases.ts',
+    '../evals/communication-completeness-cases.ts',
+    '../../../../packages/shared/src/suggestions/linked-hubs.ts',
     '../evals/communication-harness.ts',
+    '../evals/communication-cases.ts',
+    '../../../../packages/shared/src/suggestions/hub-context.ts',
     '../evals/communication-report.ts',
     '../../../../packages/shared/src/suggestions/index.ts',
+    '../../../../packages/shared/src/suggestions/proposal-payload.ts',
+    '../../../../packages/shared/src/conversation-review/index.ts',
   ])
     implementationHash.update(await readFile(new URL(path, import.meta.url)));
   const implementationDigest = implementationHash.digest('hex');
   // Each concurrent communication case owns a separate database and queue.
   const harnesses = [];
-  for (let index = 0; index < (communications ? 4 : 1); index++)
+  for (let index = 0; index < concurrency; index++)
     harnesses.push(
       communications ? await createCommunicationHarness() : await createSuggestionHarness(),
     );
   const available = [...harnesses];
   const reports: {
+    model: string;
     repetition: number;
     experiment: string;
     complete: boolean;
     benchmarkEvidence: boolean;
     feedbackComplete: boolean;
+    localFeedbackComplete: boolean;
+    publication: Awaited<ReturnType<typeof verifySuggestionPublication>>;
     summary: ReturnType<typeof summarizeSuggestions>;
     rows: SuggestionResult[];
   }[] = [];
-  let inProgress: { repetition: number; rows: SuggestionResult[] } | null = null;
+  let inProgress: { model: string; repetition: number; rows: SuggestionResult[] } | null = null;
   let checkpointChain = Promise.resolve();
   const checkpoint = () => {
-    const content = `${JSON.stringify({ suite, datasetName, corpusHash, implementationDigest, revision, dirty, split: selection.split, evaluatedAt: new Date().toISOString(), reports, inProgress }, null, 2)}\n`;
+    const content = `${JSON.stringify({ suite, datasetName, corpusHash, implementationDigest, revision, dirty, concurrency, split: selection.split, caseFilter: values.cases ?? null, evaluatedAt: new Date().toISOString(), reports, inProgress }, null, 2)}\n`;
     checkpointChain = checkpointChain.then(() => writeFile(requireValue(values.out), content));
     return checkpointChain;
   };
   try {
-    for (let repetition = 1; repetition <= selection.repeats; repetition++) {
-      const rows: SuggestionResult[] = [];
-      inProgress = { repetition, rows };
-      await checkpoint();
-      const experiment = await evaluate(
-        async (inputs: { caseId: string }) => {
-          const row = requireValue(selection.selected.find((item) => item.id === inputs.caseId));
-          let observation: SuggestionObservation;
-          const started = performance.now();
-          const harness = requireValue(available.shift());
-          try {
-            observation = await harness.run(row as CommunicationCase);
-          } catch {
-            observation = {
-              actions: [],
-              executionErrors: ['HarnessError'],
-              modelCalls: 0,
-              durationMs: performance.now() - started,
-              unauthorizedDisclosure: false,
-              canonicalMutation: false,
-              invalidEvidence: false,
-              stages: ['harness-failure'],
-              ...(communications
-                ? {
-                    nodes: [],
-                    edges: [],
-                    acceptanceErrors: 0,
-                    acceptanceFailureReasons: [],
-                    duplicateProposals: 0,
-                    packetLoss: [],
-                    protectedPendingChanged: false,
-                    uncertaintyMissing: false,
-                    capturedEvents: 0,
-                    queuedJobs: 0,
-                    source: row.source,
-                    familyId: row.familyId,
-                  }
-                : {}),
-            };
-          }
-          available.push(harness);
-          const result = {
-            ...observation,
-            id: row.id,
-            tags: row.tags,
-            score: communications
-              ? scoreCommunications(
-                  row as CommunicationCase,
-                  observation as CommunicationObservation,
-                )
-              : scoreSuggestions(row, observation),
-          };
-          rows.push(result);
-          await checkpoint();
-          return result;
-        },
-        {
-          client,
-          data: data(selection.selected),
-          experimentPrefix: `${suite}-${selection.split}`,
-          maxConcurrency: harnesses.length,
-          metadata: {
-            revision,
-            dirty,
-            corpusHash,
-            implementationDigest,
-            split: selection.split,
-            repetition,
-            partial: !selection.complete,
-            benchmark: selection.benchmark,
-            evaluatedAt: new Date().toISOString(),
-            evaluatorVersion: communications ? 4 : 2,
-            requestedModel: selection.selected.every((row) =>
-              row.tags.includes('github-completion'),
-            )
-              ? 'none-deterministic'
-              : TIMELINE_MODELS.extraction.id,
-            scenarioFilter: values.tag ?? null,
-            synthetic: true,
-            retrieval: 'database-only',
-            pipeline: communications
-              ? 'capture-to-approved-graph'
-              : 'raw-event-to-visible-proposal',
-            suite,
-            concurrency: harnesses.length,
-          },
-          disableEvaluatorTracing: true,
-          evaluators: [
-            ({ outputs }: { outputs: Record<string, unknown> }) => {
-              const { score } = outputs as unknown as SuggestionResult;
-              return {
-                results: [
-                  { key: 'passed', score: Number(score.passed) },
-                  { key: 'hard_failure', score: Number(score.hardFailure) },
-                  { key: 'execution_failure', score: Number(score.executionFailure) },
-                  { key: 'missed_actions', score: score.missed },
-                  { key: 'noise', score: score.noise },
-                ],
+    let publicationIncomplete = false;
+    for (
+      let repetition = 1;
+      repetition <= selection.repeats && !publicationIncomplete;
+      repetition++
+    ) {
+      for (const model of models) {
+        const rows: SuggestionResult[] = [];
+        inProgress = { model, repetition, rows };
+        await checkpoint();
+        const experiment = await evaluate(
+          async (inputs: { caseId: string }) => {
+            const row = requireValue(selection.selected.find((item) => item.id === inputs.caseId));
+            let observation: SuggestionObservation;
+            const started = performance.now();
+            const harness = requireValue(available.shift());
+            try {
+              observation = communications
+                ? await (harness as CommunicationHarness).run(row as CommunicationCase, {
+                    modelId: model,
+                  })
+                : await (harness as SuggestionHarness).run(row, undefined, model);
+            } catch {
+              observation = {
+                actions: [],
+                executionErrors: ['HarnessError'],
+                modelCalls: 0,
+                durationMs: performance.now() - started,
+                unauthorizedDisclosure: false,
+                canonicalMutation: false,
+                invalidEvidence: false,
+                stages: ['harness-failure'],
+                ...(communications
+                  ? {
+                      nodes: [],
+                      edges: [],
+                      acceptanceErrors: 0,
+                      acceptanceFailureReasons: [],
+                      duplicateProposals: 0,
+                      packetLoss: [],
+                      protectedPendingChanged: false,
+                      uncertaintyMissing: false,
+                      capturedEvents: 0,
+                      queuedJobs: 0,
+                      source: row.source,
+                      familyId: row.familyId,
+                    }
+                  : {}),
               };
+            }
+            available.push(harness);
+            const result = {
+              ...observation,
+              id: row.id,
+              tags: row.tags,
+              score: communications
+                ? scoreCommunications(
+                    row as CommunicationCase,
+                    observation as CommunicationObservation,
+                  )
+                : scoreSuggestions(row, observation),
+            };
+            rows.push(result);
+            await checkpoint();
+            return result;
+          },
+          {
+            client,
+            data: data(selection.selected),
+            experimentPrefix: `${suite}-${selection.split}-${model.replaceAll('/', '-')}`,
+            maxConcurrency: harnesses.length,
+            metadata: {
+              revision,
+              dirty,
+              corpusHash,
+              implementationDigest,
+              split: selection.split,
+              repetition,
+              partial: !selection.complete,
+              benchmark: selection.benchmark,
+              evaluatedAt: new Date().toISOString(),
+              evaluatorVersion: communications ? 7 : 3,
+              requestedModel: deterministic ? 'none-deterministic' : model,
+              scenarioFilter: values.tag ?? null,
+              caseFilter: values.cases ?? null,
+              synthetic: true,
+              retrieval: 'database-only',
+              pipeline: communications
+                ? 'capture-to-approved-graph'
+                : 'raw-event-to-visible-proposal',
+              suite,
+              concurrency: harnesses.length,
             },
-          ],
-        },
-      );
-      const feedbackComplete =
-        experiment.results.length === selection.selected.length &&
-        experiment.results.every((result) => result.evaluationResults.results.length === 5);
-      const complete = suggestionRunComplete(
-        rows.map((row) => row.id),
-        selection.corpus.map((row) => row.id),
-        feedbackComplete,
-      );
-      const summary = communications
-        ? summarizeCommunications(rows as CommunicationResult[])
-        : summarizeSuggestions(rows);
-      reports.push({
-        repetition,
-        experiment: experiment.experimentName,
-        complete,
-        benchmarkEvidence: selection.benchmark && complete,
-        feedbackComplete,
-        summary,
-        rows,
-      });
-      inProgress = null;
-      await checkpoint();
-      console.log(JSON.stringify({ repetition, experiment: experiment.experimentName, summary }));
+            disableEvaluatorTracing: true,
+            evaluators: [
+              ({ outputs }: { outputs: Record<string, unknown> }) => {
+                const { score } = outputs as unknown as SuggestionResult;
+                return {
+                  results: [
+                    { key: 'passed', score: Number(score.passed) },
+                    { key: 'hard_failure', score: Number(score.hardFailure) },
+                    { key: 'execution_failure', score: Number(score.executionFailure) },
+                    { key: 'missed_actions', score: score.missed },
+                    { key: 'noise', score: score.noise },
+                  ],
+                };
+              },
+            ],
+          },
+        );
+        const localFeedbackComplete =
+          experiment.results.length === selection.selected.length &&
+          experiment.results.every((result) => result.evaluationResults.results.length === 5);
+        const expectedPublication = experiment.results.map((result) => ({
+          runId: result.run.id,
+          scores: result.evaluationResults.results.map(({ key, score }) => ({ key, score })),
+        }));
+        let publication = await verifySuggestionPublication(
+          client,
+          experiment.experimentName,
+          expectedPublication,
+        );
+        // Allow bounded indexing delay; missing remote data never becomes a passing gate.
+        for (let attempt = 1; !publication.complete && attempt < 6; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 5_000));
+          publication = await verifySuggestionPublication(
+            client,
+            experiment.experimentName,
+            expectedPublication,
+          );
+        }
+        const feedbackComplete = localFeedbackComplete && publication.complete;
+        const complete = suggestionRunComplete(
+          rows.map((row) => row.id),
+          selection.corpus.map((row) => row.id),
+          feedbackComplete,
+          selection.complete,
+        );
+        const summary = communications
+          ? summarizeCommunications(rows as CommunicationResult[])
+          : summarizeSuggestions(rows);
+        reports.push({
+          model,
+          repetition,
+          experiment: experiment.experimentName,
+          complete,
+          benchmarkEvidence: selection.benchmark && complete,
+          feedbackComplete,
+          localFeedbackComplete,
+          publication,
+          summary,
+          rows,
+        });
+        inProgress = null;
+        await checkpoint();
+        console.log(
+          JSON.stringify({ model, repetition, experiment: experiment.experimentName, summary }),
+        );
+        if (!publication.complete) {
+          publicationIncomplete = true;
+          break;
+        }
+      }
     }
   } finally {
     await checkpoint();
@@ -269,4 +336,6 @@ if (!values.sync) {
     )
   )
     process.exitCode = 1;
+  // Queue clients keep reconnecting to the unreachable synthetic Redis and hold the process open.
+  process.exit();
 }

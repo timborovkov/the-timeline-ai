@@ -1,25 +1,41 @@
-import { exhaustedFreeAllowanceNotice, resolveTeamCommercialTerms } from '@timeline/shared/billing';
-import { withTeam } from '@timeline/shared/team-scope';
-import Link from 'next/link';
-import { redirect } from 'next/navigation';
-
+import {
+  exhaustedFreeAllowanceNotice,
+  resolveTeamCommercialTerms,
+  type BillingPresentation,
+} from '@timeline/shared/billing';
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
-import { BillingUsageOverview } from '@/components/billing-benefits-summary';
-import { BILLING_NOTICE_TITLE, customerBillingState } from '@/components/billing-customer-state';
-import { BillingRestrictionNotice } from '@/components/billing-restriction-notice';
-import { BillingStateBanner } from '@/components/billing-state-banner';
-import { BillingUsageSummary } from '@/components/billing-usage-summary';
+import { BillingUsageOverview } from '@/components/billing/billing-benefits-summary';
+import {
+  BILLING_NOTICE_TITLE,
+  customerBillingState,
+} from '@/components/billing/billing-customer-state';
+import { BillingRestrictionNotice } from '@/components/billing/billing-restriction-notice';
+import { BillingStateBanner } from '@/components/billing/billing-state-banner';
+import { BillingUsageSummary } from '@/components/billing/billing-usage-summary';
 import { PageHeader } from '@/components/page-header';
+import { RegionalDate } from '@/components/regional-date';
 import { Button } from '@/components/ui/button';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope } from '@/lib/action-scope';
 
 export const metadata: Metadata = {
   title: 'Usage',
   description: 'Metered usage for this workspace.',
 };
+
+function recordedCalendarMeterCharges(
+  planId: BillingPresentation['planId'],
+  presentation: BillingPresentation | null,
+): BillingPresentation['charges']['amounts'] | undefined {
+  if (planId !== 'free' && planId !== 'enterprise' && presentation?.paidSeats === undefined)
+    return undefined;
+  if (!presentation) return null;
+  const { charges, calendarPeriod } = presentation;
+  return charges.period?.start === calendarPeriod.start && charges.period.end === calendarPeriod.end
+    ? charges.amounts
+    : null;
+}
 
 export default async function UsagePage() {
   const { canManage, planId, dashboard, notice, state, commercial, capacityUsage } =
@@ -56,6 +72,20 @@ export default async function UsagePage() {
     );
   }
 
+  const { presentation } = dashboard;
+  const meterCards = (
+    <BillingUsageSummary
+      layout="cards"
+      usdCharges={presentation?.paidSeats !== undefined}
+      recordedCharges={recordedCalendarMeterCharges(planId, presentation)}
+      planId={planId}
+      comped={dashboard.account.arrangement === 'comped'}
+      meters={dashboard.meters}
+      capacityUsage={capacityUsage}
+      includedActiveMembers={commercial.includedActiveMembers}
+      additionalMemberCents={commercial.additionalMemberCents}
+    />
+  );
   return (
     <div className="space-y-8">
       <PageHeader
@@ -63,48 +93,24 @@ export default async function UsagePage() {
         title="Usage"
         metadata={[
           {
-            value: new Date(`${dashboard.periodYm}-01T00:00:00Z`).toLocaleDateString('en-GB', {
-              month: 'long',
-              year: 'numeric',
-              timeZone: 'UTC',
-            }),
+            value: <RegionalDate value={`${dashboard.periodYm}-01`} variant="month" />,
           },
         ]}
-      >
-        <PageHeader.Trailing>
+        trailing={
           <Button asChild variant="outline">
             <Link href="/app/team?section=billing">Manage plan</Link>
           </Button>
-        </PageHeader.Trailing>
-      </PageHeader>
+        }
+      />
       {dashboard.restrictionReason ? (
         <BillingRestrictionNotice reason={dashboard.restrictionReason} />
       ) : notice ? (
         <UsageBillingNotice notice={notice} state={state} />
       ) : null}
-      {dashboard.presentation ? (
-        <BillingUsageOverview summary={dashboard.presentation}>
-          <BillingUsageSummary
-            layout="cards"
-            planId={planId}
-            allowanceBalances={dashboard.presentation.allowances}
-            comped={dashboard.account.arrangement === 'comped'}
-            meters={dashboard.meters}
-            capacityUsage={capacityUsage}
-            includedActiveMembers={commercial.includedActiveMembers}
-            additionalMemberCents={commercial.additionalMemberCents}
-          />
-        </BillingUsageOverview>
+      {presentation ? (
+        <BillingUsageOverview summary={presentation}>{meterCards}</BillingUsageOverview>
       ) : (
-        <BillingUsageSummary
-          layout="cards"
-          planId={planId}
-          comped={dashboard.account.arrangement === 'comped'}
-          meters={dashboard.meters}
-          capacityUsage={capacityUsage}
-          includedActiveMembers={commercial.includedActiveMembers}
-          additionalMemberCents={commercial.additionalMemberCents}
-        />
+        meterCards
       )}
     </div>
   );
@@ -132,12 +138,7 @@ function UsageBillingNotice({ notice, state }: { notice: string; state: string |
   );
 }
 async function loadUsagePage() {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { active, scope } = await requirePageScope();
   const role = await scope.requireMembership();
   const canManage = role === 'owner' || role === 'admin';
   const dashboard = await scope.billing.getDashboard({ canManageBilling: canManage });
@@ -151,6 +152,7 @@ async function loadUsagePage() {
     spendCapCents: dashboard.account.spendCapCents,
     meteredSpendCents: dashboard.meteredSpendCents,
     warnPercent: dashboard.utilization.percent,
+    usesSeatBilling: Boolean(dashboard.account.teamSeatTerms),
   });
   const notice = state ? BILLING_NOTICE_TITLE[state] : null;
   const capacityUsage = canManage ? await scope.billing.getCapacityUsage() : [];

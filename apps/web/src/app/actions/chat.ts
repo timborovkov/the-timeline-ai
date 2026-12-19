@@ -1,12 +1,11 @@
 'use server';
 
+import type { ChatContextRef } from '@timeline/shared/chat-context';
 import { type UIMessage } from 'ai';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import type { ActionState } from '@/lib/action-result';
-import type { ChatContextRef } from '@timeline/shared/chat-context';
-
 import { resolveScope, uuidSchema } from '@/lib/action-scope';
 import { hydrateChatSessionMessages } from '@/lib/chat-session';
 import { publicActionError } from '@/lib/public-error';
@@ -59,6 +58,27 @@ export async function unpinChatSessionAction(input: unknown): Promise<ActionStat
       };
     }
   });
+}
+
+export async function prepareChatApprovalResumeAction(
+  input: unknown,
+): Promise<{ message?: UIMessage; error?: string }> {
+  const parsed = z
+    .object({ sessionId: uuidSchema, messageId: z.string().min(1).max(128) })
+    .safeParse(input);
+  if (!parsed.success) return { error: 'Invalid chat action.' };
+  const r = await resolveScope();
+  if (!r.ok) return { error: r.error };
+  try {
+    return {
+      message: await r.scope.objects.prepareChatApprovalResume(
+        parsed.data.sessionId,
+        parsed.data.messageId,
+      ),
+    };
+  } catch {
+    return { error: 'This action cannot be resumed. Check the current workspace state.' };
+  }
 }
 
 export async function loadChatSessionAction(input: unknown): Promise<LoadChatSessionActionResult> {

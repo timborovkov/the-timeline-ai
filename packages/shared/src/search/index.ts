@@ -45,12 +45,17 @@ export interface GlobalSearchWarning {
   message: string;
 }
 
+export type GlobalSearchCoverage = Partial<
+  Record<GlobalSearchKind, 'searched' | 'keyword' | 'partial' | 'unavailable'>
+>;
+
 export interface GlobalSearchResponse {
   ok: true;
   query: string;
   mode: GlobalSearchMode;
   results: GlobalSearchResult[];
   warnings: GlobalSearchWarning[];
+  coverage?: GlobalSearchCoverage;
 }
 
 export interface LexicalScoreInput {
@@ -353,7 +358,7 @@ export const QUICK_LINKS: readonly QuickLinkSeed[] = [
     id: 'mcp-share',
     kind: 'quick_link',
     title: 'Connect your agent',
-    snippet: 'Connect Claude, Codex, ChatGPT, Cursor, or another MCP client to this team.',
+    snippet: 'Connect Claude, Codex, ChatGPT, Grok Build, or another MCP client to this team.',
     href: '/app/connect-agent',
     group: 'Sources',
     keywords: [

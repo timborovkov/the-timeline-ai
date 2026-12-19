@@ -1,8 +1,7 @@
+import type * as objects from '@timeline/shared/objects/types';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
-
-import type * as objects from '@timeline/shared/objects/types';
 import type { ReactNode } from 'react';
 // Test environment: happy-dom
 
@@ -11,6 +10,7 @@ const fakes = vi.hoisted(() => ({
   push: vi.fn(),
   confirm: vi.fn(),
   bulkArchiveObjectsAction: vi.fn(),
+  loadObjectRowsAction: vi.fn(),
   updateObjectAction: vi.fn(),
   notifyAction: vi.fn(),
   notifyError: vi.fn(),
@@ -139,7 +139,7 @@ await vi.mock(
     }),
     bulkArchiveObjectsAction: fakes.bulkArchiveObjectsAction,
     updateObjectAction: fakes.updateObjectAction,
-    loadObjectRowsAction: vi.fn(),
+    loadObjectRowsAction: fakes.loadObjectRowsAction,
   }),
   () => import('@/app/actions/objects'),
 );
@@ -183,6 +183,7 @@ await vi.mock(
 const { cleanup, render, screen, waitFor } = await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
 const { createElement } = await import('react');
+const { WorkspaceTimezoneProvider } = await import('@/components/workspace-timezone-context');
 
 const { ObjectCleanupList } = await import('./object-cleanup-list.js');
 
@@ -221,12 +222,52 @@ describe('ObjectCleanupList', () => {
     fakes.updateObjectAction.mockResolvedValue({ ok: true });
   });
 
+  it('retries the same cursor after the first continuation fails', async () => {
+    fakes.loadObjectRowsAction
+      .mockResolvedValueOnce({ error: 'Try loading again', rows: [], nextCursor: null })
+      .mockResolvedValueOnce({
+        rows: [object({ id: 'object-2', canonicalName: 'Next object' })],
+        nextCursor: null,
+      });
+    const user = userEvent.setup();
+    render(<ObjectCleanupList rows={[object()]} typeLabels={{ task: 'Task' }} nextCursor="next" />);
+
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('Next object')).toBeTruthy();
+    expect(fakes.loadObjectRowsAction.mock.calls).toEqual([
+      [{ cursor: 'next' }],
+      [{ cursor: 'next' }],
+    ]);
+  });
+
+  it('renders active groups of every type before closed history', () => {
+    render(
+      <ObjectCleanupList
+        rows={[
+          object({ id: 'task-active', status: 'open' }),
+          object({ id: 'project-active', type: 'project', status: 'active' }),
+          object({ id: 'task-closed', status: 'done' }),
+        ]}
+        typeLabels={{ task: 'Task', project: 'Project' }}
+      />,
+    );
+
+    expect(screen.getAllByRole('button', { name: /^(Task|Project)( · Closed)? 1$/ })).toEqual([
+      screen.getByRole('button', { name: 'Task 1' }),
+      screen.getByRole('button', { name: 'Project 1' }),
+      screen.getByRole('button', { name: 'Task · Closed 1' }),
+    ]);
+  });
+
   it('does not render legacy agentSuggested badges on object rows', () => {
     render(<ObjectCleanupList rows={[object()]} typeLabels={{ task: 'Task' }} />);
 
     expect(screen.getByRole('link', { name: 'Legacy suggested cleanup row' })).toBeTruthy();
-    expect(screen.getByText('Suggested')).toBeTruthy();
-    expect(screen.queryByText('Suggested', { selector: '.text-signal' })).toBeNull();
+    // Legacy `suggested` tasks show under the board's Backlog column.
+    expect(screen.getByText('Backlog')).toBeTruthy();
+    expect(screen.queryByText('Suggested')).toBeNull();
   });
 
   it('shows missing due state only for schedulable objects', () => {
@@ -241,6 +282,25 @@ describe('ObjectCleanupList', () => {
     );
 
     expect(screen.getAllByText('No due date')).toHaveLength(1);
+  });
+
+  it('prefills the workspace day on object list deadlines', async () => {
+    const user = userEvent.setup();
+    const dueAt = new Date('2026-11-30T22:15:00.000Z');
+    render(
+      <WorkspaceTimezoneProvider timezone="Europe/Helsinki">
+        <ObjectCleanupList
+          rows={[object({ canonicalName: 'Cross-midnight task', status: 'doing', dueAt })]}
+          typeLabels={{ task: 'Task' }}
+        />
+      </WorkspaceTimezoneProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Due date for Cross-midnight task' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Due date').value).toBe('2026-12-01');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(fakes.updateObjectAction).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Due date')).toBeNull();
   });
 
   it('opens a row preview without losing filters and exposes a shareable title link', async () => {
@@ -359,5 +419,110 @@ describe('ObjectCleanupList', () => {
       );
     });
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows when closed work closed and when other records last changed', () => {
+    render(
+      <ObjectCleanupList
+        rows={[
+          object({
+            id: 'task-done',
+            canonicalName: 'Ship billing fix',
+            status: 'done',
+            updatedAt: new Date('2026-06-05T10:00:00.000Z'),
+            completedAt: new Date('2026-06-03T10:00:00.000Z'),
+          }),
+          object({
+            id: 'task-open',
+            canonicalName: 'Draft launch notes',
+            status: 'todo',
+            updatedAt: new Date('2026-06-04T10:00:00.000Z'),
+          }),
+        ]}
+        typeLabels={{ task: 'Task' }}
+      />,
+    );
+
+    const times = Array.from(document.querySelectorAll('time'));
+    const done = times.find((time) => time.dateTime === '2026-06-03T10:00:00.000Z');
+    const open = times.find((time) => time.dateTime === '2026-06-04T10:00:00.000Z');
+    expect(done?.textContent).toStartWith('Done ');
+    expect(open?.textContent).toStartWith('Updated ');
+    expect(times.some((time) => time.dateTime === '2026-06-05T10:00:00.000Z')).toBe(false);
+  });
+
+  it('keeps default people statuses out of directory rows', () => {
+    render(
+      <ObjectCleanupList
+        rows={[
+          object({ id: 'person-1', type: 'person', canonicalName: 'Ada Lovelace', status: 'open' }),
+          object({
+            id: 'person-2',
+            type: 'person',
+            canonicalName: 'Grace Hopper',
+            status: 'archived',
+          }),
+        ]}
+        typeLabels={{ person: 'People' }}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Status for Ada Lovelace' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Status for Grace Hopper' })).toBeTruthy();
+    expect(screen.getAllByText(/^Updated /)).toHaveLength(2);
+  });
+
+  it('times a status closed in place before refreshed rows arrive', async () => {
+    const user = userEvent.setup();
+    render(
+      <ObjectCleanupList
+        rows={[
+          object({
+            id: 'task-open',
+            canonicalName: 'Draft launch notes',
+            status: 'todo',
+            updatedAt: new Date('2026-06-04T10:00:00.000Z'),
+          }),
+        ]}
+        typeLabels={{ task: 'Task' }}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Status for Draft launch notes' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'done');
+
+    await waitFor(() => {
+      expect(document.querySelector('time')?.textContent).toStartWith('Done ');
+    });
+    const shown = new Date(document.querySelector('time')?.dateTime ?? 0).getTime();
+    expect(Date.now() - shown).toBeLessThan(60_000);
+  });
+
+  it('shows a change made elsewhere at its recorded time when refreshed rows arrive', () => {
+    const changedAt = new Date('2026-06-03T10:00:00.000Z');
+    const { rerender } = render(
+      <ObjectCleanupList
+        rows={[object({ id: 'task-1', canonicalName: 'Draft launch notes', status: 'todo' })]}
+        typeLabels={{ task: 'Task' }}
+      />,
+    );
+
+    rerender(
+      <ObjectCleanupList
+        rows={[
+          object({
+            id: 'task-1',
+            canonicalName: 'Draft launch notes',
+            status: 'doing',
+            updatedAt: changedAt,
+          }),
+        ]}
+        typeLabels={{ task: 'Task' }}
+      />,
+    );
+
+    const time = document.querySelector('time');
+    expect(time?.textContent).toStartWith('Updated ');
+    expect(time?.dateTime).toBe(changedAt.toISOString());
   });
 });

@@ -38,13 +38,15 @@ exploit.
 
 ## Development expectations
 
-- Use Bun 1.4.4 (see `.bun-version`) for installation, scripts, and tests.
+- Use the Bun version in `.bun-version` (currently canary, required for `bun lint`) for installation, scripts, and tests.
 - Read [AGENTS.md](./AGENTS.md) and the documentation relevant to the changed
   subsystem.
 - Preserve team isolation, item visibility, secret handling, and the privacy
   and trust operating standard.
 - Add focused tests for behavior changes and negative tests for permission or
-  privacy boundaries.
+  privacy boundaries. Follow [what a test must prove](docs/testing/README.md#what-a-test-must-prove):
+  tests that pin source text, styling, copy, constants or mocks are rejected
+  unless they fall under one of its stated exceptions.
 - Update affected documentation and public claims in the same change.
 
 ## Branches
@@ -79,16 +81,20 @@ logs, or screenshots containing sensitive information.
 
 ## Review
 
-Before marking a PR ready, obtain a Codex review of the proposed changes:
+CodeRabbit reviews every pull request automatically, including drafts and each
+new commit. Do not tag `@coderabbitai` or `@codex` to request a review.
 
-1. Review the current diff against the PR's target branch.
-2. Address actionable findings. Explain any disagreement with evidence.
-3. Rerun checks affected by the fixes, then request another Codex review.
-4. Repeat until no actionable findings remain. Record the reviewed commit and
-   a review link or local review result in the PR.
+Before marking a PR ready:
 
-New commits require another review. Unavailable or incomplete review is a blocker,
-not a pass. Codex review does not replace the maintainer's merge decision.
+1. Wait for CodeRabbit's review of the current head.
+2. Address actionable findings yourself. Verify each one first, and reply with
+   evidence when you disagree.
+3. Rerun checks affected by the fixes. New commits are reviewed again automatically.
+4. Repeat until no actionable findings remain.
+
+The PR's author or agent makes the fixes: do not use CodeRabbit's fix commands or
+Finishing Touches. Unavailable or incomplete review is a blocker, not a pass.
+CodeRabbit review does not replace the maintainer's merge decision.
 
 This is currently a contributor requirement, not an automated merge gate. GitHub
 needs a required check that verifies review completion for the current PR head;

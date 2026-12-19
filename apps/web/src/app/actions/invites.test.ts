@@ -1,15 +1,21 @@
+import {
+  PENDING_TEAM_CHECKOUT_RETRY_MESSAGE,
+  PendingTeamCheckoutError,
+} from '@timeline/shared/billing/errors';
+import { PRIVACY_VERSION, TERMS_VERSION } from '@timeline/shared/legal-versions';
 import { expect, vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
 
 /**
  * Server-action tests for invite acceptance. These pin the user-visible
  * contracts around auth redirects, recipient email checks, durable
- * membership/invite mutations, fallback solo-team creation, cookie switching,
- * and revalidation without duplicating the team-scope database integration
- * tests.
+ * membership/invite mutations, pending-invite cleanup on failure (no owned
+ * team is invented), cookie switching, and revalidation without duplicating
+ * the team-scope database integration tests.
  */
 
 const fakes = vi.hoisted(() => ({
+  fakeAssertSeatCapacity: vi.fn(),
   fakeAuth: vi.fn(),
   fakeTransaction: vi.fn(),
   fakeDbSelect: vi.fn(),
@@ -19,7 +25,6 @@ const fakes = vi.hoisted(() => ({
   fakeRedirect: vi.fn((url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);
   }),
-  fakeEnsureSoloTeam: vi.fn(),
   fakeGetUserLegalAcceptance: vi.fn(),
   fakeHasCurrentLegalAcceptance: vi.fn(),
   fakeClearPendingInvite: vi.fn(),
@@ -64,11 +69,6 @@ await vi.mock(
   () => import('@/lib/active-team'),
 );
 await vi.mock(
-  import.meta.resolve('@/lib/default-team'),
-  () => ({ ensureSoloTeam: fakes.fakeEnsureSoloTeam }),
-  () => import('@/lib/default-team'),
-);
-await vi.mock(
   import.meta.resolve('@/lib/legal'),
   () => ({
     getUserLegalAcceptance: fakes.fakeGetUserLegalAcceptance,
@@ -84,7 +84,7 @@ await vi.mock(
 await vi.mock(
   import.meta.resolve('@timeline/shared/billing'),
   () => ({
-    assertTeamMemberSeatCapacity: vi.fn().mockResolvedValue(undefined),
+    assertTeamMemberSeatCapacity: fakes.fakeAssertSeatCapacity,
     isBillingAdmissionError: () => false,
   }),
   () => import('@timeline/shared/billing'),
@@ -197,12 +197,12 @@ function invite(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fakes.fakeAssertSeatCapacity.mockResolvedValue(undefined);
   mockSignedIn();
-  fakes.fakeEnsureSoloTeam.mockResolvedValue(undefined);
   fakes.fakeClearPendingInvite.mockResolvedValue(undefined);
   fakes.fakeGetUserLegalAcceptance.mockResolvedValue({
-    legalTermsVersion: 'current',
-    legalPrivacyVersion: 'current',
+    legalTermsVersion: TERMS_VERSION,
+    legalPrivacyVersion: PRIVACY_VERSION,
     legalAcceptedAt: new Date(),
   });
   fakes.fakeHasCurrentLegalAcceptance.mockReturnValue(true);
@@ -304,22 +304,28 @@ describe('acceptInviteAction', () => {
     );
   });
 
-  it('creates fallback solo team on failed acceptance and does not mask that invite error', async () => {
+  it('clears the pending invite on failed acceptance without creating an owned team', async () => {
     fakes.fakeTransaction.mockRejectedValue(new Error('db down'));
-    fakes.fakeEnsureSoloTeam.mockRejectedValue(new Error('fallback failed'));
 
     await expect(acceptInviteAction(form({ token: TOKEN }))).rejects.toThrow(
       'NEXT_REDIRECT:/accept-invite/invite-token?error=failed',
     );
 
-    expect(fakes.fakeEnsureSoloTeam).toHaveBeenCalledWith(USER_ID, {
-      name: 'Taylor',
-      email: 'invited@example.test',
-    });
-    expect(fakes.fakeLoggerError).toHaveBeenCalledWith(
-      expect.objectContaining({ reason: 'failed', userId: USER_ID }),
-      'invite_fallback_solo_team_failed',
+    expect(fakes.fakeClearPendingInvite).toHaveBeenCalled();
+    expect(fakes.fakeCookieSet).not.toHaveBeenCalled();
+  });
+
+  it('maps a pending checkout to a retryable link without consuming the invitation', async () => {
+    const { tx, inserts, updates } = makeTx([[invite()], []]);
+    fakes.fakeTransaction.mockImplementation((fn: (arg: unknown) => unknown) => fn(tx));
+    fakes.fakeAssertSeatCapacity.mockRejectedValueOnce(new PendingTeamCheckoutError());
+
+    await expect(acceptInviteAction(form({ token: TOKEN }))).rejects.toThrow(
+      'NEXT_REDIRECT:/accept-invite/invite-token?error=checkout-pending',
     );
+    expect(inserts).toEqual([]);
+    expect(updates).toEqual([]);
+    expect(fakes.fakeCookieSet).not.toHaveBeenCalled();
   });
 });
 
@@ -396,6 +402,20 @@ describe('acceptRecipientInviteAction', () => {
 
     expect(fakes.fakeRevalidatePath).toHaveBeenCalledTimes(3);
     expect(fakes.fakeRedirect).not.toHaveBeenCalledWith('/app/timeline');
+  });
+
+  it('lets the recipient retry after checkout without consuming the invitation', async () => {
+    const { tx, inserts, updates } = makeTx([[{ email: 'invited@example.test' }], [invite()], []]);
+    fakes.fakeTransaction.mockImplementation((fn: (arg: unknown) => unknown) => fn(tx));
+    fakes.fakeAssertSeatCapacity.mockRejectedValueOnce(new PendingTeamCheckoutError());
+
+    await expect(acceptRecipientInviteAction(form({ inviteId: INVITE_ID }))).resolves.toEqual({
+      error: PENDING_TEAM_CHECKOUT_RETRY_MESSAGE,
+    });
+    expect(inserts).toEqual([]);
+    expect(updates).toEqual([]);
+    expect(fakes.fakeCookieSet).not.toHaveBeenCalled();
+    expect(fakes.fakeRedirect).not.toHaveBeenCalled();
   });
 });
 

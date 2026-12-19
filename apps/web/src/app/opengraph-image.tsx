@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { ImageResponse } from 'next/og';
 
-export const alt = 'The Timeline — Your team’s work becomes a living record.';
+export const alt = 'The Timeline — Context shouldn’t be a research project.';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -51,17 +51,17 @@ export default async function OpengraphImage() {
             letterSpacing: '-0.03em',
           }}
         >
-          <span>Your team’s work.</span>
-          <span style={{ color: '#b5f754' }}>A living record.</span>
+          <span>Context shouldn’t be</span>
+          <span style={{ color: '#b5f754' }}>a research project.</span>
         </div>
         <div style={{ fontSize: 30, color: '#b6baaa', display: 'flex' }}>
-          Connected clients, projects, tasks and decisions.
+          Shared work memory for teams and AI agents.
         </div>
       </div>
       <div
         style={{ display: 'flex', justifyContent: 'space-between', fontSize: 22, color: '#b6baaa' }}
       >
-        <span>Sources attached. Changes you approve.</span>
+        <span>Decisions, progress and history. Sources attached.</span>
         <span>thetimeline.cc</span>
       </div>
     </div>,

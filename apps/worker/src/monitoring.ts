@@ -1,4 +1,5 @@
 import * as Sentry from '@sentry/node';
+import { isExpectedBillingAdmissionFailure } from '@timeline/shared/billing/errors';
 import { stampSentryRuntimeContext } from '@timeline/shared/monitoring/sentry-runtime';
 import {
   RESTRICTED_SENTRY_DATA_COLLECTION,
@@ -38,10 +39,9 @@ export function initWorkerSentry(): boolean {
   return true;
 }
 
-export function captureWorkerException(
-  err: unknown,
-  tags: Record<string, string | number | boolean | null | undefined> = {},
-): void {
+export type WorkerFailureTags = Record<string, string | number | boolean | null | undefined>;
+
+export function captureWorkerException(err: unknown, tags: WorkerFailureTags = {}): void {
   if (!isWorkerSentryConfigured()) return;
   Sentry.withScope((scope) => {
     const aiError = aiErrorDetails(err);
@@ -53,14 +53,6 @@ export function captureWorkerException(
   });
 }
 
-const EXPECTED_BILLING_ADMISSION_FAILURE_RE =
-  /Billing admission failed: (?:usage_limit_reached|free_allowance_reached|spend_cap_reached)\b/;
-
-function isExpectedWorkerJobFailure(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
-  return EXPECTED_BILLING_ADMISSION_FAILURE_RE.test(message);
-}
-
 function isEmbeddingProviderTimeout(err: unknown): boolean {
   const { tags, context } = aiErrorDetails(err);
   return (
@@ -70,31 +62,29 @@ function isEmbeddingProviderTimeout(err: unknown): boolean {
   );
 }
 
+/** Whether BullMQ will retry: false once attempts are exhausted or the error is unrecoverable. */
+export function isTerminalJobAttempt(
+  job: Pick<Job, 'attemptsMade' | 'opts'>,
+  err: unknown,
+): boolean {
+  return err instanceof UnrecoverableError || job.attemptsMade >= (job.opts.attempts ?? 1);
+}
+
 function shouldCaptureWorkerJobFailure(
   job: Pick<Job, 'attemptsMade' | 'opts'> | undefined,
   err: unknown,
 ): boolean {
-  if (isExpectedWorkerJobFailure(err)) return false;
-  if (err instanceof UnrecoverableError) return true;
-  if (!job) return true;
-  const maxAttempts = job.opts.attempts ?? 1;
-  return job.attemptsMade >= maxAttempts;
-}
-
-function isTerminalWorkerJobFailure(
-  job: Pick<Job, 'attemptsMade' | 'opts'> | undefined,
-  err: unknown,
-): boolean {
-  return shouldCaptureWorkerJobFailure(job, err);
+  if (isExpectedBillingAdmissionFailure(err)) return false;
+  return !job || isTerminalJobAttempt(job, err);
 }
 
 export function captureWorkerJobFailure(
   err: unknown,
   job: Pick<Job, 'id' | 'name' | 'queueName' | 'attemptsMade' | 'opts'> | undefined,
-  tags: Record<string, string | number | boolean | null | undefined> = {},
+  tags: WorkerFailureTags = {},
 ): void {
-  const terminal = isTerminalWorkerJobFailure(job, err);
-  if (isExpectedWorkerJobFailure(err)) {
+  const terminal = shouldCaptureWorkerJobFailure(job, err);
+  if (isExpectedBillingAdmissionFailure(err)) {
     if (!isWorkerSentryConfigured()) return;
     Sentry.addBreadcrumb({
       category: 'billing',
@@ -143,8 +133,6 @@ export async function flushWorkerSentry(timeoutMs = 2000): Promise<boolean> {
   if (!isWorkerSentryConfigured()) return true;
   return Sentry.flush(timeoutMs);
 }
-
-export const workerSentryInternals = { sampleRate };
 
 function aiErrorDetails(err: unknown): {
   tags: Record<string, string>;

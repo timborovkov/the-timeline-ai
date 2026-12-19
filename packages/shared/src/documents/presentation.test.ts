@@ -25,7 +25,7 @@ describe('document presentation', () => {
 
   it('uses suggested_title when the stored name is generated', () => {
     const presentation = documentPresentation({
-      name: 'AgACAgQAAyEFAATcv6dYAAP3aimENrbqY6kNAAEqxvEv6YGMrdExAAK5DmsbjOI.png',
+      name: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000002.png',
       contentType: 'image/png',
       metadata: { suggested_title: 'Spreadsheet screenshot with CRM export' },
       fileKind: 'captured',
@@ -40,7 +40,7 @@ describe('document presentation', () => {
   it('falls back to generic attachment titles when no suggestion exists', () => {
     expect(
       documentPresentation({
-        name: 'AgACAgQAAyEFAATcv6dYAAP8aimEaIUKrUMUitNrnbYk0qrfrl4AAroOaxuM6UIR43.png',
+        name: 'AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000003.png',
         contentType: 'image/png',
         metadata: {},
         fileKind: 'captured',
@@ -62,10 +62,8 @@ describe('document presentation', () => {
 
   it('middle-truncates long stored filenames while preserving the extension', () => {
     expect(
-      truncateFilenameMiddle(
-        'AgACAgQAAyEFAATcv6dYAAIBuWo4jeyMZiYwKT1k92NCNuPTCoTcAALpDWsbBCfJUUAcqaMvf4JYAQADAgADdwADPAQ.jpg',
-      ),
-    ).toBe('AgACAgQ…wADPAQ.jpg');
+      truncateFilenameMiddle('AgACAgQSyntheticTelegramAttachmentForDisplayTestsFixture000001.jpg'),
+    ).toBe('AgACAgQ…000001.jpg');
     expect(truncateFilenameMiddle('contract.pdf')).toBe('contract.pdf');
   });
 });

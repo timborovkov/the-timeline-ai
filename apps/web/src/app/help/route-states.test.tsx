@@ -80,9 +80,11 @@ describe('Help route states', () => {
     );
 
     expect(screen.getByRole('navigation', { name: 'Help guides' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Document drive' }).getAttribute('aria-current')).toBe(
-      'page',
-    );
+    expect(
+      screen
+        .getByRole('link', { name: 'Upload and manage documents' })
+        .getAttribute('aria-current'),
+    ).toBe('page');
     expect(screen.getByRole('link', { name: 'Overview' }).hasAttribute('aria-current')).toBe(false);
   });
 
@@ -96,7 +98,9 @@ describe('Help route states', () => {
     );
 
     const guideNav = screen.getByRole('navigation', { name: 'Help guides' });
-    const agentGuide = screen.getByRole('link', { name: 'Timeline for agents' });
+    const agentGuide = screen.getByRole('link', {
+      name: 'Connect your agent to shared work memory',
+    });
     Object.defineProperties(guideNav, {
       clientWidth: { configurable: true, value: 320 },
       scrollLeft: { configurable: true, value: 40, writable: true },
@@ -133,7 +137,9 @@ describe('Help route states', () => {
     );
 
     expect(
-      screen.getByRole('link', { name: 'Timeline for agents' }).getAttribute('aria-current'),
+      screen
+        .getByRole('link', { name: 'Connect your agent to shared work memory' })
+        .getAttribute('aria-current'),
     ).toBe('page');
     expect(guideNav.scrollLeft).toBe(420);
     expect(window.location.hash).toBe('#restored-section');
@@ -168,7 +174,9 @@ describe('Help route states', () => {
     );
 
     const guideNav = screen.getByRole('navigation', { name: 'Help guides' });
-    const agentGuide = screen.getByRole('link', { name: 'Timeline for agents' });
+    const agentGuide = screen.getByRole('link', {
+      name: 'Connect your agent to shared work memory',
+    });
     Object.defineProperties(guideNav, {
       clientWidth: { configurable: true, value: 320 },
       scrollLeft: { configurable: true, value: 0, writable: true },
@@ -207,8 +215,9 @@ describe('Help route states', () => {
 
   it('gives Help discovery links a visible keyboard focus treatment', async () => {
     render(<HelpIndexPage />);
+    expect(document.documentElement.innerHTML).toContain('"@type":"CollectionPage"');
 
-    for (const name of ['Document drive', 'Capture surfaces']) {
+    for (const name of ['Upload and manage documents', 'Get your first useful answer']) {
       const link = screen.getByRole('link', { name: new RegExp(name) });
       expect(link.className).toContain('focus-visible:ring-2');
       expect(link.className).toContain('focus-visible:ring-fg');
@@ -220,12 +229,30 @@ describe('Help route states', () => {
     cleanup();
     render(await HelpTopicPage({ params: Promise.resolve({ slug: 'documents' }) }));
 
-    for (const name of ['Capture surfaces', 'Work surface', 'Contact support']) {
+    for (const name of [
+      'Get your first useful answer',
+      'Find and follow the work',
+      'Contact support',
+    ]) {
       const link = screen.getByRole('link', { name });
       expect(link.className).toContain('focus-visible:ring-2');
       expect(link.className).toContain('focus-visible:ring-fg');
       expect(link.className).toContain('forced-colors:focus-visible:outline-2');
     }
+  });
+
+  it('explains Calendar at the destination linked from Features', async () => {
+    fakes.pathname = '/help/work';
+    setPublicSessionCache({ status: 'signed-in' });
+    render(await HelpTopicPage({ params: Promise.resolve({ slug: 'work' }) }));
+
+    expect(screen.getByRole('heading', { name: 'See scheduled work in Calendar' })).toBeTruthy();
+    expect(
+      screen.getByText(/planned work day.*does not put an event on the calendar/),
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Calendar' }).getAttribute('href')).toBe(
+      '/app/calendar',
+    );
   });
 
   it('routes readers to private support, public bugs, security, and contributions', async () => {
@@ -269,6 +296,9 @@ describe('Help route states', () => {
         name: 'Connect your agent',
       }),
     ).toBeTruthy();
+    expect(document.documentElement.innerHTML).toContain('"@type":"TechArticle"');
+    expect(document.documentElement.innerHTML).toContain('/connectors/claude.svg');
+    expect(document.documentElement.innerHTML).toContain('/connectors/openai.svg');
     expect(screen.queryByText(TIMELINE_PLUGIN_INSTALL_PROMPT)).toBeNull();
     for (const label of [
       'Client-specific setup',
@@ -321,7 +351,7 @@ describe('Help route states', () => {
       'claude plugin install timeline@timeline',
     );
     expect(screen.getByText('Start a Timeline-backed task')).toBeTruthy();
-    expect(screen.getByText(/third-party tools may have external side effects/i)).toBeTruthy();
+    expect(screen.queryByText(/third-party tools may have external side effects/i)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy skill prompt' }));
     await waitFor(() => {
@@ -360,13 +390,15 @@ describe('Help route states', () => {
     await user.type(search, 'kanban');
 
     expect(screen.getByRole('link', { name: /Boards/ })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: /Document drive/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Upload and manage documents/ })).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('1 guide found');
 
     await user.clear(search);
     await user.type(search, 'restart Codex');
 
-    expect(screen.getByRole('link', { name: /Timeline for agents/ })).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: /Connect your agent to shared work memory/ }),
+    ).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Boards/ })).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('1 guide found');
 
@@ -376,7 +408,7 @@ describe('Help route states', () => {
     expect(screen.getByText('No guide matches “not a timeline feature”')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Clear search' }));
 
-    expect(screen.getByRole('link', { name: /Document drive/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Upload and manage documents/ })).toBeTruthy();
     expect((search as HTMLInputElement).value).toBe('');
   });
 });

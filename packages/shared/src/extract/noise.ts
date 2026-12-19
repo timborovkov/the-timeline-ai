@@ -1,9 +1,15 @@
 import type { EntityMention, ExtractedFact } from '#src/extract/schema.js';
 
-const MESSAGE_MECHANIC_PATTERNS = [
-  /\b(?:shared|sent|posted|forwarded|pasted|dropped)\b.+\b(?:link|url|post|tweet|file|attachment|screenshot|image|photo)\b/i,
-  /\b(?:reacted to|liked)\b.+\b(?:message|post|tweet|thread|comment|reply|link|url)\b/i,
-];
+// Only discard statements whose entire predicate is transmission or reaction.
+// Additional clauses and descriptions can carry the actual business fact.
+const actor = String.raw`(?:[\p{Lu}][\p{L}\p{M}'’-]*(?: [\p{Lu}][\p{L}\p{M}'’-]*){0,2}|[Tt]he team|[Tt]hey|[Ww]e|I)`;
+const medium = String.raw`(?:link|url|post|tweet|file|attachment|screenshot|image|photo|message|comment|reply|thread)`;
+const channel = String.raw`(?:Slack|Telegram|LinkedIn|Drive|X|Twitter)`;
+const authorHandle = String.raw`@?[\p{L}\p{N}_]+`;
+const pureMessageMechanic = new RegExp(
+  String.raw`^${actor} (?:shared|sent|posted|forwarded|pasted|dropped|reacted to|liked) (?:a |an |the )?(?:${channel} )?${medium}(?: to (?:a |an |the )?(?:${channel} )?${medium}(?: by ${authorHandle})?| (?:in|on|via) ${channel})?[.!]?$`,
+  'u',
+);
 
 const LOW_SIGNAL_ANY_TYPE_OBJECT_NAMES = new Set([
   'browserbased',
@@ -11,30 +17,19 @@ const LOW_SIGNAL_ANY_TYPE_OBJECT_NAMES = new Set([
   'clock',
   'drive',
   'excel',
-  'finder',
-  'finlex',
-  'finnishtaxadministration',
   'github',
   'googledrive',
   'googlemeet',
-  'helsinki',
-  'kila',
   'link',
   'linkedin',
   'meet',
   'post',
   'slack',
-  'sweden',
-  'taxadministration',
-  'taxauthorities',
-  'taxauthority',
   'telegram',
   'tiktok',
   'tweet',
   'twitter',
   'url',
-  'vero',
-  'verottaja',
   'whatsapp',
   'x',
   'youtube',
@@ -42,7 +37,6 @@ const LOW_SIGNAL_ANY_TYPE_OBJECT_NAMES = new Set([
 ]);
 
 const LOW_SIGNAL_TYPED_OBJECT_NAMES = new Set([
-  'bigfour',
   'companyfinancialdata',
   'customerrelationships',
   'financialdata',
@@ -100,12 +94,13 @@ const GENERIC_COMPANY_CATEGORY_MODIFIERS = new Set([
   'saas',
 ]);
 
-function normalizeObjectName(value: string): string {
+export function normalizeObjectName(value: string): string {
   return value
+    .normalize('NFKC')
     .toLowerCase()
     .replace(/^@/, '')
     .replace(/\b(inc|llc|ltd|oy|corp|corporation|company|co|gmbh|plc)\b/g, '')
-    .replace(/[^a-z0-9]+/g, '')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '')
     .trim();
 }
 
@@ -149,13 +144,6 @@ export function isLowSignalObjectName(input: { name: string; type?: string }): b
     }
     return true;
   }
-  if (
-    (type === 'topic' || type === 'other') &&
-    words.length <= 5 &&
-    /\b(?:in|for|with)\b/i.test(name)
-  ) {
-    return true;
-  }
   return (
     (type === 'topic' || type === 'other') &&
     words.length <= 4 &&
@@ -170,5 +158,5 @@ export function isLowSignalEntityMention(mention: EntityMention): boolean {
 export function isNoisyExtractedFact(fact: ExtractedFact): boolean {
   const statement = fact.statement.trim();
   if (!statement) return true;
-  return MESSAGE_MECHANIC_PATTERNS.some((pattern) => pattern.test(statement));
+  return pureMessageMechanic.test(statement);
 }

@@ -45,8 +45,28 @@ jobs:
       - name: Run migrations
         run: bun run db:migrate
 
+      - name: Build workspace imports for Playwright
+        run: bun run test:dist-imports
+
       - name: Run Playwright E2E
-        run: bun run e2e
+        run: |
+          # Keep resource/exit evidence even if fixture build or warmup is interrupted.
+          # Print process names only: command arguments can contain fixture secrets.
+          snapshot_resources() {
+            date -u || true
+            free -m || true
+            ps -eo pid,ppid,pgid,rss,comm --sort=-rss | head -15 || true
+            for metric in memory.current memory.max memory.events; do
+              if [ -r "/sys/fs/cgroup/$metric" ]; then
+                echo "$metric"
+                cat "/sys/fs/cgroup/$metric" || true
+              fi
+            done
+          }
+          while true; do snapshot_resources; sleep 30; done &
+          monitor_pid=$!
+          trap 'status=$?; kill "$monitor_pid" 2>/dev/null || true; snapshot_resources; exit "$status"' EXIT
+          bun run e2e:precompiled
 
       - name: Upload Playwright report
         if: always()
@@ -79,11 +99,24 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      # Credentials sign-in rate-limits through Redis. Without a reachable Redis
+      # service the request-role client previously hung forever under
+      # maxRetriesPerRequest:null, so smoke stayed on /sign-in until timeout.
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       AUTH_SECRET: e2e_auth_secret_at_least_sixteen_chars
       AUTH_URL: http://localhost:3000
       NEXTAUTH_URL: http://localhost:3000
       DATABASE_URL: postgres://timeline:timeline_dev@127.0.0.1:5432/timeline
+      REDIS_URL: redis://127.0.0.1:6379
       INBOUND_EMAIL_DOMAIN: e2e.localhost
       E2E_RUN_ID: gha-prod-${{ github.run_id }}-${{ github.run_attempt }}
       LOG_LEVEL: silent

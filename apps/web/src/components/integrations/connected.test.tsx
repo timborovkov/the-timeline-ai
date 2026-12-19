@@ -29,9 +29,11 @@ await vi.mock(
   () => import('@/lib/notify'),
 );
 
-const { cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
+const { act, cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
 const { ConnectedIntegrations } = await import('@/components/integrations/connected');
+const { formatFullTimestamp } = await import('@/lib/display-dates');
+const { resolveRegionalFormat } = await import('@/lib/regional-format');
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -65,6 +67,53 @@ async function chooseDisconnect() {
 }
 
 describe('ConnectedIntegrations', () => {
+  it('opens GitHub App installation and retries the existing integration after access is granted', async () => {
+    const fetchSpy = vi.fn(() => Promise.resolve(Response.json({ ok: true })));
+    vi.stubGlobal('fetch', fetchSpy);
+    render(
+      <ConnectedIntegrations
+        connected={[connectedRow({ provider: 'github', lastError: 'github_installation_missing' })]}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'Set up GitHub App' }).getAttribute('href')).toBe(
+      '/api/integrations/github/install',
+    );
+    expect(screen.queryByText(/github_installation_missing/)).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry sync' }));
+    expect(fetchSpy).toHaveBeenCalledWith('/api/integrations/manage/integration-1/sync', {
+      method: 'POST',
+    });
+  });
+
+  it('shows Slack event verification before a sync can run', () => {
+    render(
+      <ConnectedIntegrations
+        inSheet
+        connected={[connectedRow({ provider: 'slack', setupRequired: true })]}
+      />,
+    );
+    const link = screen.getByRole('link', { name: 'Open Slack app settings' });
+    expect(link.closest('details')?.open).toBe(true);
+    expect(screen.getByText(/send a test message/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull();
+  });
+
+  it('directs Granola credential recovery to the key replacement control', () => {
+    render(
+      <ConnectedIntegrations
+        connected={[
+          connectedRow({
+            provider: 'granola',
+            healthPause: { kind: 'auth', pausedAt: '2026-06-28T12:00:00Z', firstFailedAt: null },
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'Replace API key' }).getAttribute('href')).toBe(
+      '/app/connections/sources#granola-accounts',
+    );
+  });
+
   it('formats server-rendered timestamps with the stable app locale and timezone', () => {
     render(
       <ConnectedIntegrations
@@ -72,9 +121,14 @@ describe('ConnectedIntegrations', () => {
       />,
     );
 
-    expect(screen.getByText(/Last synced/)).toBeTruthy();
     const time = screen.getByText(/Last synced/);
-    expect(time.getAttribute('title')).toBeTruthy();
+    expect(time.getAttribute('dateTime')).toBe('2026-06-28T23:30:00.000Z');
+    act(() => {
+      time.focus();
+    });
+    expect(screen.getByRole('tooltip').textContent).toBe(
+      formatFullTimestamp('2026-06-28T23:30:00.000Z', resolveRegionalFormat()),
+    );
   });
 
   it('labels visibility defaults and lets keyboard users choose the people who can view new events', async () => {
@@ -149,7 +203,7 @@ describe('ConnectedIntegrations', () => {
     expect(screen.getByText('Reconnect required:')).toBeTruthy();
     expect(screen.getByText(/Reconnect Monday\.com to grant account:read/i)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Reconnect account' }).getAttribute('href')).toBe(
-      '/app/me/connections',
+      '/app/connections/sources#monday-accounts',
     );
     expect(screen.queryByRole('button', { name: 'Retry sync' })).toBeNull();
     expect(screen.queryByText(/Monday GraphQL 429/)).toBeNull();
@@ -182,7 +236,7 @@ describe('ConnectedIntegrations', () => {
     );
 
     expect(screen.getAllByText('Reconnect required:')).toHaveLength(1);
-    expect(screen.getAllByText(/missing required OAuth scopes/i)).toHaveLength(1);
+    expect(screen.getAllByText(/approve the requested permissions/i)).toHaveLength(1);
   });
 
   it('shows webhook degradation as non-blocking attention', () => {
@@ -280,7 +334,7 @@ describe('ConnectedIntegrations', () => {
 
     expect(screen.getByText('Paused: GitHub access was revoked.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Reconnect' }).getAttribute('href')).toBe(
-      '/app/me/connections',
+      '/app/connections/sources#github-accounts',
     );
     expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull();
     expect(screen.queryByText(/403 forbidden/)).toBeNull();

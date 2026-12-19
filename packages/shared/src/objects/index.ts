@@ -16,6 +16,8 @@ import {
   agentSuggestions,
   artifactClusters,
   artifactEvidenceAssociations,
+  boardImportLinks,
+  boardImportRules,
   boardLanes,
   boardItemChanges,
   boardItems,
@@ -32,6 +34,8 @@ import {
   factEntities,
   facts as factsTable,
   notifications,
+  meetingTranscriptChunks,
+  meetings,
   objectChanges,
   objectIdentityFacets,
   objectNoteMentions,
@@ -86,14 +90,19 @@ import {
   pinnedObjectIdFromContext,
 } from '#src/chat-context.js';
 import { resetSurfaceSessionByIdInTransaction } from '#src/conversation-surfaces/scope.js';
+import { uniqueChatTitle } from '#src/conversation-surfaces/titles.js';
 import { reconcileLinkArtifactsForRawEvent } from '#src/conversational/link-artifacts.js';
 import { documentSummarySourcesAreCurrent } from '#src/documents/visibility.js';
 import { dueDateRangeConditions } from '#src/due-date-filter.js';
 import { getEnv } from '#src/env.js';
+import { importedWorkEvents, relatedWorkReferences } from '#src/evidence-pack/work-references.js';
+import { UUID_RE } from '#src/identifiers.js';
+import { lockBoardImports, taskStatusSources } from '#src/integrations/import-sources.js';
 import { remapIntegrationSelectionObjectLinks } from '#src/integrations/selection-links.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
-import { StaleWorkspaceStateError } from '#src/mutation-errors.js';
+import { meetingVisibleToUser } from '#src/meetings/visibility.js';
+import { ObjectNotFoundError, StaleWorkspaceStateError } from '#src/mutation-errors.js';
 import { createChatTurnScope } from '#src/objects/chat-turns.js';
 import {
   normalizeIdentityFacet,
@@ -129,9 +138,18 @@ import {
   type PersonPrimaryCompanyRow,
   type TaskPrimaryProjectRow,
 } from '#src/objects/types.js';
+import {
+  CLOSED_OBJECT_STATUSES,
+  MAINTAINED_TASK_FIELDS,
+  TASK_PRIMARY_PROJECT_LOOKUP_LIMIT,
+  maintainedRecordFields,
+  objectActivityRank,
+  type MaintainedRecordField,
+  type MaintainedTaskField,
+} from '#src/objects/types.js';
+import type { UpdateActor, ObjectDetail as ObjectDetailContract } from '#src/objects/types.js';
 import { decodeCursor, pageWindow } from '#src/pagination.js';
-import { getQdrantClient } from '#src/qdrant/client.js';
-import { buildPointId } from '#src/qdrant/point-id.js';
+import { deleteSourcePoints } from '#src/qdrant/source-points.js';
 import * as embedQueue from '#src/queue/queues.js';
 import { AUTHORITY_POLICY_VERSION } from '#src/reconciliation/authority.js';
 import { buildOutputDedupeKey, reconciliationDedupeKey } from '#src/reconciliation/core.js';
@@ -139,8 +157,13 @@ import {
   buildDirectWriteSourceContext as buildObjectDirectWriteSourceContext,
   directWriteSourceEnvelope,
 } from '#src/reconciliation/direct-write-source.js';
-import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
-import { likeMentionCondition, likePattern, textMentionsAnyValue } from '#src/sql-like.js';
+import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
+import {
+  escapeLike,
+  likeMentionCondition,
+  likePattern,
+  textMentionsAnyValue,
+} from '#src/sql-like.js';
 import {
   readTaskCategoryFilterRefreshState,
   type TaskCategoryFilterRefreshState,
@@ -171,11 +194,9 @@ import {
   taskCategorySchema,
   type TaskCategory,
 } from '#src/task-categories/types.js';
-import { rawEventVisibleToUser } from '#src/visibility.js';
-
-import type { UpdateActor } from '#src/objects/types.js';
 import type { TaskCategoryFilterKey } from '#src/task-categories/types.js';
-import type { TeamScopeCore } from '#src/team-scope.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
+import { rawEventIsActive, rawEventVisibleToUser } from '#src/visibility.js';
 
 export type { UpdateActor } from '#src/objects/types.js';
 export {
@@ -231,7 +252,6 @@ export { mentionInsertToken, type MentionMember } from '#src/objects/mentions.js
 
 const embedLog = childLogger('objects:embed');
 const summaryRefreshLog = childLogger('objects:summary-refresh');
-const reconciliationLog = childLogger('objects:reconciliation');
 const OBJECT_QUERY_LIMIT_MAX = 50_000;
 const NOTIFICATION_QUERY_LIMIT_MAX = 50_000;
 const OBJECT_DIRECT_WRITE_RUN_VERSION = 'object-direct-write-2026-06';
@@ -239,6 +259,80 @@ const OBJECT_DIRECT_WRITE_PLANNER_VERSION = 'object-direct-write-planner-2026-06
 const SYSTEM_DIRECT_WRITE_SOURCE_SNAPSHOT_VERSION = 'system-direct-write-source-snapshot-2026-06';
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type DbOrTx = Db | DbTx;
+const SHAREABLE_RECORD_FIELDS = ['canonicalName', 'status', 'dueAt'];
+
+function hasGuestRecordProjection(type: ObjectType) {
+  return type === 'task' || type === 'project';
+}
+
+// Keep write proof on the canonical field revision. The storage trigger drops
+// it when any writer changes the field, so a repeat value needs fresh proof.
+async function attachRecordWriteProof(
+  tx: DbTx,
+  record: Pick<EntityRow, 'id' | 'teamId' | 'type'>,
+  writeEventId: string | null,
+  changes: { field: string; id: string }[],
+) {
+  if (!writeEventId || !hasGuestRecordProjection(record.type)) return;
+  const fields = changes.filter(({ field }) => SHAREABLE_RECORD_FIELDS.includes(field));
+  if (!fields.length) return;
+
+  let revisions = sql`${entities.recordFieldRevisions}`;
+  for (const { field, id } of fields) {
+    const stamp = JSON.stringify({ changeId: id, writeEventId });
+    revisions = sql`jsonb_set(${revisions}, ARRAY[${field}::text],
+      COALESCE(${entities.recordFieldRevisions} -> ${field}::text, '{}'::jsonb)
+      || ${stamp}::jsonb)`;
+  }
+
+  await tx
+    .update(entities)
+    .set({ recordFieldRevisions: revisions })
+    .where(and(eq(entities.teamId, record.teamId), eq(entities.id, record.id)));
+}
+
+export async function readRecordFieldProvenance(
+  db: DbOrTx,
+  teamId: string,
+  entityId: string,
+  revisions: EntityRow['recordFieldRevisions'],
+): Promise<EntityRow['recordFieldRevisions']> {
+  const legacyProofs = Object.entries(revisions).flatMap(([field, revision]) =>
+    revision.rawEventId === null && revision.changeId && revision.writeEventId
+      ? [{ field, changeId: revision.changeId, writeEventId: revision.writeEventId }]
+      : [],
+  );
+  if (!legacyProofs.length) return revisions;
+
+  // Older guest proof stamps synthesized source-less clocks on agent defaults.
+  // The creation audit distinguishes those defaults from an actual manual write.
+  const creations = await db
+    .select({ id: objectChanges.id })
+    .from(objectChanges)
+    .where(
+      and(
+        eq(objectChanges.teamId, teamId),
+        eq(objectChanges.entityId, entityId),
+        eq(objectChanges.field, '__create__'),
+        eq(objectChanges.status, 'applied'),
+        ne(objectChanges.actorKind, 'user'),
+        inArray(objectChanges.id, [...new Set(legacyProofs.map(({ changeId }) => changeId))]),
+      ),
+    );
+  if (!creations.length) return revisions;
+  const creationIds = new Set(creations.map(({ id }) => id));
+  const normalized = { ...revisions };
+  for (const { field, changeId, writeEventId } of legacyProofs) {
+    if (creationIds.has(changeId)) normalized[field] = { changeId, writeEventId };
+  }
+  return normalized;
+}
+
+interface RecordApprovalProof {
+  itemId: string;
+  outputIds: string[];
+}
+
 function systemDirectWriteSourceMetadata(input: {
   rawEventId: string;
   kind: string;
@@ -342,19 +436,12 @@ async function normalizeSystemRawEventEvidence(input: {
   teamId: string;
   rawEventId: string | null | undefined;
 }): Promise<void> {
-  if (!input.rawEventId) return;
-  try {
-    await normalizeRawEventsToEvidence({
-      db: input.db,
-      teamId: input.teamId,
-      rawEventIds: [input.rawEventId],
-    });
-  } catch (err) {
-    reconciliationLog.warn(
-      { err, teamId: input.teamId, rawEventId: input.rawEventId },
-      'system raw event reconciliation evidence normalization failed',
-    );
-  }
+  await normalizeRawEventsToEvidenceBestEffort({
+    db: input.db,
+    teamId: input.teamId,
+    rawEventIds: [input.rawEventId],
+    source: 'objects',
+  });
 }
 
 async function emitObjectDirectWriteOutput(input: {
@@ -1025,24 +1112,15 @@ async function syncBoardItemDueDatesForObject(
 
 async function deleteMergedObjectEmbeddingPoints(teamId: string, entityId: string): Promise<void> {
   try {
-    const client = getQdrantClient();
-    const models = uniqueIds([TIMELINE_MODELS.embedding.id, 'openai/text-embedding-3-small']);
-    for (const model of models) {
-      await client.deletePointsForSource({ teamId, scope: 'object', sourceId: entityId, model });
-      await client.deletePointsForSource({ teamId, scope: 'entity', sourceId: entityId, model });
-    }
-    await client.deletePoints(
-      models.flatMap((model) => [
-        buildPointId('object', entityId, model),
-        buildPointId('entity', entityId, model),
-      ]),
-    );
+    await deleteSourcePoints(teamId, [
+      { scope: 'object', sourceId: entityId },
+      { scope: 'entity', sourceId: entityId },
+    ]);
   } catch (err) {
     embedLog.error({ err, teamId, entityId }, 'failed to delete merged object embed points');
   }
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const RELATIONSHIP_KINDS = relationshipKind.enumValues;
 export type RelationshipKind = (typeof RELATIONSHIP_KINDS)[number];
 
@@ -1100,6 +1178,7 @@ export interface ObjectPatch {
   ownerUserId?: string | null;
   assigneeUserId?: string | null;
   dueAt?: Date | null;
+  plannedDate?: string | null;
   aliases?: string[];
   metadata?: Record<string, unknown>;
   archivedAt?: Date | null;
@@ -1226,7 +1305,7 @@ function objectSearchTokens(query: string): string[] {
 
 function objectTokenSearchCondition(token: string): SQL {
   const exact = token.toLowerCase();
-  const prefix = `${exact.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+  const prefix = `${escapeLike(exact)}%`;
   const contains = likePattern(exact);
   const tsPrefix = `${exact}:*`;
   return sql`(
@@ -1262,7 +1341,17 @@ function objectSearchCondition(query: string, tokens: string[]): SQL {
   )`;
 }
 
+const objectActivityRankSql = sql`case when lower(${entities.status}) in (${sql.join(
+  CLOSED_OBJECT_STATUSES.map((status) => sql`${status}`),
+  sql`, `,
+)}) then 0 else 1 end`;
+// Date cursors carry milliseconds. Use the same precision for ordering and seek comparisons.
+const objectActivityUpdatedAt = sql`date_trunc('milliseconds', ${entities.updatedAt})`;
+
 function objectListOrder(filter: Pick<ObjectListFilter, 'order'>): SQL[] {
+  if (filter.order === 'active') {
+    return [desc(objectActivityRankSql), desc(objectActivityUpdatedAt), desc(entities.id)];
+  }
   if (filter.order === 'due') {
     return [
       sql`(${entities.dueAt} IS NULL) ASC`,
@@ -1412,10 +1501,14 @@ export async function listObjects(
   scope: TeamScopeCore,
   filter: ObjectListFilter = {},
 ): Promise<ObjectRow[]> {
-  await scope.requireMembership();
+  const role = await scope.requireMembership();
   const conds = objectListConditions(scope, filter);
 
-  const cursorSql = cursorCondition(filter.cursor, entities.updatedAt, entities.id);
+  const activeCursor = filter.order === 'active' ? decodeCursor(filter.cursor) : null;
+  const cursorSql =
+    activeCursor?.rank !== undefined
+      ? sql`(${objectActivityRankSql}, ${objectActivityUpdatedAt}, ${entities.id}) < (${activeCursor.rank}, ${activeCursor.at}::timestamptz, ${activeCursor.id}::uuid)`
+      : cursorCondition(filter.cursor, entities.updatedAt, entities.id);
   if (cursorSql) conds.push(cursorSql);
 
   const limit = Math.min(Math.max(filter.limit ?? 100, 1), OBJECT_QUERY_LIMIT_MAX);
@@ -1428,7 +1521,19 @@ export async function listObjects(
     .orderBy(...objectListOrder(filter))
     .limit(limit)
     .offset(offset);
-  return attachCommentCounts(db, scope, rows.map(toObjectRow));
+  const objects = rows.map(toObjectRow);
+  const statusSources = await taskStatusSources(
+    db,
+    scope.teamId,
+    scope.userId,
+    role,
+    objects.filter((o) => o.type === 'task').map((o) => o.id),
+  );
+  for (const object of objects) {
+    const source = statusSources.get(object.id);
+    if (source) object.statusSource = source;
+  }
+  return attachCommentCounts(db, scope, objects);
 }
 
 export async function listObjectsLinkedToIntegration(
@@ -1471,7 +1576,7 @@ export async function searchObjects(
 
   const limit = Math.min(Math.max(filter.limit ?? 100, 1), OBJECT_QUERY_LIMIT_MAX);
   const exact = searchText.toLowerCase();
-  const prefix = `${exact.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+  const prefix = `${escapeLike(exact)}%`;
   const rows = await db
     .select()
     .from(entities)
@@ -1535,14 +1640,11 @@ export interface ObjectDetail extends ObjectRow {
       title: string;
       startAt: Date;
       endAt: Date;
+      allDay?: boolean;
+      timezone?: string;
       showAs: string;
     }[];
-    timelineEvents: {
-      id: string;
-      source: string;
-      contentText: string | null;
-      occurredAt: Date;
-    }[];
+    timelineEvents: ObjectDetailContract['connectedWork']['timelineEvents'];
     objects: {
       id: string;
       canonicalName: string;
@@ -2565,15 +2667,22 @@ async function listExplicitlyLinkedTaskIds(
   return Array.from(new Set(rows.map((row) => row.id)));
 }
 
+/**
+ * When each record entered its current closed status, from the latest applied
+ * status change. Records whose latest status change is not a close (or that
+ * have none, such as rows created closed) are left out so callers fall back to
+ * `updatedAt` instead of showing an older close that was later reopened.
+ */
 async function appliedCompletionTimes(
   db: Db,
   scope: TeamScopeCore,
   entityIds: string[],
 ): Promise<Map<string, Date>> {
   const completedAtById = new Map<string, Date>();
-  if (entityIds.length === 0) return completedAtById;
+  const ids = Array.from(new Set(entityIds));
+  if (ids.length === 0) return completedAtById;
   const rows = await db
-    .select({
+    .selectDistinctOn([objectChanges.entityId], {
       entityId: objectChanges.entityId,
       newValue: objectChanges.newValue,
       changedAt: objectChanges.changedAt,
@@ -2582,18 +2691,75 @@ async function appliedCompletionTimes(
     .where(
       and(
         eq(objectChanges.teamId, scope.teamId),
-        inArray(objectChanges.entityId, entityIds),
+        inArray(objectChanges.entityId, ids),
         eq(objectChanges.field, 'status'),
         eq(objectChanges.status, 'applied'),
       ),
     )
-    .orderBy(desc(objectChanges.changedAt), desc(objectChanges.id));
+    .orderBy(objectChanges.entityId, desc(objectChanges.changedAt), desc(objectChanges.id));
   for (const row of rows) {
-    if (completedAtById.has(row.entityId)) continue;
-    if (row.newValue !== 'done' && row.newValue !== 'cancelled') continue;
+    if (typeof row.newValue !== 'string' || objectActivityRank(row.newValue) !== 0) continue;
     completedAtById.set(row.entityId, row.changedAt);
   }
   return completedAtById;
+}
+
+/** Adds `completedAt` to closed rows whose latest status change closed them. */
+export async function withCompletionTimes(
+  db: Db,
+  scope: TeamScopeCore,
+  rows: ObjectRow[],
+): Promise<ObjectRow[]> {
+  const closedIds = rows.filter((row) => objectActivityRank(row.status) === 0).map((row) => row.id);
+  if (closedIds.length === 0) return rows;
+  const completionTimes = await appliedCompletionTimes(db, scope, closedIds);
+  return rows.map((row) => {
+    const completedAt = completionTimes.get(row.id);
+    return completedAt ? { ...row, completedAt } : row;
+  });
+}
+
+async function relatedMeetingExcerpts(db: Db, scope: TeamScopeCore, object: ObjectRow) {
+  const excerpts = new Map<string, { text: string; startMs: number; reason: string }>();
+  const titleTokens = objectEvidenceTokens({ canonicalName: object.canonicalName, aliases: [] });
+  const terms = titleTokens.slice(0, 3);
+  if (terms.length < 2) return excerpts;
+  const chunks = await db
+    .select({
+      id: rawEvents.id,
+      text: meetingTranscriptChunks.text,
+      startMs: meetingTranscriptChunks.startMs,
+    })
+    .from(meetingTranscriptChunks)
+    .innerJoin(rawEvents, eq(rawEvents.id, meetingTranscriptChunks.rawEventId))
+    .innerJoin(meetings, eq(meetings.id, meetingTranscriptChunks.meetingId))
+    .where(
+      and(
+        eq(meetingTranscriptChunks.teamId, scope.teamId),
+        eq(meetings.teamId, scope.teamId),
+        eq(rawEvents.teamId, scope.teamId),
+        eq(rawEvents.source, 'meeting'),
+        rawEventIsActive(),
+        rawEventVisibility(scope),
+        meetingVisibleToUser(scope.userId),
+        sql`to_tsvector('simple',${meetingTranscriptChunks.text}) @@ plainto_tsquery('simple',${terms.join(' ')})`,
+      ),
+    )
+    .orderBy(
+      desc(rawEvents.occurredAt),
+      rawEvents.id,
+      meetingTranscriptChunks.startMs,
+      meetingTranscriptChunks.id,
+    )
+    .limit(24);
+  for (const chunk of chunks)
+    if (!excerpts.has(chunk.id))
+      excerpts.set(chunk.id, {
+        text: chunk.text,
+        startMs: chunk.startMs,
+        reason: 'Possible discussion · matching wording',
+      });
+  return excerpts;
 }
 
 async function getConnectedWork(
@@ -2620,6 +2786,14 @@ async function getConnectedWork(
     .limit(300);
   const factIds = Array.from(new Set(factIdRows.map((row) => row.factId)));
   const factRawEventIds = Array.from(new Set(factIdRows.map((row) => row.rawEventId)));
+  const imported = await importedWorkEvents(db, scope, object.id);
+  const explicit = await relatedWorkReferences(db, scope, [...imported, ...factRawEventIds], false);
+  const reasons = new Map([
+    ...imported.map((id) => [id, 'Imported source record'] as const),
+    ...explicit.map(({ event, reason }) => [event.id, reason] as const),
+  ]);
+  const excerpts = await relatedMeetingExcerpts(db, scope, object);
+  for (const [id, excerpt] of excerpts) if (!reasons.has(id)) reasons.set(id, excerpt.reason);
 
   const [
     linkedTaskIds,
@@ -2948,6 +3122,7 @@ async function getConnectedWork(
   if (artifactRawEventIds.length > 0) {
     timelineConditions.push(inArray(rawEvents.id, artifactRawEventIds));
   }
+  if (reasons.size) timelineConditions.push(inArray(rawEvents.id, [...reasons.keys()]));
   const eventContentMatch = objectContentMatchCondition(rawEvents.contentText, names, tokens);
   if (eventContentMatch) timelineConditions.push(eventContentMatch);
   const timelineRows =
@@ -2970,7 +3145,11 @@ async function getConnectedWork(
               or(...timelineConditions),
             ),
           )
-          .orderBy(desc(rawEvents.occurredAt), desc(rawEvents.id))
+          .orderBy(
+            ...(reasons.size ? [desc(inArray(rawEvents.id, [...reasons.keys()]))] : []),
+            desc(rawEvents.occurredAt),
+            desc(rawEvents.id),
+          )
           .limit(24)
       : [];
   const factRawEventIdSet = new Set(factRawEventIds);
@@ -2978,6 +3157,7 @@ async function getConnectedWork(
   const filteredTimelineRows = timelineRows
     .filter((row) => {
       if (
+        reasons.has(row.id) ||
         row.sourceEntityId === object.id ||
         factRawEventIdSet.has(row.id) ||
         artifactRawEventIdSet.has(row.id)
@@ -2986,7 +3166,19 @@ async function getConnectedWork(
       }
       return textMatchesObjectSearch(row.contentText ?? '', names, tokens);
     })
-    .slice(0, 12);
+    .slice(0, 12)
+    .map((row) => ({
+      ...row,
+      contentText: excerpts.get(row.id)?.text ?? row.contentText,
+      reason:
+        reasons.get(row.id) ??
+        (row.sourceEntityId === object.id ||
+        factRawEventIdSet.has(row.id) ||
+        artifactRawEventIdSet.has(row.id)
+          ? 'Linked evidence'
+          : 'Possible match from the wording'),
+      ...(excerpts.has(row.id) ? { startMs: excerpts.get(row.id)?.startMs } : {}),
+    }));
 
   const calendarConditions = [];
   const linkedCalendarIds = linkedCalendarRows.map((row) => row.calendarEventId);
@@ -3006,6 +3198,8 @@ async function getConnectedWork(
             description: calendarEvents.description,
             startAt: calendarEvents.startAt,
             endAt: calendarEvents.endAt,
+            allDay: calendarEvents.allDay,
+            timezone: calendarEvents.timezone,
             showAs: calendarEvents.showAs,
           })
           .from(calendarEvents)
@@ -3636,6 +3830,17 @@ export async function getObject(
   const commentCount = commentCountRows[0]?.count ?? notes.length;
 
   const base = toObjectRow(entityRow);
+  if (base.type === 'task') {
+    const statusSources = await taskStatusSources(
+      db,
+      scope.teamId,
+      scope.userId,
+      await scope.requireMembership(),
+      [base.id],
+    );
+    const source = statusSources.get(base.id);
+    if (source) base.statusSource = source;
+  }
   const connectedWork = await getConnectedWork(db, scope, base);
   const provenance = await getObjectProvenance(db, scope, base, connectedWork);
   const relationships = [
@@ -3678,25 +3883,48 @@ export async function findActiveProjectsByNameOrAlias(
   scope: TeamScopeCore,
   name: string,
 ): Promise<Pick<ObjectRow, 'id' | 'canonicalName'>[]> {
+  const rows = await findActiveObjectsByNameOrAlias(db, scope, 'project', name, false);
+  return rows.map(({ id, canonicalName }) => ({ id, canonicalName }));
+}
+
+async function findActiveObjectsByNameOrAlias(
+  db: Db,
+  scope: TeamScopeCore,
+  type: 'person' | 'project',
+  name: string,
+  matchEvidenceTypography: boolean,
+) {
   await scope.requireMembership();
-  const normalizedName = name.trim().toLowerCase();
-  if (!normalizedName) return [];
+  if (!name.trim()) return [];
+  // Evidence accepts typographical dashes and apostrophes. Check uniqueness
+  // under the same equivalence, including collisions with a canonical name.
+  const fold = (value: SQL) =>
+    matchEvidenceTypography
+      ? sql`translate(lower(${value}), ${'‘’‐‑‒–—'}, ${"''-----"})`
+      : sql`lower(${value})`;
+  const normalizedName = fold(sql`${name.trim()}::text`);
 
   return db
-    .select({ id: entities.id, canonicalName: entities.canonicalName })
+    .select({
+      id: entities.id,
+      type: entities.type,
+      canonicalName: entities.canonicalName,
+      aliases: entities.aliases,
+      metadata: entities.metadata,
+    })
     .from(entities)
     .where(
       and(
         eq(entities.teamId, scope.teamId),
-        eq(entities.type, 'project'),
+        eq(entities.type, type),
         isNull(entities.archivedAt),
         isNull(entities.mergedIntoId),
         or(
-          sql`lower(${entities.canonicalName}) = ${normalizedName}`,
+          sql`${fold(sql`${entities.canonicalName}`)} = ${normalizedName}`,
           sql`EXISTS (
             SELECT 1
             FROM jsonb_array_elements_text(${entities.aliases}) AS alias(value)
-            WHERE lower(alias.value) = ${normalizedName}
+            WHERE ${fold(sql`alias.value`)} = ${normalizedName}
           )`,
         ),
       ),
@@ -3766,7 +3994,10 @@ export async function listReadyObjectSummaries(
 export async function searchObjectsBySummary(
   db: Db,
   scope: TeamScopeCore,
-  input: { query: string; archived?: boolean; limit?: number },
+  input: Pick<
+    ObjectSearchFilter,
+    'query' | 'archived' | 'limit' | 'updatedAfter' | 'updatedBefore'
+  >,
 ): Promise<ObjectRow[]> {
   await scope.requireMembership();
   const tokens = objectSearchTokens(input.query);
@@ -3780,6 +4011,8 @@ export async function searchObjectsBySummary(
   ];
   if (input.archived === true) conds.push(isNotNull(entities.archivedAt));
   else if (input.archived !== undefined) conds.push(isNull(entities.archivedAt));
+  if (input.updatedAfter) conds.push(gte(entities.updatedAt, input.updatedAfter));
+  if (input.updatedBefore) conds.push(lt(entities.updatedAt, input.updatedBefore));
   for (const token of tokens) {
     const pattern = likePattern(token);
     conds.push(sql`lower(${objectSummaries.plainText}) LIKE ${pattern} ESCAPE '\\'`);
@@ -4014,6 +4247,11 @@ export async function getObjectMergePreview(
   };
 }
 
+export interface TaskFieldEvidence {
+  rawEventId: string;
+  assertedAt: Date;
+}
+
 export interface CreateObjectInput {
   type: ObjectType;
   canonicalName: string;
@@ -4023,6 +4261,9 @@ export interface CreateObjectInput {
   ownerUserId?: string | null;
   assigneeUserId?: string | null;
   dueAt?: Date | null;
+  plannedDate?: string | null;
+  plannedDateEvidence?: TaskFieldEvidence;
+  taskFieldEvidence?: Partial<Record<MaintainedRecordField, TaskFieldEvidence>>;
   aliases?: string[];
   metadata?: Record<string, unknown>;
   parentObjectId?: string | null;
@@ -4035,6 +4276,7 @@ export interface CreateObjectInput {
     inputHash: string;
     taxonomyVersion: string;
   };
+  approvalProof?: RecordApprovalProof;
   /** A teammate-selected category applied atomically with task creation. */
   initialManualTaskCategory?: {
     category: TaskCategory;
@@ -4045,6 +4287,19 @@ export interface CreateObjectInput {
   actor: { kind: ActorKind; userId?: string | null };
 }
 
+function parseTaskPlannedDate(type: EntityRow['type'], value: string | null): string | null {
+  if (value === null) return null;
+  if (type !== 'task') throw new Error('Only tasks can have a planned date');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) {
+    throw new Error('Planned date must be a valid calendar date');
+  }
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    throw new Error('Planned date must be a valid calendar date');
+  }
+  return value;
+}
+
 export async function createObject(
   db: Db,
   scope: TeamScopeCore,
@@ -4053,6 +4308,7 @@ export async function createObject(
   await scope.requireMembership();
   const name = input.canonicalName.trim();
   if (!name) throw new Error('canonicalName is required');
+  const plannedDate = parseTaskPlannedDate(input.type, input.plannedDate ?? null);
 
   // Owner/assignee FK is to `users.id` (system-wide), so the FK alone
   // does not prove team membership. Without this gate an actor (human
@@ -4136,6 +4392,27 @@ export async function createObject(
         ownerUserId: input.ownerUserId ?? null,
         assigneeUserId: input.assigneeUserId ?? null,
         dueAt: input.dueAt ?? null,
+        plannedDate,
+        plannedDateRevisionAt:
+          input.plannedDate !== undefined
+            ? (input.plannedDateEvidence?.assertedAt ?? new Date())
+            : null,
+        plannedDateEvidenceId: input.plannedDateEvidence?.rawEventId ?? null,
+        recordFieldRevisions: Object.fromEntries(
+          maintainedRecordFields(input.type).flatMap((field) => {
+            const evidence = input.taskFieldEvidence?.[field];
+            if (input[field] === undefined || (!evidence && input.actor.kind !== 'user')) return [];
+            return [
+              [
+                field,
+                {
+                  assertedAt: (evidence?.assertedAt ?? new Date()).toISOString(),
+                  rawEventId: evidence?.rawEventId ?? null,
+                },
+              ],
+            ];
+          }),
+        ),
         aliases: input.aliases ?? [],
         metadata: input.metadata ?? {},
         sourceEventId: null,
@@ -4193,6 +4470,9 @@ export async function createObject(
             owner_user_id: row.ownerUserId,
             assignee_user_id: row.assigneeUserId,
             due_at: row.dueAt?.toISOString() ?? null,
+            ...(input.approvalProof && hasGuestRecordProjection(input.type)
+              ? { approval_proof: input.approvalProof }
+              : {}),
             aliases: row.aliases,
             metadata: row.metadata,
             actor_kind: input.actor.kind,
@@ -4213,17 +4493,28 @@ export async function createObject(
       text: eventText,
     });
 
-    await tx.insert(objectChanges).values({
-      teamId: scope.teamId,
-      entityId: row.id,
-      actorUserId: input.actor.userId ?? null,
-      actorKind: input.actor.kind,
-      status: 'applied',
-      field: '__create__',
-      previousValue: null,
-      newValue: { type: input.type, canonicalName: name, status: row.status },
-      sourceEventId: null,
-    });
+    const [creation] = await tx
+      .insert(objectChanges)
+      .values({
+        teamId: scope.teamId,
+        entityId: row.id,
+        actorUserId: input.actor.userId ?? null,
+        actorKind: input.actor.kind,
+        status: 'applied',
+        field: '__create__',
+        previousValue: null,
+        newValue: { type: input.type, canonicalName: name, status: row.status },
+        sourceEventId: null,
+      })
+      .returning({ id: objectChanges.id });
+    if (creation) {
+      await attachRecordWriteProof(
+        tx,
+        row,
+        sourceEventId,
+        SHAREABLE_RECORD_FIELDS.map((field) => ({ field, id: creation.id })),
+      );
+    }
     if (initialManualTaskCategory) {
       await tx.insert(taskCategoryAssignments).values({
         teamId: scope.teamId,
@@ -4426,10 +4717,15 @@ export async function createObject(
   return txResult.object;
 }
 
-type PostCommitEffect = () => void;
+type PostCommitEffect = () => void | Promise<void>;
 
 interface ObjectMutationOptions {
   expectedUpdatedAt?: string | undefined;
+  plannedDateEvidence?: TaskFieldEvidence | undefined;
+  taskFieldEvidence?: Partial<Record<MaintainedRecordField, TaskFieldEvidence>>;
+  taskFieldApprovalItemId?: string;
+  undoTaskFieldChanges?: Partial<Record<MaintainedTaskField | 'plannedDate', string>>;
+  approvalProof?: RecordApprovalProof;
   transactionClient?: DbOrTx;
   postCommitEffects?: PostCommitEffect[];
   requireActive?: boolean;
@@ -4477,7 +4773,7 @@ export async function updateObject(
       .for('update')
       .limit(1);
     const currentRow = currentRows[0];
-    if (!currentRow) throw new Error('Object not found');
+    if (!currentRow) throw new ObjectNotFoundError();
     const current: EntityRow = currentRow;
     if (options?.expectedUpdatedAt && current.updatedAt.toISOString() !== options.expectedUpdatedAt)
       throw new StaleWorkspaceStateError();
@@ -4496,6 +4792,39 @@ export async function updateObject(
         afterTaskId: string;
       } | null,
     });
+    const undoChanges = options?.undoTaskFieldChanges;
+    const undoIds = Object.values(undoChanges ?? {});
+    if (undoChanges && undoIds.length) {
+      if (current.type !== 'task') throw new StaleWorkspaceStateError();
+      const currentIds = {
+        plannedDate: current.plannedDateChangeId,
+        ...Object.fromEntries(
+          MAINTAINED_TASK_FIELDS.map((field) => [
+            field,
+            current.recordFieldRevisions[field]?.changeId,
+          ]),
+        ),
+      };
+      if (
+        Object.entries(undoChanges).some(
+          ([field, id]) => currentIds[field as keyof typeof currentIds] !== id,
+        )
+      ) {
+        const reversed = await tx
+          .select({ id: objectChanges.undoesChangeId })
+          .from(objectChanges)
+          .where(
+            and(
+              eq(objectChanges.teamId, scope.teamId),
+              eq(objectChanges.entityId, entityId),
+              inArray(objectChanges.undoesChangeId, undoIds),
+            ),
+          );
+        if (new Set(reversed.map((row) => row.id)).size === undoIds.length)
+          return unchangedResult();
+        throw new Error('A task field changed again. Open the task to edit its current values.');
+      }
+    }
     const suggestionItemId = options?.archiveSuggestedProjectIfUnusedForItemId;
     if (suggestionItemId) {
       const metadata = recordFromUnknown(current.metadata);
@@ -4544,17 +4873,86 @@ export async function updateObject(
       next[field] = candidate;
     }
 
+    const fieldRevisions = {
+      ...(options?.taskFieldEvidence && Object.keys(options.taskFieldEvidence).length
+        ? await readRecordFieldProvenance(tx, scope.teamId, entityId, current.recordFieldRevisions)
+        : current.recordFieldRevisions),
+    };
+    const maintainedFields = maintainedRecordFields(current.type);
+    const revisedFields = new Set<MaintainedRecordField>();
+    function diffMaintainedField<K extends MaintainedRecordField>(
+      field: K,
+      candidate: EntityRow[K] | undefined,
+    ): void {
+      if (candidate === undefined) return;
+      if (!maintainedFields.includes(field)) {
+        diff(field, candidate);
+        return;
+      }
+      const asserted = options?.taskFieldEvidence?.[field];
+      const prior = fieldRevisions[field];
+      const latest = prior?.assertedAt ? Date.parse(prior.assertedAt) : 0;
+      if (
+        asserted &&
+        prior &&
+        (asserted.assertedAt.getTime() <= latest || asserted.rawEventId === prior.rawEventId)
+      ) {
+        return;
+      }
+      const previousCount = changes.length;
+      diff(field, candidate);
+      const unchanged = changes.length === previousCount;
+      if (unchanged && !asserted) return;
+      fieldRevisions[field] = {
+        assertedAt: (asserted?.assertedAt ?? new Date(Math.max(Date.now(), latest))).toISOString(),
+        rawEventId: unchanged && prior?.rawEventId === null ? null : (asserted?.rawEventId ?? null),
+        ...(prior?.changeId ? { changeId: prior.changeId } : {}),
+        ...(unchanged && prior?.writeEventId ? { writeEventId: prior.writeEventId } : {}),
+      };
+      revisedFields.add(field);
+      next.recordFieldRevisions = fieldRevisions;
+    }
     if (patch.canonicalName !== undefined) {
       const trimmed = patch.canonicalName.trim();
       if (!trimmed) throw new Error('canonicalName cannot be empty');
-      diff('canonicalName', trimmed);
+      diffMaintainedField('canonicalName', trimmed);
     }
-    if (patch.status !== undefined) diff('status', patch.status);
-    if (patch.stage !== undefined) diff('stage', patch.stage);
+    diffMaintainedField('status', patch.status);
+    diffMaintainedField('stage', patch.stage);
     if (patch.priority !== undefined) diff('priority', patch.priority);
     if (patch.ownerUserId !== undefined) diff('ownerUserId', patch.ownerUserId);
-    if (patch.assigneeUserId !== undefined) diff('assigneeUserId', patch.assigneeUserId);
-    if (patch.dueAt !== undefined) diff('dueAt', patch.dueAt);
+    diffMaintainedField('assigneeUserId', patch.assigneeUserId);
+    diffMaintainedField('dueAt', patch.dueAt);
+    if (patch.plannedDate !== undefined) {
+      const asserted = options?.plannedDateEvidence;
+      if (
+        asserted &&
+        current.plannedDateRevisionAt &&
+        (asserted.assertedAt <= current.plannedDateRevisionAt ||
+          asserted.rawEventId === current.plannedDateEvidenceId)
+      ) {
+        if (patch.plannedDate !== current.plannedDate && revisedFields.size === 0) {
+          throw new StaleWorkspaceStateError();
+        }
+      } else {
+        diff('plannedDate', parseTaskPlannedDate(patch.type ?? current.type, patch.plannedDate));
+        if (asserted || patch.plannedDate !== current.plannedDate) {
+          next.plannedDateRevisionAt =
+            asserted?.assertedAt ??
+            new Date(Math.max(Date.now(), current.plannedDateRevisionAt?.getTime() ?? 0));
+          next.plannedDateEvidenceId =
+            patch.plannedDate === current.plannedDate &&
+            current.plannedDateRevisionAt &&
+            current.plannedDateEvidenceId === null
+              ? null
+              : (asserted?.rawEventId ?? null);
+        }
+      }
+    } else if (patch.type !== undefined && patch.type !== 'task' && current.plannedDate !== null) {
+      diff('plannedDate', null);
+      next.plannedDateRevisionAt = new Date();
+      next.plannedDateEvidenceId = null;
+    }
     if (patch.aliases !== undefined) diff('aliases', patch.aliases);
     if (patch.metadata !== undefined) {
       const currentMetadata = recordFromUnknown(current.metadata);
@@ -4564,6 +4962,9 @@ export async function updateObject(
     if (patch.type !== undefined) diff('type', patch.type);
 
     if (changes.length === 0) {
+      if (next.plannedDateRevisionAt !== undefined || revisedFields.size > 0) {
+        await tx.update(entities).set(next).where(eq(entities.id, entityId));
+      }
       return unchangedResult();
     }
 
@@ -4744,6 +5145,9 @@ export async function updateObject(
             canonical_name: updated.canonicalName,
             actor_kind: actor.kind,
             actor_user_id: actor.userId ?? null,
+            ...(options?.approvalProof && hasGuestRecordProjection(updated.type)
+              ? { approval_proof: options.approvalProof }
+              : {}),
             changes,
           },
         }),
@@ -4774,9 +5178,30 @@ export async function updateObject(
           previousValue: c.previousValue as never,
           newValue: c.newValue as never,
           sourceEventId: null,
+          approvalItemId: options?.taskFieldApprovalItemId,
+          undoesChangeId: undoChanges?.[c.field as MaintainedTaskField | 'plannedDate'],
         })),
       )
-      .returning({ id: objectChanges.id });
+      .returning({ id: objectChanges.id, field: objectChanges.field });
+    for (const field of revisedFields) {
+      const change = changeRows.find((row) => row.field === field);
+      const revision = fieldRevisions[field];
+      if (change && revision) revision.changeId = change.id;
+    }
+    if (revisedFields.size > 0) {
+      await tx
+        .update(entities)
+        .set({ recordFieldRevisions: fieldRevisions })
+        .where(eq(entities.id, entityId));
+    }
+    const plannedDateChange = changeRows.find((change) => change.field === 'plannedDate');
+    if (plannedDateChange) {
+      await tx
+        .update(entities)
+        .set({ plannedDateChangeId: plannedDateChange.id })
+        .where(eq(entities.id, entityId));
+    }
+    await attachRecordWriteProof(tx, updated, sourceEventId, changeRows);
     const reconciliationOperation =
       changes.length === 1 && changes[0]?.field === 'archivedAt' && updated.archivedAt !== null
         ? 'archive_or_cancel'
@@ -4949,7 +5374,7 @@ export async function archiveObject(
       ),
     )
     .limit(1);
-  if (!current) throw new Error('Object not found');
+  if (!current) throw new ObjectNotFoundError();
   if (current.archivedAt) return { ...toObjectRow(current), changedFields: [] };
 
   const result = await updateObject(
@@ -5128,7 +5553,9 @@ export async function archiveSuggestionCreatedObjectIfUnadopted(
     return 'archived' as const;
   });
   if (runsOwnPostCommitEffects) {
-    for (const effect of postCommitEffects) await effect();
+    for (const effect of postCommitEffects) {
+      await Promise.resolve(effect());
+    }
   }
   return outcome;
 }
@@ -5161,6 +5588,7 @@ export async function mergeObjects(
   if (ids.length > 10) throw new Error('Merge at most 10 objects at once');
 
   const result = await db.transaction(async (tx) => {
+    await lockBoardImports(tx, scope.teamId);
     const rows = await tx
       .select()
       .from(entities)
@@ -5183,6 +5611,32 @@ export async function mergeObjects(
       .filter((row): row is ObjectRow => row !== undefined);
     const loserIds = losers.map((row) => row.id);
     const nextAliases = mergeAliases(survivor, losers);
+
+    const syncLinks = await tx
+      .select({
+        entityId: boardImportLinks.entityId,
+        itemId: boardImportLinks.itemId,
+        state: boardImportLinks.state,
+        field: boardImportLinks.field,
+      })
+      .from(boardImportLinks)
+      .where(
+        and(
+          eq(boardImportLinks.teamId, scope.teamId),
+          inArray(boardImportLinks.entityId, ids),
+          inArray(boardImportLinks.state, ['active', 'paused']),
+        ),
+      );
+    if (syncLinks.some((link) => objectsById.get(link.entityId)?.type !== survivor.type)) {
+      throw new Error(
+        'Choose a survivor of the synced object’s type or stop syncing before merging.',
+      );
+    }
+    const ownedLanes = new Set(
+      syncLinks.flatMap((link) =>
+        link.state === 'active' && link.field === 'lane' && link.itemId ? [link.itemId] : [],
+      ),
+    );
 
     const relationships = await tx
       .select()
@@ -5356,7 +5810,24 @@ export async function mergeObjects(
           ),
         )
         .limit(1);
-      if (duplicateActive[0]) {
+      const keeper = duplicateActive[0];
+      if (keeper) {
+        if (ownedLanes.has(item.id)) {
+          if (ownedLanes.has(keeper.id)) {
+            throw new Error('Both cards have a synced lane. Stop syncing one before merging.');
+          }
+          await tx
+            .update(boardItems)
+            .set({ laneId: item.laneId, updatedAt: now })
+            .where(and(eq(boardItems.teamId, scope.teamId), eq(boardItems.id, keeper.id)));
+          ownedLanes.add(keeper.id);
+        }
+        await tx
+          .update(boardImportLinks)
+          .set({ itemId: keeper.id })
+          .where(
+            and(eq(boardImportLinks.teamId, scope.teamId), eq(boardImportLinks.itemId, item.id)),
+          );
         const updatedItem = { ...item, entityId: survivor.id, archivedAt: now, updatedAt: now };
         await tx
           .update(boardItems)
@@ -5379,6 +5850,26 @@ export async function mergeObjects(
           await syncBoardItemDueDateCalendarEvent(tx, updatedItem, survivor, board),
         );
       }
+    }
+    await tx
+      .update(boardImportLinks)
+      .set({ entityId: survivor.id })
+      .where(
+        and(
+          eq(boardImportLinks.teamId, scope.teamId),
+          inArray(boardImportLinks.entityId, loserIds),
+        ),
+      );
+    if (survivor.type === 'project') {
+      await tx
+        .update(boardImportRules)
+        .set({ projectId: survivor.id })
+        .where(
+          and(
+            eq(boardImportRules.teamId, scope.teamId),
+            inArray(boardImportRules.projectId, loserIds),
+          ),
+        );
     }
     await tx
       .update(boardItemChanges)
@@ -5652,34 +6143,34 @@ export async function mergeObjects(
       () => dispatchDueDateCalendarEffects({ teamId: scope.teamId }, result.dueDateCalendarSync),
       { teamId: scope.teamId, op: 'mergeObjectsDueDateCalendar' },
     );
-  });
-  fireAndForgetEmbed(() => embedQueue.enqueueObjectEmbedJob(scope.teamId, result.survivor.id), {
-    teamId: scope.teamId,
-    objectId: result.survivor.id,
-    op: 'mergeObjects',
-  });
-  fireAndForgetEmbed(() => embedQueue.enqueueEntityEmbedJob(scope.teamId, result.survivor.id), {
-    teamId: scope.teamId,
-    entityId: result.survivor.id,
-    op: 'mergeObjects',
-  });
-  void fireAndForgetObjectSummaryRefresh(db, scope, result.survivor.id, {
-    teamId: scope.teamId,
-    objectId: result.survivor.id,
-    op: 'mergeObjects',
-  });
-  for (const mergedId of result.mergedIds) {
-    fireAndForgetEmbed(() => deleteMergedObjectEmbeddingPoints(scope.teamId, mergedId), {
+    fireAndForgetEmbed(() => embedQueue.enqueueObjectEmbedJob(scope.teamId, result.survivor.id), {
       teamId: scope.teamId,
-      entityId: mergedId,
-      op: 'mergeObjects:deleteMergedEmbeddings',
+      objectId: result.survivor.id,
+      op: 'mergeObjects',
     });
-  }
-  enqueueProjectTaskCategoryInvalidation(
-    scope.teamId,
-    { jobs: result.linkedTaskCategoryJobs, fanout: result.linkedTaskCategoryFanout },
-    'mergeObjects',
-  );
+    fireAndForgetEmbed(() => embedQueue.enqueueEntityEmbedJob(scope.teamId, result.survivor.id), {
+      teamId: scope.teamId,
+      entityId: result.survivor.id,
+      op: 'mergeObjects',
+    });
+    void fireAndForgetObjectSummaryRefresh(scope.postCommitDb ?? db, scope, result.survivor.id, {
+      teamId: scope.teamId,
+      objectId: result.survivor.id,
+      op: 'mergeObjects',
+    });
+    for (const mergedId of result.mergedIds) {
+      fireAndForgetEmbed(() => deleteMergedObjectEmbeddingPoints(scope.teamId, mergedId), {
+        teamId: scope.teamId,
+        entityId: mergedId,
+        op: 'mergeObjects:deleteMergedEmbeddings',
+      });
+    }
+    enqueueProjectTaskCategoryInvalidation(
+      scope.teamId,
+      { jobs: result.linkedTaskCategoryJobs, fanout: result.linkedTaskCategoryFanout },
+      'mergeObjects',
+    );
+  });
   return result;
 }
 
@@ -5918,7 +6409,10 @@ export async function listPrimaryProjectsForTasks(
   taskIds: string[],
 ): Promise<TaskPrimaryProjectRow[]> {
   await scope.requireMembership();
-  const ids = Array.from(new Set(taskIds.filter((id) => UUID_RE.test(id)))).slice(0, 500);
+  const ids = Array.from(new Set(taskIds.filter((id) => UUID_RE.test(id)))).slice(
+    0,
+    TASK_PRIMARY_PROJECT_LOOKUP_LIMIT,
+  );
   if (ids.length === 0) return [];
   const tasks = alias(entities, 'primary_project_tasks');
   return db
@@ -6023,6 +6517,7 @@ export async function setTaskProject(
   }
 
   const result = await (options?.transactionClient ?? db).transaction(async (tx) => {
+    // Match relationship creation and project mutations: project before linked tasks.
     const project = projectId ? await lockActiveProject(tx, scope.teamId, projectId) : null;
     if (projectId && !project) throw new Error('Project not found');
 
@@ -6914,7 +7409,7 @@ export async function createNote(
       )
       .for('update')
       .limit(1);
-    if (!ent[0]) throw new Error('Object not found');
+    if (!ent[0]) throw new ObjectNotFoundError();
     if (
       ent[0].archivedAt !== null &&
       typeof recordFromUnknown(ent[0].metadata).agent_suggestion_project_for_item_id === 'string'
@@ -7152,7 +7647,7 @@ export async function createIdentityFacet(
       )
       .for('update')
       .limit(1);
-    if (!ent[0]) throw new Error('Object not found');
+    if (!ent[0]) throw new ObjectNotFoundError();
     if (!objectSupportsIdentityFacets(ent[0].type)) {
       throw new Error('Identity facets can only be added to people and companies');
     }
@@ -7953,7 +8448,8 @@ export interface NotificationRow {
     | 'follow_up_overdue'
     | 'mention'
     | 'agent_suggestion'
-    | 'connection_attention';
+    | 'connection_attention'
+    | 'calendar_reminder';
   entityId: string | null;
   objectChangeId: string | null;
   agentSuggestionId: string | null;
@@ -8103,28 +8599,6 @@ export interface ChatMessageRow {
   authorUserId: string | null;
   content: unknown;
   createdAt: Date;
-}
-
-const CHAT_TITLE_MAX_LENGTH = 48;
-
-function normalizeStoredChatTitle(title: string): string {
-  const compact = title.replace(/\s+/g, ' ').trim();
-  return (compact || 'New chat').slice(0, CHAT_TITLE_MAX_LENGTH).trim() || 'New chat';
-}
-
-function dedupeStoredChatTitle(title: string, existingTitles: string[]): string {
-  const baseTitle = normalizeStoredChatTitle(title);
-  const seen = new Set(existingTitles.map((value) => value.toLowerCase()));
-  if (!seen.has(baseTitle.toLowerCase())) return baseTitle;
-  for (let n = 2; n < 100; n += 1) {
-    const suffix = ` ${n}`;
-    const base = baseTitle.slice(0, CHAT_TITLE_MAX_LENGTH - suffix.length).trim();
-    const candidate = `${base}${suffix}`;
-    if (!seen.has(candidate.toLowerCase())) return candidate;
-  }
-  return `${baseTitle.slice(0, CHAT_TITLE_MAX_LENGTH - 4).trim()} ${Date.now()
-    .toString()
-    .slice(-3)}`;
 }
 
 export async function hasCompletedChatAnswer(db: Db, scope: TeamScopeCore): Promise<boolean> {
@@ -8434,7 +8908,7 @@ export async function setUniqueChatSessionTitle(
           isNotNull(chatSessions.title),
         ),
       );
-    const uniqueTitle = dedupeStoredChatTitle(
+    const uniqueTitle = uniqueChatTitle(
       title,
       existingRows.map((row) => row.title).filter((value): value is string => value !== null),
     );
@@ -8734,7 +9208,7 @@ export async function proposeObjectChange(
       )
       .limit(1);
     const ent = entRows[0];
-    if (!ent) throw new Error('Object not found');
+    if (!ent) throw new ObjectNotFoundError();
 
     const previousValue = (ent as Record<string, unknown>)[input.field] ?? null;
 
@@ -8935,9 +9409,15 @@ export function createObjectScope(db: Db, scope: TeamScopeCore) {
       baselineToken?: string,
     ) => getTaskCategoryFilterRefreshState(db, scope, filter, categoryKeys, baselineToken),
     searchObjects: (filter: ObjectSearchFilter) => searchObjects(db, scope, filter),
-    searchObjectsBySummary: (input: { query: string; archived?: boolean; limit?: number }) =>
-      searchObjectsBySummary(db, scope, input),
+    searchObjectsBySummary: (
+      input: Pick<
+        ObjectSearchFilter,
+        'query' | 'archived' | 'limit' | 'updatedAfter' | 'updatedBefore'
+      >,
+    ) => searchObjectsBySummary(db, scope, input),
     getObject: (idOrName: string) => getObject(db, scope, idOrName),
+    findActiveObjectsByNameOrAlias: (type: 'person' | 'project', name: string) =>
+      findActiveObjectsByNameOrAlias(db, scope, type, name, true),
     findActiveProjectsByNameOrAlias: (name: string) =>
       findActiveProjectsByNameOrAlias(db, scope, name),
     getObjectSummary: (entityId: string) => getObjectSummary(db, scope, entityId),
@@ -8981,6 +9461,7 @@ export function createObjectScope(db: Db, scope: TeamScopeCore) {
     mergeObjects: (input: Parameters<typeof mergeObjects>[2]) => mergeObjects(db, scope, input),
     listPrimaryProjectsForTasks: (taskIds: string[]) =>
       listPrimaryProjectsForTasks(db, scope, taskIds),
+    withCompletionTimes: (rows: ObjectRow[]) => withCompletionTimes(db, scope, rows),
     auditTaskPrimaryProjectEdges: () => auditTaskPrimaryProjectEdges(db, scope),
     setTaskProject: (
       taskId: string,

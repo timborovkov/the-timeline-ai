@@ -8,7 +8,7 @@ import {
 } from '@/components/marketing/agents/public-documents';
 import { AGENT_SETUP_CARD, TIMELINE_AGENT_SETUP_COMMAND } from '@/components/marketing/copy';
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
-import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
 import { buildPublicSitemap } from '@/lib/public-site/sitemap';
 
 const SITE_URL = 'https://thetimeline.cc';
@@ -16,11 +16,11 @@ const SITE_URL = 'https://thetimeline.cc';
 describe('agents public documents', () => {
   it('registers the hub for sitemap and LLM discovery with the teammates framing', () => {
     expect(AGENTS_PUBLIC_DOCUMENTS.documents).toEqual([AGENTS_HUB_DOCUMENT]);
-    expect(PUBLIC_DOCUMENT_REGISTRY.get(AGENTS_HUB.route)).toBe(AGENTS_HUB_DOCUMENT);
+    expect(PUBLIC_DOCUMENT_REGISTRY.get(AGENTS_HUB.route)).toEqual(AGENTS_HUB_DOCUMENT);
     expect(AGENTS_HUB_DOCUMENT).toMatchObject({
       title: AGENTS_HUB.seoTitle,
       description: AGENTS_HUB.seoDescription,
-      dates: { modified: '2026-11-13', reviewed: '2026-11-13' },
+      dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
       capability: { kind: 'current-product' },
     });
     expect(AGENTS_HUB_DOCUMENT.llms).toMatchObject({
@@ -42,9 +42,11 @@ describe('agents public documents', () => {
     const compact = buildLlmsTxt({ registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL });
     const full = buildLlmsFullTxt({ registry: PUBLIC_DOCUMENT_REGISTRY, siteUrl: SITE_URL });
 
-    expect(compact).toContain(`[Agents](${SITE_URL}/agents): ${AGENTS_HUB.llmsSummary}`);
-    expect(compact).toContain('Agents can contribute progress notes as cited evidence');
+    expect(compact).toContain(`[Agents](${SITE_URL}/agents.md): ${AGENTS_HUB.llmsSummary}`);
+    expect(compact).toContain('Agents retrieve permitted memory');
     expect(full).toContain(AGENT_SETUP_CARD.title);
-    expect(full).toContain('not a dedicated Grok Bot product');
+    expect(full).toContain(
+      'Illustrative progress note. It records the agent’s observation; the validation result still needs its own evidence.',
+    );
   });
 });

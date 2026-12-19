@@ -3,35 +3,33 @@ import { and, eq, isNull } from 'drizzle-orm';
 
 import {
   FREE_ALLOWANCES,
+  FREE_MONTHLY_USAGE_CENTS,
   PLAN_CATALOG,
-  formatEuroFromCents,
+  formatUsdFromCents,
+  usdCentsFromEurCents,
   formatStorageGb,
   type BillingPlanId,
 } from '#src/billing/catalog.js';
+import { freeIncludedUsageRemainingCents } from '#src/billing/policy.js';
 import {
   freeAllowanceRemaining,
   spendCapUtilization,
   type FreeAllowanceRemaining,
 } from '#src/billing/status.js';
+import { appUrl } from '#src/env.js';
 import { childLogger } from '#src/logger.js';
 import { sendMessage } from '#src/messaging/delivery.js';
-
 import type { BillingUsageAlertKind } from '#src/messaging/types.js';
 
 const log = childLogger('billing:alerts');
-
-function appBaseUrl(): string {
-  return (process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? 'https://thetimeline.cc').replace(
-    /\/+$/u,
-    '',
-  );
-}
 
 function periodYm(date = new Date()): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
 function freeNearLimit(remaining: FreeAllowanceRemaining): boolean {
+  if (remaining.includedUsageCents !== undefined)
+    return remaining.includedUsageCents <= FREE_MONTHLY_USAGE_CENTS / 4;
   return (
     remaining.aiChargeCents <= FREE_ALLOWANCES.aiChargeCents * 0.25 ||
     remaining.recallMinutes <= FREE_ALLOWANCES.recallMinutes * 0.25 ||
@@ -42,6 +40,7 @@ function freeNearLimit(remaining: FreeAllowanceRemaining): boolean {
 }
 
 function freeExhausted(remaining: FreeAllowanceRemaining): boolean {
+  if (remaining.includedUsageCents !== undefined) return remaining.includedUsageCents <= 0;
   return (
     remaining.aiChargeCents <= 0 ||
     remaining.recallMinutes <= 0 ||
@@ -83,17 +82,22 @@ function detailLineForKind(
     meteredSpendCents: number;
     spendCapCents: number;
     freeRemaining: FreeAllowanceRemaining;
+    usd?: boolean;
   },
 ): string {
+  const format = (cents: number) =>
+    formatUsdFromCents(input.usd ? cents : usdCentsFromEurCents(cents));
   switch (kind) {
     case 'spend_cap_50':
     case 'spend_cap_75':
     case 'spend_cap_90':
     case 'spend_cap_100':
-      return `Metered this period: ${formatEuroFromCents(input.meteredSpendCents)} of ${formatEuroFromCents(input.spendCapCents)}.`;
+      return `Metered this period: ${format(input.meteredSpendCents)} of ${format(input.spendCapCents)}.`;
     case 'free_near_limit':
     case 'free_exhausted':
-      return `Remaining Free floor — AI ${formatEuroFromCents(input.freeRemaining.aiChargeCents)}, meetings ${String(input.freeRemaining.recallMinutes)} min, email ${String(input.freeRemaining.emailUnits)}, storage ${formatStorageGb(input.freeRemaining.storageGb)}, sources ${String(input.freeRemaining.acceptedSources)}.`;
+      if (input.freeRemaining.includedUsageCents !== undefined)
+        return 'AI processing and Timeline’s meeting bot share one allowance. Check Usage for its balance and reset date.';
+      return `Remaining Free floor — AI ${formatUsdFromCents(usdCentsFromEurCents(input.freeRemaining.aiChargeCents))}, meetings ${String(input.freeRemaining.recallMinutes)} min, email ${String(input.freeRemaining.emailUnits)}, storage ${formatStorageGb(input.freeRemaining.storageGb)}, sources ${String(input.freeRemaining.acceptedSources)}.`;
     case 'subscription_past_due':
       return 'The subscription payment failed. New cost-bearing work is paused until the card on file succeeds.';
   }
@@ -109,6 +113,7 @@ export async function notifyBillingUsageAlerts(input: {
   planId: BillingPlanId;
   spendCapCents: number;
   meteredSpendCents: number;
+  usd?: boolean;
   meters: Partial<Record<string, { nativeUnits: number; customerChargeCents: number } | undefined>>;
 }): Promise<{ sent: number; skipped: number }> {
   const freeRemaining = freeAllowanceRemaining({
@@ -118,6 +123,9 @@ export async function notifyBillingUsageAlerts(input: {
     storage_gb_month: input.meters.storage_gb_month ?? null,
     accepted_sources: input.meters.accepted_sources ?? null,
   });
+  if (input.planId === 'free') {
+    freeRemaining.includedUsageCents = freeIncludedUsageRemainingCents(input.meters);
+  }
   const kinds = billingUsageAlertKindsForState({
     planId: input.planId,
     spendCapCents: input.spendCapCents,
@@ -148,7 +156,7 @@ export async function notifyBillingUsageAlerts(input: {
       ),
     );
 
-  const base = appBaseUrl();
+  const base = appUrl();
   const usageUrl = `${base}/app/usage`;
   const billingUrl = `${base}/app/team?section=billing`;
   const ym = periodYm();
@@ -161,6 +169,7 @@ export async function notifyBillingUsageAlerts(input: {
       meteredSpendCents: input.meteredSpendCents,
       spendCapCents: input.spendCapCents,
       freeRemaining,
+      usd: input.usd ?? false,
     });
     for (const owner of owners) {
       if (!owner.email) {
@@ -239,7 +248,7 @@ export async function notifySubscriptionPastDue(input: {
         isNull(teamMembers.removedAt),
       ),
     );
-  const base = appBaseUrl();
+  const base = appUrl();
   const usageUrl = `${base}/app/usage`;
   const billingUrl = `${base}/app/team?section=billing`;
   const ym = periodYm();

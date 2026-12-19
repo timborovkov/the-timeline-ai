@@ -26,7 +26,7 @@ describe('Timeline MCP OAuth metadata', () => {
       scopes_supported: ['read', 'capture', 'agent:ask', 'websites:scan', 'websites:manage'],
       bearer_methods_supported: ['header'],
       resource_name: 'Timeline MCP',
-      resource_documentation: 'https://timeline.example/help',
+      resource_documentation: 'https://timeline.example/help/agents',
       resource_policy_uri: 'https://timeline.example/privacy',
       resource_tos_uri: 'https://timeline.example/terms',
     };
@@ -59,6 +59,7 @@ describe('Timeline MCP OAuth metadata', () => {
       code_challenge_methods_supported: ['S256'],
       authorization_response_iss_parameter_supported: true,
       client_id_metadata_document_supported: true,
+      service_documentation: 'https://timeline.example/help/agents',
     });
     expect(metadata).not.toHaveProperty('jwks_uri');
     expect(metadata).not.toHaveProperty('userinfo_endpoint');

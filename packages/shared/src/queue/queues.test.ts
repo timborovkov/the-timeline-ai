@@ -7,7 +7,6 @@ import {
   driveSyncIntentKind,
   driveTargetCompletesFeedRecovery,
 } from '#src/integrations/google-drive-scheduling.js';
-
 import type * as TestModule1 from '#src/queue/index.js';
 
 /**
@@ -92,6 +91,7 @@ class FakeQueue {
     this.schedulerCalls.push({ id, repeatOpts, template });
     return Promise.resolve();
   });
+  removeJobScheduler = vi.fn(() => Promise.resolve(true));
   removeRepeatable = vi.fn(() => Promise.resolve(true));
   getJob = vi.fn((jobId: string) =>
     Promise.resolve(this.jobs.has(jobId) ? new FakeJob(this, jobId) : null),
@@ -123,6 +123,7 @@ await vi.mock(
         this.options = options;
         fakes.redisInstances.push(this);
       }
+      on = vi.fn(() => this);
       quit = vi.fn(() => Promise.resolve());
     },
   }),
@@ -151,6 +152,18 @@ afterEach(() => {
 });
 
 describe('queue wrappers', () => {
+  it('bounds Slack ingress retries and retains receipts for provider redelivery', async () => {
+    const queues = await importQueues();
+    const queue = queues.getSlackInboundQueue() as unknown as FakeQueue;
+    expect(queue.options.defaultJobOptions).toEqual({
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 5000 },
+      removeOnComplete: { age: 24 * 3600 },
+      removeOnFail: { age: 24 * 3600 },
+    });
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.slackInbound);
+    expect(queue.close).toHaveBeenCalledOnce();
+  });
   it.each(['waiting', 'active', 'delayed', 'completed'])(
     'keeps %s email audio jobs instead of creating replacements',
     async (state) => {
@@ -207,7 +220,7 @@ describe('queue wrappers', () => {
       data: { emailId },
       opts: { jobId: `resend-${emailId}` },
     });
-    await queues.closeEmailInboundQueue();
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.emailInbound);
     expect(queue?.close).toHaveBeenCalledOnce();
   });
 
@@ -233,10 +246,27 @@ describe('queue wrappers', () => {
     expect(queue?.addCalls[0]).toEqual({
       name: 'scan',
       data,
-      opts: { jobId: `website-scan-${data.teamId}-${data.scanId}` },
+      opts: { jobId: `website-scan-${data.teamId}-${data.scanId}`, removeOnComplete: true },
     });
-    await queues.closeWebsiteScanQueue();
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.websiteScan);
     expect(queue?.close).toHaveBeenCalledOnce();
+  });
+
+  it('revives a retained stalled website job and replaces a pre-rollout completed receipt', async () => {
+    const queues = await importQueues();
+    const data = { teamId: 'team', userId: 'user', scanId: 'scan' };
+    await queues.enqueueWebsiteScanJob(data);
+    const queue = fakes.queues.find((item) => item.name === 'website-scan');
+    if (!queue) throw new Error('Missing website queue');
+    const id = 'website-scan-team-scan';
+    queue.jobStates.set(id, 'failed');
+    await queues.enqueueWebsiteScanJob(data);
+    expect(queue.retriedJobs).toEqual([]);
+    expect(queue.addCalls).toHaveLength(2);
+    queue.jobStates.set(id, 'completed');
+    await queues.enqueueWebsiteScanJob(data);
+    expect(queue.addCalls).toHaveLength(3);
+    expect(queue.jobStates.get(id)).toBe('waiting');
   });
 
   it('constructs core queues with stable names and retry/backoff defaults', async () => {
@@ -421,7 +451,7 @@ describe('queue wrappers', () => {
     expect(first).toEqual({ enqueued: true, jobId: turnId });
     expect(duplicate).toEqual({ enqueued: false, jobId: turnId });
 
-    await queues.closeConversationAgentQueue();
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.conversationAgent);
     expect(fakes.queues[0]?.close).toHaveBeenCalledOnce();
   });
 
@@ -979,7 +1009,7 @@ describe('queue wrappers', () => {
       scope: 'github_task_proposal' as const,
       teamId: '22222222-2222-4222-8222-222222222222',
       integrationId: '33333333-3333-4333-8333-333333333333',
-      externalObjectId: 'timborovkov/audit-ai#88',
+      externalObjectId: 'example-org/cedar-ai#88',
     };
     const first = await queues.enqueueSuggestionJob(data, { delayMs: 8_000 });
     const duplicate = await queues.enqueueSuggestionJob(data, { delayMs: 8_000 });
@@ -988,7 +1018,7 @@ describe('queue wrappers', () => {
       opts: {
         delay: 8_000,
         jobId:
-          'github-task-proposal|22222222-2222-4222-8222-222222222222|timborovkov%2Faudit-ai%2388',
+          'github-task-proposal|22222222-2222-4222-8222-222222222222|example-org%2Fcedar-ai%2388',
       },
     });
     expect(first).toMatchObject({ enqueued: true });
@@ -1517,8 +1547,32 @@ describe('queue wrappers', () => {
     expect(first).toMatchObject({ enqueued: true });
     expect(duplicate).toMatchObject({ enqueued: false, jobId: first.jobId });
 
-    await queues.closeTimelineMomentPresentationQueue();
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.timelineMomentPresentation);
     expect(fakes.queues[0]?.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a timeline moment headline as not queued when the stale job cannot be removed', async () => {
+    const queues = await importQueues();
+    const data = {
+      teamId: '22222222-2222-4222-8222-222222222222',
+      momentId: '88888888-8888-4888-8888-888888888888',
+    };
+    const first = await queues.enqueueTimelineMomentHeadlineJob(data, { delayMs: 60_000 });
+    expect(first.enqueued).toBe(true);
+    const fakeQueue = fakes.queues[0];
+    fakeQueue?.removeFailures.add(first.jobId);
+
+    await expect(queues.enqueueTimelineMomentHeadlineJob(data, { delayMs: 0 })).resolves.toEqual({
+      enqueued: false,
+      jobId: first.jobId,
+    });
+    expect(fakeQueue?.addCalls).toHaveLength(1);
+
+    fakeQueue?.removeFailures.delete(first.jobId);
+    await expect(
+      queues.enqueueTimelineMomentHeadlineJob(data, { delayMs: 0 }),
+    ).resolves.toMatchObject({ enqueued: true });
+    expect(fakeQueue?.addCalls.at(-1)?.opts).toMatchObject({ jobId: first.jobId, delay: 0 });
   });
 
   it('enqueues an immediate meeting scheduler tick for recovery work', async () => {
@@ -1539,7 +1593,9 @@ describe('queue wrappers', () => {
     await queues.scheduleOverdueScan();
     await queues.scheduleCalendarRecurrenceMaterialization();
     await queues.scheduleJanitorSweep();
-    await queues.scheduleMcpHealthPing();
+    await queues.retireMcpHealthSchedule();
+    expect(fakes.queues[3]?.removeJobScheduler).toHaveBeenCalledWith('mcp-health-tick-5min');
+    expect(fakes.queues[3]?.schedulerCalls).toEqual([]);
     await queues.scheduleDailyDigest();
 
     expect(fakes.queues[0]?.schedulerCalls[0]).toMatchObject({
@@ -1557,11 +1613,6 @@ describe('queue wrappers', () => {
       repeatOpts: { pattern: '*/5 * * * *' },
       template: { name: 'sweep', data: {} },
     });
-    expect(fakes.queues[3]?.schedulerCalls[0]).toMatchObject({
-      id: 'mcp-health-tick-5min',
-      repeatOpts: { pattern: '*/5 * * * *' },
-      template: { name: 'mcp-health-tick', data: {} },
-    });
     expect(fakes.queues[4]?.schedulerCalls[0]).toMatchObject({
       id: 'daily-digest-1200-utc',
       repeatOpts: { pattern: '0 12 * * *' },
@@ -1577,11 +1628,11 @@ describe('queue wrappers', () => {
     expect(catchupJobId.jobId).toMatch(/^daily-digest-catchup\|/);
     expect(catchupJobId.jobId).not.toContain(':');
 
-    await queues.closeOverdueScanQueue();
-    await queues.closeCalendarRecurrenceQueue();
-    await queues.closeJanitorQueue();
-    await queues.closeMcpHealthQueue();
-    await queues.closeDailyDigestQueue();
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.overdueScan);
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.calendarRecurrence);
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.janitor);
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.mcpHealth);
+    await queues.closeTimelineQueue(queues.QUEUE_NAMES.dailyDigest);
     expect(fakes.queues.every((queue) => queue.close.mock.calls.length === 1)).toBe(true);
 
     await queues.scheduleOverdueScan();

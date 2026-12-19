@@ -86,10 +86,13 @@ describe('worker Sentry monitoring', () => {
 
   it('parses invalid sample rates as zero', async () => {
     const monitoring = await import('#src/monitoring.js');
+    process.env.SENTRY_DSN = 'https://example@sentry.invalid/1';
     process.env.SENTRY_TRACES_SAMPLE_RATE = 'invalid';
-    expect(monitoring.workerSentryInternals.sampleRate('SENTRY_TRACES_SAMPLE_RATE')).toBe(0);
+    monitoring.initWorkerSentry();
+    expect(init).toHaveBeenLastCalledWith(expect.objectContaining({ tracesSampleRate: 0 }));
     process.env.SENTRY_TRACES_SAMPLE_RATE = '0.1';
-    expect(monitoring.workerSentryInternals.sampleRate('SENTRY_TRACES_SAMPLE_RATE')).toBe(0.1);
+    monitoring.initWorkerSentry();
+    expect(init).toHaveBeenLastCalledWith(expect.objectContaining({ tracesSampleRate: 0.1 }));
   });
 
   it('captures and flushes when configured', async () => {

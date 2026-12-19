@@ -1,6 +1,12 @@
-import { type BillingPlanId, PLAN_CATALOG } from '#src/billing/catalog.js';
+import {
+  type BillingPlanId,
+  PLAN_CATALOG,
+  formatUsdFromCents,
+  isBillingPlanId,
+  usdCentsFromEurCents,
+} from '#src/billing/catalog.js';
 import { billingStateAllowsReservation, billingStateForPaidPlan } from '#src/billing/policy.js';
-
+export { isBillingPlanId } from '#src/billing/catalog.js';
 import type { BillingProvider } from '#src/billing/provider.js';
 
 export type BillingArrangement = 'standard' | 'comped';
@@ -37,6 +43,7 @@ export interface BillingOperatorSnapshot {
   priceOverrideExpiresAt: string | null;
   /** Checkout-activated Enterprise platform fee. Null when Polar has no contracted fee. */
   enterprisePlatformFeeCents: number | null;
+  enterprisePlatformFeeCurrency: 'EUR' | 'USD' | null;
   pendingEnterpriseTerms: StoredPendingEnterpriseTerms | null;
   polarDiscountId: string | null;
   polarDiscountExpiresAt: string | null;
@@ -52,6 +59,7 @@ export interface BillingOperatorAccount {
   priceOverride?: TeamPriceOverride | null;
   priceOverrideExpiresAt?: Date | null;
   enterprisePlatformFeeCents?: number | null;
+  enterprisePlatformFeeCurrency?: 'EUR' | 'USD' | null;
   pendingEnterpriseTerms?: StoredPendingEnterpriseTerms | null;
   polarDiscountId?: string | null;
   polarDiscountExpiresAt?: Date | null;
@@ -60,25 +68,12 @@ export interface BillingOperatorAccount {
 export interface ResolvedCommercialTerms {
   planId: BillingPlanId;
   platformFeeCents: number | null;
+  platformFeeCurrency: 'EUR' | 'USD';
   includedActiveMembers: number | null;
   additionalMemberCents: number | null;
   includedUsageDiscountCents: number;
   meteredDiscountPercent: number | null;
   maxActiveMembers: number | null;
-}
-
-export function platformAdminEmails(raw: string | undefined): string[] {
-  return (raw ?? '')
-    .split(',')
-    .map((email) => email.trim().toLowerCase())
-    .filter((email) => email.length > 0);
-}
-
-/** Allowlist match. Team owner/admin is never enough. */
-export function isPlatformAdminEmail(email: string, raw: string | undefined): boolean {
-  const normalized = email.trim().toLowerCase();
-  if (!normalized) return false;
-  return platformAdminEmails(raw).includes(normalized);
 }
 
 function timestampExpired(expiresAt: Date | null | undefined, now: Date): boolean {
@@ -135,8 +130,8 @@ export function pendingEnterpriseTermsForCheckout(
   return parsed.legacy;
 }
 
-/** Drop the checkout that just activated. Other unpaid checkouts keep their terms. */
-export function pendingEnterpriseTermsAfterActivation(
+/** Drop a resolved checkout and preserve terms for other unpaid checkouts. */
+export function pendingEnterpriseTermsWithoutCheckout(
   stored: unknown,
   checkoutId: string | null,
 ): StoredPendingEnterpriseTerms | null {
@@ -160,10 +155,7 @@ export function contractualEnterpriseAccount(account: {
   planId: string;
   billingState: string;
 }): boolean {
-  return (
-    account.arrangement !== 'comped' &&
-    (account.planId === 'enterprise' || account.billingState === 'enterprise_active')
-  );
+  return account.arrangement !== 'comped' && account.planId === 'enterprise';
 }
 
 export function isActiveComp(
@@ -181,6 +173,7 @@ export function effectiveBillingPlanId(
   account: BillingOperatorAccount,
   now = new Date(),
 ): BillingPlanId {
+  if (!isBillingPlanId(account.planId)) return 'free';
   if (account.arrangement !== 'comped') return account.planId;
   if (isActiveComp(account, now)) return account.planId;
   return 'free';
@@ -199,6 +192,7 @@ export function historicalPlanIdOnDay(input: {
   compExpiresAt?: Date | null | undefined;
   day: string;
 }): BillingPlanId {
+  if (!isBillingPlanId(input.storedPlanId)) return 'free';
   if (input.arrangement !== 'comped') return input.storedPlanId;
   const end = new Date(`${input.day}T23:59:59.999Z`);
   if (Number.isNaN(end.getTime())) return input.storedPlanId;
@@ -241,8 +235,8 @@ export function resolveTeamCommercialTerms(
 ): ResolvedCommercialTerms {
   const planId = effectiveBillingPlanId(account, now);
   const catalog = PLAN_CATALOG[planId];
-  const override = activePriceOverride(account, now);
-  // The column is the Enterprise contract. PAYG, Team, and Business keep the
+  const override = isBillingPlanId(account.planId) ? activePriceOverride(account, now) : null;
+  // The column is the Enterprise contract. Other plans keep the
   // catalog fee (or an active override) after that contract ends.
   const contractedFee =
     planId === 'enterprise'
@@ -251,6 +245,12 @@ export function resolveTeamCommercialTerms(
   return {
     planId,
     platformFeeCents: contractedFee ?? catalog.platformFeeCents,
+    platformFeeCurrency:
+      planId === 'enterprise' && typeof account.enterprisePlatformFeeCents === 'number'
+        ? (account.enterprisePlatformFeeCurrency ?? 'EUR')
+        : planId === 'free'
+          ? 'USD'
+          : 'EUR',
     includedActiveMembers: override?.includedActiveMembers ?? catalog.includedActiveMembers,
     additionalMemberCents: override?.additionalMemberCents ?? catalog.additionalMemberCents,
     includedUsageDiscountCents: catalog.includedUsageDiscountCents,
@@ -309,7 +309,7 @@ export function describeTeamComp(
 } | null {
   if (account.arrangement !== 'comped') return null;
   const active = isActiveComp(account, now);
-  const planName = PLAN_CATALOG[active ? account.planId : 'free'].name;
+  const planName = PLAN_CATALOG[effectiveBillingPlanId(account, now)].name;
   return {
     active,
     expired: !active,
@@ -327,13 +327,17 @@ export function describePriceOverride(
   if (!override) return null;
   const parts: string[] = [];
   if (override.platformFeeCents !== undefined) {
-    parts.push(`platform fee €${(override.platformFeeCents / 100).toFixed(2)}`);
+    parts.push(
+      `platform fee ${formatUsdFromCents(usdCentsFromEurCents(override.platformFeeCents))}`,
+    );
   }
   if (override.includedActiveMembers !== undefined) {
     parts.push(`${override.includedActiveMembers} included members`);
   }
   if (override.additionalMemberCents !== undefined) {
-    parts.push(`extra members €${(override.additionalMemberCents / 100).toFixed(2)}`);
+    parts.push(
+      `extra members ${formatUsdFromCents(usdCentsFromEurCents(override.additionalMemberCents))}`,
+    );
   }
   if (override.meteredDiscountPercent !== undefined) {
     parts.push(`${override.meteredDiscountPercent}% metered discount`);
@@ -374,6 +378,7 @@ export function billingOperatorSnapshot(account: BillingOperatorAccount): Billin
       ? account.priceOverrideExpiresAt.toISOString()
       : null,
     enterprisePlatformFeeCents: account.enterprisePlatformFeeCents ?? null,
+    enterprisePlatformFeeCurrency: account.enterprisePlatformFeeCurrency ?? null,
     pendingEnterpriseTerms: account.pendingEnterpriseTerms ?? null,
     polarDiscountId: account.polarDiscountId ?? null,
     polarDiscountExpiresAt: account.polarDiscountExpiresAt
@@ -456,8 +461,4 @@ export function polarCheckoutUrl(url: string): string | null {
   const host = parsed.hostname.toLowerCase();
   if (host !== 'polar.sh' && !host.endsWith('.polar.sh')) return null;
   return url;
-}
-
-export function isBillingPlanId(value: string): value is BillingPlanId {
-  return value in PLAN_CATALOG;
 }

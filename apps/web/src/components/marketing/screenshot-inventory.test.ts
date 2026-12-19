@@ -14,8 +14,6 @@ describe('marketing screenshot inventory', () => {
     const files = refs.map((ref) => ref.file);
 
     expect(refs.length).toBeGreaterThan(20);
-    expect(files).toContain('44-work-dark.png');
-    expect(files).toContain('19-agent-tools-dark.png');
     expect(files).toContain('11-timeline-dark.png');
     expect(files).toContain('32-ask-handoff-dark.png');
     expect(marketingScreenshotFileExists('missing-marketing-shot.png')).toBe(false);

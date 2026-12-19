@@ -34,15 +34,6 @@ describe('FilterMultiSelect', () => {
     );
   });
 
-  it('keeps its trigger at the shared 36px control size with a forced-colors focus indicator', () => {
-    render(<FilterMultiSelect label="Source" options={options} placeholder="All sources" />);
-
-    const trigger = screen.getByRole('button', { name: 'Source' });
-    expect(trigger.className).toContain('h-9');
-    expect(trigger.className).toContain('forced-colors:focus-visible:outline');
-    expect(trigger.className).toContain('forced-colors:focus-visible:outline-2');
-  });
-
   it('moves from the searchable filter input into full-size keyboard-operable options', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();

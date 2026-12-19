@@ -23,11 +23,11 @@ export interface RetainedNoTrainingDisclosure {
 }
 
 /**
- * Bump whenever the hosted OpenRouter model/privacy contract changes. The
- * production environment attests to this exact version after the key and
- * account settings have been reviewed.
+ * Bump whenever the hosted OpenRouter model/privacy contract changes. Keep
+ * deployment evidence and public copy aligned with this exact version after
+ * the key and account settings have been reviewed.
  */
-export const TIMELINE_AI_PRIVACY_POLICY_VERSION = '2026-08-21.1' as const;
+export const TIMELINE_AI_PRIVACY_POLICY_VERSION = '2026-12-18' as const;
 
 export interface TimelineModelConfig {
   id: string;
@@ -41,7 +41,16 @@ export interface TimelineModelConfig {
 
 export const TIMELINE_MODELS = {
   extraction: {
-    id: 'deepseek/deepseek-v4.1-flash-1017',
+    id: 'deepseek/deepseek-v4.1-flash',
+    provider: 'openrouter',
+    privacyMode: 'zdr_required',
+    contextWindowTokens: 1_048_576,
+    capabilities: ['chat', 'structured', 'tools'],
+  },
+  suggestions: {
+    // Event and conversation suggestions only. Document suggestions and object cleanup stay on
+    // extraction: their stored model version decides reprocessing, and they were not benchmarked.
+    id: 'qwen/qwen4-35b-a3b',
     provider: 'openrouter',
     privacyMode: 'zdr_required',
     contextWindowTokens: 1_048_576,
@@ -55,6 +64,7 @@ export const TIMELINE_MODELS = {
     capabilities: ['chat', 'structured', 'tools'],
   },
   agent: {
+    // Dated snapshot: beat the undated alias on the held-out agent benchmark at lower cost.
     id: 'deepseek/deepseek-v4.1-flash-1017',
     provider: 'openrouter',
     privacyMode: 'zdr_required',
@@ -62,14 +72,15 @@ export const TIMELINE_MODELS = {
     capabilities: ['chat', 'structured', 'tools'],
   },
   summarization: {
-    id: 'deepseek/deepseek-v4.1-flash-1017',
+    id: 'deepseek/deepseek-v4.1-flash',
     provider: 'openrouter',
     privacyMode: 'zdr_required',
     contextWindowTokens: 1_048_576,
     capabilities: ['chat', 'structured', 'tools'],
   },
   taskCategorization: {
-    id: 'deepseek/deepseek-v4.1-flash-1017',
+    // Only pin to pass every held-out task-category release gate run, at the lowest listed cost.
+    id: 'qwen/qwen4-35b-a3b',
     provider: 'openrouter',
     privacyMode: 'zdr_required',
     contextWindowTokens: 1_048_576,
@@ -91,40 +102,28 @@ export const TIMELINE_MODELS = {
     capabilities: ['embedding'],
   },
   transcription: {
-    id: 'openai/gpt-4o-transcribe',
+    // Open-weight, served only by OpenRouter ZDR endpoints. Picked from public English and
+    // multilingual WER benchmarks; the multilingual corpus gate has not been run against it.
+    id: 'nvidia/nemotron-3.5-transcribe',
     provider: 'openrouter',
-    privacyMode: 'retained_no_training_exception',
-    retainedNoTrainingDisclosure: {
-      openRouter: {
-        label: "OpenRouter's provider table",
-        href: 'https://openrouter.ai/providers',
-        statement: 'lists OpenAI as not training on prompts but retaining them',
-      },
-      upstream: {
-        label: 'OpenAI API data controls',
-        href: 'https://platform.openai.com/docs/models/default-usage-policies-by-endpoint',
-        statement:
-          'document default API abuse-monitoring retention of inputs and outputs for up to 30 days',
-      },
-    },
+    privacyMode: 'zdr_required',
     capabilities: ['transcription'],
   },
 } as const satisfies Record<string, TimelineModelConfig>;
+
+/**
+ * Every embedding model that may still own Qdrant points. Vector deletes must cover each
+ * one until a re-embed retires the older model's points; append the outgoing id here when
+ * the active embedding model changes.
+ */
+export const EMBEDDING_MODELS_WITH_POINTS: readonly string[] = [
+  ...new Set<string>([TIMELINE_MODELS.embedding.id, 'openai/text-embedding-3-small']),
+];
 
 export type TimelineModelRole = keyof typeof TIMELINE_MODELS;
 
 export function timelineModelEntries(): readonly [TimelineModelRole, TimelineModelConfig][] {
   return Object.entries(TIMELINE_MODELS) as [TimelineModelRole, TimelineModelConfig][];
-}
-
-export function uniqueTimelineModelsByPrivacyMode(
-  privacyMode: ModelPrivacyMode,
-): readonly TimelineModelConfig[] {
-  const models = new Map<string, TimelineModelConfig>();
-  for (const [, model] of timelineModelEntries()) {
-    if (model.privacyMode === privacyMode) models.set(model.id, model);
-  }
-  return [...models.values()];
 }
 
 export const DEFAULT_CHAT_MEMORY = {

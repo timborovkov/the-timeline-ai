@@ -19,7 +19,7 @@ await vi.mock(
     llm: { TIMELINE_MODELS: { taskCategorization: { id: 'test-model' } } },
     queue: {
       QUEUE_NAMES: { taskCategory: 'task-category' },
-      getRedisConnection: vi.fn(),
+      getQueueRedisConnection: vi.fn(),
       enqueueTaskCategoryJob: fakes.enqueue,
     },
   }),
@@ -51,14 +51,22 @@ await vi.mock(
   () => import('bullmq'),
 );
 await vi.mock(
+  import.meta.resolve('@timeline/shared/queue'),
+  async () => ({ ...(await import('@timeline/shared/queue')), getQueueRedisConnection: vi.fn() }),
+  () => import('@timeline/shared/queue'),
+);
+await vi.mock(
   import.meta.resolve('#src/monitoring.js'),
-  () => ({ captureWorkerJobFailure: vi.fn() }),
+  async () => ({
+    ...(await import('#src/monitoring.js')),
+    captureWorkerJobFailure: vi.fn(),
+  }),
   () => import('#src/monitoring.js'),
 );
 
 const { resetEnvForTests } = await import('@timeline/shared/env');
 
-const { processTaskCategoryJobForTests, startTaskCategoryWorker } =
+const { processTaskCategoryJob, startTaskCategoryWorker } =
   await import('#src/workers/taskCategory.js');
 
 const JOB = {
@@ -112,7 +120,7 @@ describe('task category worker', () => {
   it('skips rows that are no longer pending', async () => {
     fakes.getInput.mockResolvedValue(null);
     await expect(
-      processTaskCategoryJobForTests({ db: {} as never }, JOB, { enabled: true }),
+      processTaskCategoryJob({ db: {} as never }, JOB, { enabled: true }),
     ).resolves.toEqual({
       status: 'skipped',
       reason: 'not_pending',
@@ -128,7 +136,7 @@ describe('task category worker', () => {
       inputHash: 'hash-2',
     });
     await expect(
-      processTaskCategoryJobForTests({ db: {} as never }, JOB, { classify, enabled: true }),
+      processTaskCategoryJob({ db: {} as never }, JOB, { classify, enabled: true }),
     ).resolves.toMatchObject({ reason: 'stale_job' });
 
     fakes.getInput.mockResolvedValue({
@@ -141,7 +149,7 @@ describe('task category worker', () => {
       inputHash: 'hash-new-context',
     });
     await expect(
-      processTaskCategoryJobForTests({ db: {} as never }, JOB, { classify, enabled: true }),
+      processTaskCategoryJob({ db: {} as never }, JOB, { classify, enabled: true }),
     ).resolves.toEqual({ status: 'refreshed_packet' });
     expect(fakes.refreshRequest).toHaveBeenCalledWith('task-1', 'hash-1');
     expect(fakes.enqueue).toHaveBeenCalledWith({
@@ -171,7 +179,7 @@ describe('task category worker', () => {
     fakes.apply.mockResolvedValue('applied');
 
     await expect(
-      processTaskCategoryJobForTests({ db: {} as never }, JOB, { classify, enabled: true }),
+      processTaskCategoryJob({ db: {} as never }, JOB, { classify, enabled: true }),
     ).resolves.toMatchObject({ status: 'applied' });
     expect(classify).toHaveBeenCalledWith({ title: 'Build API' });
     expect(fakes.enqueue).not.toHaveBeenCalled();
@@ -186,7 +194,7 @@ describe('task category worker', () => {
     fakes.refreshRequest.mockResolvedValue(null);
 
     await expect(
-      processTaskCategoryJobForTests({ db: {} as never }, JOB, { enabled: true }),
+      processTaskCategoryJob({ db: {} as never }, JOB, { enabled: true }),
     ).resolves.toEqual({ status: 'skipped', reason: 'stale_job' });
     expect(fakes.enqueue).not.toHaveBeenCalled();
   });
@@ -206,7 +214,7 @@ describe('task category worker', () => {
     const times = [100, 125];
 
     await expect(
-      processTaskCategoryJobForTests({ db: {} as never }, JOB, {
+      processTaskCategoryJob({ db: {} as never }, JOB, {
         classify,
         enabled: true,
         now: () => times.shift() ?? 125,
@@ -236,7 +244,7 @@ describe('task category worker', () => {
     };
 
     await expect(
-      processTaskCategoryJobForTests({ db: {} as never }, fanout, { enabled: true }),
+      processTaskCategoryJob({ db: {} as never }, fanout, { enabled: true }),
     ).resolves.toEqual({
       status: 'fanout',
       count: 1,
@@ -271,7 +279,7 @@ describe('task category worker', () => {
       model: 'served-model',
     });
     fakes.apply.mockResolvedValue('applied');
-    await processTaskCategoryJobForTests({ db: {} as never }, JOB, {
+    await processTaskCategoryJob({ db: {} as never }, JOB, {
       acquireTeamPermit,
       classify,
       enabled: true,
@@ -291,7 +299,7 @@ describe('task category worker', () => {
     const classify = vi.fn();
 
     await expect(
-      processTaskCategoryJobForTests({ db: {} as never }, JOB, {
+      processTaskCategoryJob({ db: {} as never }, JOB, {
         acquireTeamPermit: vi.fn().mockResolvedValue(12_345),
         classify,
         enabled: true,

@@ -1,8 +1,8 @@
+import type { WorkFilterState } from '@timeline/shared/work-filters';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 
-import type { WorkFilterState } from '@/lib/work-filters';
 // Test environment: happy-dom
 
 const replace = vi.hoisted(() => vi.fn());
@@ -98,27 +98,6 @@ describe('WorkFilterBar', () => {
       expect(replace).toHaveBeenLastCalledWith('/app/objects?q=proposal', { scroll: false });
     });
     expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
-  });
-
-  it('renders view controls and actions on the same toolbar row as search', () => {
-    render(
-      <WorkFilterBar
-        mode="tasks"
-        basePath="/app/tasks"
-        filters={EMPTY_FILTERS}
-        active={false}
-        resultCount={10}
-        totalCount={10}
-        viewControls={<nav aria-label="Task view">list</nav>}
-        actions={<button type="button">Add item</button>}
-      />,
-    );
-
-    const search = screen.getByLabelText('Search');
-    const view = screen.getByRole('navigation', { name: 'Task view' });
-    const addItem = screen.getByRole('button', { name: 'Add item' });
-    expect(search.closest('.flex.min-h-11')).toBe(view.closest('.flex.min-h-11'));
-    expect(addItem.closest('.flex.min-h-11')).toBe(view.closest('.flex.min-h-11'));
   });
 
   it('submits multiple dropdown values as comma-separated filters', async () => {

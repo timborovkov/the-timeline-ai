@@ -81,7 +81,7 @@ describe('ArtifactReferenceChip', () => {
           Response.json({
             preview: {
               ref: { kind: 'timeline_event', id: EVENT_ID },
-              title: 'Telegram from Otto',
+              title: 'Telegram from Remy',
               body: 'Attached file Certor-brändikirja.pdf',
               href: `/app/timeline?event=${EVENT_ID}#ev-${EVENT_ID}`,
             },

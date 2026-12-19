@@ -12,31 +12,12 @@ import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { transcribeAudio } from '#src/llm/transcribe.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
 
-import type { TranscriptionModel } from 'ai';
 // Tests for the transcribe wrapper. The production path calls OpenRouter's
 // JSON/base64 STT endpoint; tests also inject a mock TranscriptionModel for
 // deterministic SDK-level wrapper coverage. AUTH_SECRET and DATABASE_URL are
 // set so the shared env loader parses cleanly.
 
 const ENV_BACKUP = { ...process.env };
-
-function makeMockModel(text: string): TranscriptionModel {
-  return new MockTranscriptionModelV3({
-    doGenerate: () =>
-      Promise.resolve({
-        text,
-        segments: [],
-        language: undefined,
-        durationInSeconds: undefined,
-        warnings: [],
-        response: {
-          timestamp: new Date(),
-          modelId: TIMELINE_MODELS.transcription.id,
-          headers: {},
-        },
-      }),
-  });
-}
 
 beforeEach(() => {
   process.env = {
@@ -101,6 +82,7 @@ describe('transcribeAudio', () => {
         format: 'm4a',
       },
       language: 'en',
+      provider: { allow_fallbacks: true, data_collection: 'deny', zdr: true },
     });
   });
 
@@ -114,6 +96,7 @@ describe('transcribeAudio', () => {
       expect(JSON.parse(init.body)).toMatchObject({
         model: 'openai/whisper-large-v3',
         response_format: 'json',
+        provider: { data_collection: 'deny', zdr: true },
       });
       return Promise.resolve(
         new Response(JSON.stringify({ text: 'eval transcript', usage: { cost: 0.002 } }), {
@@ -140,27 +123,6 @@ describe('transcribeAudio', () => {
       costUsd: 0.002,
       generationId: 'gen-eval',
     });
-  });
-
-  it('returns the transcribed text and the configured model id', async () => {
-    const result = await transcribeAudio(
-      { audio: Buffer.from('fake-audio-bytes') },
-      { model: makeMockModel('hello world') },
-    );
-    expect(result).toEqual({ text: 'hello world', model: TIMELINE_MODELS.transcription.id });
-    expect(JSON.parse(JSON.stringify(result))).toEqual({
-      text: 'hello world',
-      model: TIMELINE_MODELS.transcription.id,
-    });
-  });
-
-  it('uses the predefined transcription model catalog entry', async () => {
-    const result = await transcribeAudio(
-      { audio: Buffer.from('x') },
-      { model: makeMockModel('ok') },
-    );
-    expect(result.model).toBe(TIMELINE_MODELS.transcription.id);
-    expect(TIMELINE_MODELS.transcription.id).toBe('openai/gpt-4o-transcribe');
   });
 
   it('throws when OPENROUTER_API_KEY is missing AND no model is injected', async () => {

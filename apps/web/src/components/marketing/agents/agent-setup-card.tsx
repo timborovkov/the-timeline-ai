@@ -1,5 +1,7 @@
 'use client';
 
+import { useId } from 'react';
+
 import { CopyButton } from '@/components/copy-button';
 import styles from '@/components/marketing/agents/agent-setup-card.module.css';
 import { AGENT_SETUP_CARD, TIMELINE_AGENT_SETUP_COMMAND } from '@/components/marketing/copy';
@@ -7,42 +9,51 @@ import { ProviderLogo } from '@/components/provider-logo';
 import { cn } from '@/lib/utils';
 
 /**
- * Official agent marks on white tiles. Reuses the Connect-your-agent connector
- * assets rather than a second copy under /agents/. Never substitute letter discs.
+ * Official marks for the best-known agents only, on white tiles. Reuses the
+ * Connect-your-agent connector assets. Never substitute letter discs, and only
+ * add a mark a visitor would recognise at tile size as an agent.
  *
  * Sources (same files as CONNECT_AGENT_GUIDES):
  * - Claude: Simple Icons Anthropic starburst (`/connectors/claude.svg`)
- * - ChatGPT: Simple Icons OpenAI blossom (`/connectors/openai.svg`)
- * - Cursor: Simple Icons cube mirroring cursor.com (`/connectors/cursor.svg`)
- * - Grok: Wikimedia Commons XAI-Logo.svg (`/connectors/xai.svg`)
- * - OpenClaw: official pixel-lobster.svg (`/connectors/openclaw.svg`)
- * - Hermes: official Nous Hermes Agent icon (`/connectors/hermes.png`)
+ * - ChatGPT and Codex: Simple Icons OpenAI blossom (`/connectors/openai.svg`)
+ * - Grok Build (formerly Cursor): Wikimedia Commons XAI-Logo.svg (`/connectors/xai.svg`)
  */
 const COMPATIBLE_AGENTS = [
   { name: 'Claude', src: '/connectors/claude.svg' },
-  { name: 'ChatGPT', src: '/connectors/openai.svg' },
-  { name: 'Cursor', src: '/connectors/cursor.svg' },
-  { name: 'Grok', src: '/connectors/xai.svg' },
-  { name: 'OpenClaw', src: '/connectors/openclaw.svg' },
-  { name: 'Hermes', src: '/connectors/hermes.png' },
+  { name: 'ChatGPT and Codex', src: '/connectors/openai.svg' },
+  { name: 'Grok Build', src: '/connectors/xai.svg' },
 ] as const;
 
 export function AgentSetupCard({
   className,
-  compact = false,
+  variant = 'standard',
 }: {
   className?: string;
-  compact?: boolean;
+  variant?: 'standard' | 'compact' | 'hero';
 }) {
+  const titleId = useId();
+  const compact = variant !== 'standard';
+  const hero = variant === 'hero';
+  const title = hero
+    ? 'Paste into your agent'
+    : compact
+      ? 'Get started with your agent'
+      : AGENT_SETUP_CARD.title;
   return (
-    <aside className={cn(styles.card, compact && styles.compact, className)} data-agent-setup>
+    <section
+      aria-labelledby={titleId}
+      className={cn(styles.card, compact && styles.compact, hero && styles.hero, className)}
+      data-agent-setup
+    >
       <div className={styles.copy}>
-        <p className={styles.title}>
-          {compact ? 'Get started with your agent' : AGENT_SETUP_CARD.title}
+        <p id={titleId} className={styles.title}>
+          {title}
         </p>
-        <p className={styles.lede}>
-          {compact ? 'Paste this into your agent to set up The Timeline.' : AGENT_SETUP_CARD.body}
-        </p>
+        {hero ? null : (
+          <p className={styles.lede}>
+            {compact ? 'Paste this into your agent to set up The Timeline.' : AGENT_SETUP_CARD.body}
+          </p>
+        )}
       </div>
       <ul className={styles.marks} aria-label="Compatible agents">
         {COMPATIBLE_AGENTS.map((agent) => (
@@ -58,10 +69,10 @@ export function AgentSetupCard({
           publicFeedback
           value={TIMELINE_AGENT_SETUP_COMMAND}
           label="Copy setup command"
-          appearance="icon"
-          className={styles.copyButton}
+          buttonLabel="Copy"
+          className={cn('h-7 shrink-0 px-2', styles.copyButton)}
         />
       </div>
-    </aside>
+    </section>
   );
 }

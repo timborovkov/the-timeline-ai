@@ -1,4 +1,11 @@
-export const GLOBAL_SEARCH_SOURCE_VALUES = [
+import { EVENT_SOURCES } from '@timeline/db/contracts/event-sources';
+import { EVENT_SOURCE_LABELS } from '@timeline/shared/integrations/provider-labels';
+
+export const GLOBAL_SEARCH_SOURCE_VALUES = EVENT_SOURCES;
+
+type GlobalSearchSource = (typeof GLOBAL_SEARCH_SOURCE_VALUES)[number];
+
+const SOURCE_ORDER = [
   'web',
   'telegram',
   'slack',
@@ -9,19 +16,9 @@ export const GLOBAL_SEARCH_SOURCE_VALUES = [
   'ingest_webhook',
   'calendar',
   'system',
-] as const;
+] as const satisfies readonly GlobalSearchSource[];
 
-export type GlobalSearchSource = (typeof GLOBAL_SEARCH_SOURCE_VALUES)[number];
-
-export const GLOBAL_SEARCH_SOURCE_OPTIONS = [
-  { value: 'web', label: 'Web' },
-  { value: 'telegram', label: 'Telegram' },
-  { value: 'slack', label: 'Slack' },
-  { value: 'email', label: 'Email' },
-  { value: 'document', label: 'Document' },
-  { value: 'meeting', label: 'Meeting' },
-  { value: 'integration', label: 'Integration' },
-  { value: 'ingest_webhook', label: 'Ingest webhook' },
-  { value: 'calendar', label: 'Calendar' },
-  { value: 'system', label: 'System' },
-] as const satisfies readonly { value: GlobalSearchSource; label: string }[];
+export const GLOBAL_SEARCH_SOURCE_OPTIONS = SOURCE_ORDER.map((value) => ({
+  value,
+  label: EVENT_SOURCE_LABELS[value],
+}));

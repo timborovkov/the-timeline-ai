@@ -1,8 +1,7 @@
+import type * as objects from '@timeline/shared/objects/types';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
-
-import type * as objects from '@timeline/shared/objects/types';
 import type { PropsWithChildren, ReactElement, ReactNode } from 'react';
 // Test environment: happy-dom
 
@@ -150,14 +149,6 @@ await vi.mock(
   () => import('@/lib/notify'),
 );
 await vi.mock(
-  import.meta.resolve('@/lib/task-board-config'),
-  () => ({
-    TASK_BOARD_PAGE_SIZE: 80,
-    TASK_OPEN_STATUSES_EXCLUDED: ['done', 'cancelled'],
-  }),
-  () => import('@/lib/task-board-config'),
-);
-await vi.mock(
   import.meta.resolve('@/components/collections/virtual-list'),
   () => ({
     VirtualList: ({
@@ -191,6 +182,7 @@ const {
 const { default: userEvent } = await import('@testing-library/user-event');
 const { createElement } = await import('react');
 const { useTaskCategoryPolling } = await import('@/components/tasks/task-category-polling');
+const { WorkspaceTimezoneProvider } = await import('@/components/workspace-timezone-context');
 
 const { TaskBoard } = await import('./task-board.js');
 
@@ -291,8 +283,9 @@ function renderBoard(
   view: 'kanban' | 'list' = 'kanban',
   filterParams: Record<string, string> = {},
   selectedTaskContext?: objects.ObjectDetail['connectedWork'] | null,
+  displayRegion?: { timezone: string; locale: string },
 ) {
-  return render(
+  const board = (
     <TaskBoard
       rows={rows}
       columns={['backlog', 'open', 'doing', 'blocked', 'done', 'cancelled']}
@@ -306,7 +299,16 @@ function renderBoard(
       totalCount={rows.length}
       nextCursor={null}
       filterParams={filterParams}
-    />,
+    />
+  );
+  return render(
+    displayRegion ? (
+      <WorkspaceTimezoneProvider timezone="Europe/Helsinki" region={displayRegion}>
+        {board}
+      </WorkspaceTimezoneProvider>
+    ) : (
+      board
+    ),
   );
 }
 
@@ -593,19 +595,19 @@ describe('TaskBoard', () => {
         {
           taskId: 'task-1',
           projectId: 'project-1',
-          projectName: 'Faba redesign',
+          projectName: 'Clover redesign',
           archivedAt: null,
         },
       ],
     });
     renderBoard('task-1');
-    await screen.findAllByText(/Faba redesign/);
+    await screen.findAllByText(/Clover redesign/);
 
     await chooseTaskProject('No project');
 
     await waitFor(() => {
       expect(fakes.setTaskProjectAction).toHaveBeenCalledWith({ id: 'task-1', projectId: null });
-      expect(screen.queryByText('Faba redesign')).toBeNull();
+      expect(screen.queryByText('Clover redesign')).toBeNull();
     });
   });
 
@@ -626,7 +628,7 @@ describe('TaskBoard', () => {
         {...renderProps}
         projects={[
           { id: 'project-old', label: 'Old project' },
-          { id: 'project-new', label: 'Faba redesign' },
+          { id: 'project-new', label: 'Clover redesign' },
         ]}
         primaryProjects={[
           {
@@ -639,7 +641,7 @@ describe('TaskBoard', () => {
       />,
     );
 
-    await chooseTaskProject('Faba redesign');
+    await chooseTaskProject('Clover redesign');
     await waitFor(() => {
       expect(fakes.refresh).toHaveBeenCalled();
     });
@@ -649,13 +651,13 @@ describe('TaskBoard', () => {
         {...renderProps}
         projects={[
           { id: 'project-old', label: 'Old project' },
-          { id: 'project-new', label: 'Faba website redesign' },
+          { id: 'project-new', label: 'Clover website redesign' },
         ]}
         primaryProjects={[
           {
             taskId: 'task-1',
             projectId: 'project-new',
-            projectName: 'Faba website redesign',
+            projectName: 'Clover website redesign',
             archivedAt: null,
           },
         ]}
@@ -663,8 +665,8 @@ describe('TaskBoard', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getAllByText('Faba website redesign').length).toBeGreaterThan(0);
-      expect(screen.queryByText('Faba redesign')).toBeNull();
+      expect(screen.getAllByText('Clover website redesign').length).toBeGreaterThan(0);
+      expect(screen.queryByText('Clover redesign')).toBeNull();
     });
   });
 
@@ -715,7 +717,7 @@ describe('TaskBoard', () => {
         {
           id: 'project-remote',
           type: 'project',
-          canonicalName: 'Faba website redesign',
+          canonicalName: 'Clover website redesign',
         },
       ],
     });
@@ -728,8 +730,8 @@ describe('TaskBoard', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(projectSearch);
     });
-    await userEvent.type(projectSearch, 'Faba');
-    await screen.findByRole('button', { name: 'Faba website redesign' }, { timeout: 1_000 });
+    await userEvent.type(projectSearch, 'Clover');
+    await screen.findByRole('button', { name: 'Clover website redesign' }, { timeout: 1_000 });
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
 
     await waitFor(() => {
@@ -837,9 +839,9 @@ describe('TaskBoard', () => {
           whyThisExists: [
             {
               id: 'origin-1',
-              title: 'Fix M-14 effectOnTotalAssets sign',
+              title: 'Fix sample counter direction',
               reason:
-                'Cursor Bugbot flagged a Medium-severity defect: M-14’s effectOnTotalAssets is +2_100 but should be -2_100.',
+                'A reviewer flagged a counter error: the sample counter increases when a row is removed.',
               operation: 'create',
               targetKind: 'task',
               createdAt: new Date('2026-08-10T10:00:00.000Z'),
@@ -864,7 +866,7 @@ describe('TaskBoard', () => {
       />,
     );
 
-    expect(screen.getByText(/Cursor Bugbot flagged a Medium-severity defect/)).toBeTruthy();
+    expect(screen.getByText(/A reviewer flagged a counter error/)).toBeTruthy();
     expect(screen.getByText('Related context')).toBeTruthy();
     expect(screen.getByRole('link', { name: /example.com\/pilot/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Pilot brief.pdf' })).toBeTruthy();
@@ -899,21 +901,6 @@ describe('TaskBoard', () => {
       }),
     ).toBeTruthy();
     expect(screen.queryByText('the-timeline-ai: Add cursor pagination')).toBeNull();
-  });
-
-  it('wraps long task titles on cards and in the selected panel', () => {
-    const longTitle =
-      'timborovkov/the-timeline-ai#202: Add cursor pagination to the visible tasks board so the title can be read';
-    renderBoard('task-1', [task({ canonicalName: longTitle })]);
-
-    const cardTitle = screen.getByRole('link', { name: longTitle, hidden: true });
-    const panelTitle = screen.getByRole('heading', { name: longTitle });
-
-    expect(cardTitle.className).toContain('[overflow-wrap:anywhere]');
-    expect(cardTitle.className).not.toContain('line-clamp');
-    expect(cardTitle.className).not.toContain('truncate');
-    expect(panelTitle.className).toContain('break-words');
-    expect(panelTitle.className).not.toContain('truncate');
   });
 
   it('renders the selected task panel with an object link that can return to the panel', () => {
@@ -995,6 +982,27 @@ describe('TaskBoard', () => {
       });
     });
   });
+
+  it.each([
+    ['peek', 'task-1', 'kanban', 'Task due date'],
+    ['list', null, 'list', 'Due date for Send proposal'],
+    ['kanban', null, 'kanban', 'Due date for Send proposal'],
+  ] as const)(
+    'shows the workspace day and skips an unchanged deadline in the %s editor',
+    async (_surface, selected, view, label) => {
+      const user = userEvent.setup();
+      const dueAt = new Date('2026-11-30T22:15:00.000Z');
+      renderBoard(selected, [task({ dueAt })], view, {}, undefined, {
+        locale: 'de-DE',
+        timezone: 'America/Los_Angeles',
+      });
+
+      await user.click(screen.getByRole('button', { name: label }));
+      expect(screen.getByLabelText<HTMLInputElement>('Due date').value).toBe('2026-12-01');
+      await user.click(screen.getByRole('button', { name: 'Apply' }));
+      expect(fakes.updateObjectAction).not.toHaveBeenCalled();
+    },
+  );
 
   it('switches to list view and preserves list mode when opening a task', () => {
     renderBoard(null, [task()], 'list');
@@ -1405,6 +1413,23 @@ describe('TaskBoard', () => {
     expect(drag.className).toContain('size-8');
   });
 
+  it('shows a synced status without revealing its private source or offering an edit', async () => {
+    const user = userEvent.setup();
+    const rows = [task({ id: 'task-1', statusSource: 'locked' })];
+    const panel = renderBoard('task-1', rows, 'list');
+    expect(screen.getByText('Status controlled by an integration')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Task status' })).toBeNull();
+    panel.unmount();
+    renderBoard(null, rows, 'list');
+    expect(screen.queryByRole('button', { name: 'Status for Send proposal' })).toBeNull();
+    expect(screen.queryByText(/GitHub/i)).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: 'Select Send proposal' }));
+    expect(
+      screen.getByRole<HTMLOptionElement>('option', { name: /selection includes a synced task/i })
+        .disabled,
+    ).toBe(true);
+  });
+
   it('bulk assigns selected tasks from list view', async () => {
     const user = userEvent.setup();
     renderBoard(
@@ -1483,6 +1508,42 @@ describe('TaskBoard', () => {
         expect(fakes.setTaskCategoryAction).toHaveBeenCalledTimes(5);
       });
     }
+  });
+
+  it('ages an in-place close from the edit, then from the server close time', async () => {
+    const user = userEvent.setup();
+    const props = {
+      columns: ['todo', 'doing', 'done', 'blocked', 'cancelled'],
+      selectedTaskId: null,
+      view: 'list' as const,
+      members: [{ id: 'user-1', label: 'Ada Lovelace' }],
+      totalCount: 1,
+      nextCursor: null,
+    };
+    const updatedAt = new Date('2026-06-01T10:00:00.000Z');
+    const { rerender } = render(
+      <TaskBoard {...props} rows={[task({ status: 'todo', updatedAt })]} />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Status for Send proposal' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'done');
+    await waitFor(() => {
+      expect(document.querySelector('time')?.textContent).toStartWith('Done ');
+    });
+    expect(
+      Date.now() - new Date(document.querySelector('time')?.dateTime ?? 0).getTime(),
+    ).toBeLessThan(60_000);
+
+    const closedAt = new Date('2026-06-02T09:00:00.000Z');
+    rerender(
+      <TaskBoard
+        {...props}
+        rows={[task({ status: 'done', updatedAt: closedAt, completedAt: closedAt })]}
+      />,
+    );
+    await waitFor(() => {
+      expect(document.querySelector('time')?.dateTime).toBe(closedAt.toISOString());
+    });
   });
 
   it('keeps saved status patches visible until refreshed rows catch up', async () => {

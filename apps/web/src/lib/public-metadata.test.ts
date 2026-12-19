@@ -2,12 +2,19 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import { publicMetadata } from '@/lib/public-metadata';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { socialCardForDocument } from '@/lib/public-social-cards';
+
+const cardFor = (path: '/' | '/pricing' | '/privacy') =>
+  socialCardForDocument(PUBLIC_DOCUMENT_REGISTRY.require(path));
+
 describe('publicMetadata', () => {
   it('sets page-specific canonical, OpenGraph, and Twitter metadata', () => {
     const metadata = publicMetadata({
       title: 'Privacy Policy',
       description: 'Privacy details for The Timeline.',
       path: '/privacy',
+      socialCard: cardFor('/privacy'),
     });
 
     expect(metadata).toMatchObject({
@@ -25,7 +32,9 @@ describe('publicMetadata', () => {
         card: 'summary_large_image',
         title: 'Privacy Policy',
         description: 'Privacy details for The Timeline.',
-        images: ['/twitter-image'],
+        images: [
+          { url: '/social/privacy', width: 1200, height: 630, alt: 'Legal: Privacy Policy' },
+        ],
       },
     });
   });
@@ -40,5 +49,17 @@ describe('publicMetadata', () => {
 
     expect(metadata.robots).toEqual({ index: false, follow: true });
     expect(metadata.openGraph).toMatchObject({ title: 'Contact', url: '/help/support' });
+  });
+
+  it('uses a unique social image for the homepage', () => {
+    const metadata = publicMetadata({
+      title: 'Home',
+      description: 'A shared work record.',
+      path: '/',
+      socialCard: cardFor('/'),
+    });
+    const image = { url: '/social/home' };
+    expect(metadata.openGraph).toMatchObject({ images: [image] });
+    expect(metadata.twitter).toMatchObject({ images: [image] });
   });
 });

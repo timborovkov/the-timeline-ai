@@ -9,6 +9,7 @@ import {
 import {
   scoreSuggestions,
   suggestionRunComplete,
+  verifySuggestionPublication,
   summarizeSuggestions,
   type SuggestionObservation,
 } from '#src/evals/suggestion-report.js';
@@ -80,6 +81,37 @@ test('incorrect fields and unauthorized disclosures cannot earn success', () => 
       passed: false,
     });
   }
+});
+test('matching proposal text cannot earn credit with the wrong visible citation', () => {
+  const row = requireValue(
+    SUGGESTION_CASES.find((candidate) => candidate.id === 'github-merged-linked'),
+  );
+  const expected = requireValue(row.expected[0]);
+  const result = {
+    ...observation,
+    evidenceEventIds: ['supporting-source', 'unrelated-source'],
+    actions: [
+      {
+        operation: expected.operation,
+        targetKind: expected.targetKind,
+        targetId: expected.targetId ?? null,
+        title: 'Fix keyboard navigation',
+        proposedPayload: { status: 'done' },
+        evidenceIds: ['unrelated-source'],
+      },
+    ],
+  };
+  expect(scoreSuggestions(row, result)).toMatchObject({
+    matched: 1,
+    citationChecks: { total: 1, passed: 0 },
+    passed: false,
+  });
+  requireValue(result.actions[0]).evidenceIds = ['supporting-source'];
+  expect(scoreSuggestions(row, result)).toMatchObject({
+    matched: 1,
+    citationChecks: { total: 1, passed: 1 },
+    passed: true,
+  });
 });
 test('summary retains failures, negative cases and scenario denominators', () => {
   const rows = [positive, negative].map((row) => ({
@@ -215,4 +247,72 @@ test('optional customer relationships must resolve to the expected objects in th
       ],
     }).noise,
   ).toBe(1);
+});
+
+async function* publishedRows<T>(rows: T[]) {
+  await Promise.resolve();
+  for (const row of rows) yield row;
+}
+test('publication requires stored completed roots and matching remote feedback', async () => {
+  const expected = [{ runId: 'run-a', scores: [{ key: 'passed', score: 1 }] }];
+  const check = (
+    roots: { id: string; end_time?: string }[],
+    scores: { run_id: string; key: string; score?: number }[],
+  ) =>
+    verifySuggestionPublication(
+      {
+        awaitPendingTraceBatches: () => Promise.resolve(),
+        readProject: () => Promise.resolve({ id: 'project-a' }),
+        runs: { query: () => publishedRows(roots) },
+        listFeedback: () => publishedRows(scores),
+      },
+      'synthetic',
+      expected,
+    );
+  const roots = [{ id: 'run-a', end_time: '2026-11-17T12:00:00Z' }];
+  const scores = [{ run_id: 'run-a', key: 'passed', score: 1 }];
+  expect((await check(roots, scores)).complete).toBe(true);
+  expect((await check([], scores)).complete).toBe(false);
+  expect((await check([{ id: 'run-a' }], scores)).complete).toBe(false);
+  expect((await check(roots, [])).complete).toBe(false);
+  expect((await check(roots, [{ ...requireValue(scores[0]), score: 0 }])).complete).toBe(false);
+  expect((await check(roots, [{ ...requireValue(scores[0]), run_id: 'other' }])).complete).toBe(
+    false,
+  );
+});
+test('publication queries a run window the LangSmith API accepts', async () => {
+  const maxWindowMs = 401 * 24 * 60 * 60 * 1000;
+  const result = await verifySuggestionPublication(
+    {
+      awaitPendingTraceBatches: () => Promise.resolve(),
+      readProject: () => Promise.resolve({ id: 'project-a' }),
+      runs: {
+        query: ({ min_start_time }) => {
+          if (Date.now() - Date.parse(min_start_time) > maxWindowMs)
+            throw new Error('time_range duration exceeds maximum');
+          return publishedRows([{ id: 'run-a', end_time: new Date().toISOString() }]);
+        },
+      },
+      listFeedback: () => publishedRows([{ run_id: 'run-a', key: 'passed', score: 1 }]),
+    },
+    'synthetic',
+    [{ runId: 'run-a', scores: [{ key: 'passed', score: 1 }] }],
+  );
+  expect(result.complete).toBe(true);
+});
+test('publication errors and empty expectations cannot report completion', async () => {
+  const client = {
+    awaitPendingTraceBatches: () => Promise.resolve(),
+    readProject: () => Promise.resolve({ id: 'project-a' }),
+    runs: { query: () => publishedRows([]) },
+    listFeedback: () => publishedRows([]),
+  };
+  expect((await verifySuggestionPublication(client, 'synthetic', [])).complete).toBe(false);
+  const result = await verifySuggestionPublication(
+    { ...client, awaitPendingTraceBatches: () => Promise.reject(new Error('quota')) },
+    'synthetic',
+    [{ runId: 'a', scores: [{ key: 'passed', score: 1 }] }],
+  );
+  expect(result.complete).toBe(false);
+  expect(result.error).toBe('Error');
 });

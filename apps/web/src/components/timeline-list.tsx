@@ -2,28 +2,19 @@
 
 import { truncateFilenameMiddle } from '@timeline/shared/documents/presentation';
 import { isMachineIdentityLabel } from '@timeline/shared/event-class';
-import {
-  Activity,
-  CalendarDays,
-  ExternalLink,
-  FileText,
-  GitPullRequest,
-  History,
-  Mail,
-  MessageSquareText,
-  Mic,
-  NotebookText,
-  Radio,
-  Trash2,
-  Webhook,
-  type LucideIcon,
-} from 'lucide-react';
+import { ExternalLink, History, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-
-import type { TimelineCapturedFile } from '@/lib/timeline-captured-files';
-import type { TimelineArtifactCluster, TimelineEvent } from '@/lib/timeline-types';
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 
 import { removeConversationalEventAction } from '@/app/actions/events';
@@ -35,6 +26,7 @@ import { EmptyState } from '@/components/empty-state';
 import { EventVisibilityForm, type SavedEventVisibility } from '@/components/event-visibility-form';
 import { useInspector } from '@/components/inspector-context';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
+import { TimestampTooltip } from '@/components/relative-timestamp';
 import { SourceOriginalDisclosure } from '@/components/source-original';
 import { TechnicalDetails } from '@/components/technical-details';
 import { useAppDialog } from '@/components/ui/app-dialog';
@@ -48,16 +40,32 @@ import {
 } from '@/components/ui/dialog';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { ItemActionGroup, ItemOverflowMenu } from '@/components/ui/item-actions';
-import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useRegionalFormat, useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { getAppMainScrollElement } from '@/lib/app-scroll';
 import { chatViewLabel } from '@/lib/chat-view';
-import { displayText, formatDisplayDateTime } from '@/lib/display-dates';
+import {
+  displayText,
+  formatDisplayDateParts,
+  formatDisplayDateTime,
+  formatDisplayTime,
+} from '@/lib/display-dates';
 import { notifyAction } from '@/lib/notify';
+import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format';
 import { authoredCaptureFromEvent } from '@/lib/source-original';
 import { statusLabel } from '@/lib/status-labels';
+import type { TimelineCapturedFile } from '@/lib/timeline-captured-files';
+import {
+  MOMENT_KIND_ICON,
+  displayMomentTitle,
+  metaObject,
+  momentInspectorTitle,
+  stringMeta,
+} from '@/lib/timeline-moment-display';
 import {
   buildTimelineMoments,
   actorLabelsByTelegramUserId,
   filterTimelineMomentsByImpact,
+  formatDateSection,
   meetingDetailHrefForMoment,
   displayMeta,
   telegramUsernameLabel,
@@ -67,6 +75,7 @@ import {
   type TimelineImpactFilter,
   type TimelineMoment,
 } from '@/lib/timeline-moments';
+import type { TimelineArtifactCluster, TimelineEvent } from '@/lib/timeline-types';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -97,6 +106,8 @@ interface Props {
 const EMPTY_MEMBERS: NonNullable<Props['members']> = [];
 const EMPTY_ARTIFACT_CLUSTERS_BY_EVENT_ID: NonNullable<Props['artifactClustersByEventId']> = {};
 const EMPTY_CAPTURED_FILES_BY_EVENT_ID: NonNullable<Props['capturedFilesByEventId']> = {};
+const EMPTY_PINNED_MOMENT_IDS: ReadonlySet<string> = new Set<string>();
+const EMPTY_MOMENTS: TimelineMoment[] = [];
 
 const IMPACT_LABEL: Record<ImpactItem['kind'], string> = {
   task: 'Task',
@@ -112,28 +123,9 @@ const INSPECTOR_RAW_EVENT_LIMIT = 3;
 const SOURCE_EVIDENCE_BODY_CHARACTER_LIMIT = 240;
 const SOURCE_EVIDENCE_BODY_LINE_LIMIT = 3;
 
-const MOMENT_KIND_ICON: Record<TimelineMoment['kind'], LucideIcon> = {
-  conversation: MessageSquareText,
-  meeting: Mic,
-  email_thread: Mail,
-  calendar: CalendarDays,
-  document: FileText,
-  code_review: GitPullRequest,
-  ci_deploy: Activity,
-  incident: Radio,
-  integration_activity: Activity,
-  webhook: Webhook,
-  system: Activity,
-  note: NotebookText,
-};
-
 function eventDate(input: Date | string): Date {
   if (input instanceof Date) return input;
   return new Date(input);
-}
-
-function formatTimestamp(input: string, timezone: string): string {
-  return formatDisplayDateTime(eventDate(input), { timezone });
 }
 
 function formatMetadataValue(value: unknown, timezone: string): string {
@@ -147,15 +139,6 @@ function formatMetadataValue(value: unknown, timezone: string): string {
   }
 }
 
-function metaObject(meta: unknown): Record<string, unknown> {
-  return typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>) : {};
-}
-
-function stringMeta(meta: Record<string, unknown>, key: string): string | null {
-  const value = meta[key];
-  return typeof value === 'string' && value.trim().length > 0 ? value : null;
-}
-
 function positiveIntegerMeta(meta: Record<string, unknown>, key: string): number | null {
   const value = meta[key];
   return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null;
@@ -166,14 +149,16 @@ function friendlyMeta(meta: Record<string, unknown>, key: string, timezone: stri
   return value.length > 0 ? value : null;
 }
 
-function formatVisibilitySummary(events: TimelineEvent[]): string {
+function formatVisibilitySummary(events: TimelineEvent[], locale: string): string {
   const counts = new Map<string, number>();
   for (const event of events) {
     counts.set(event.visibility, (counts.get(event.visibility) ?? 0) + 1);
   }
   return [...counts.entries()]
     .map(([visibility, count]) =>
-      count === events.length ? visibility : `${visibility} x ${count}`,
+      count === events.length
+        ? visibility
+        : `${visibility} x ${formatDisplayNumber(count, locale)}`,
     )
     .join(' · ');
 }
@@ -203,13 +188,6 @@ function isRepeatedContext(value: string, ...primary: (string | null | undefined
     const candidate = normalizedText(item);
     return ` ${candidate} `.includes(` ${normalized} `);
   });
-}
-
-function displayMomentTitle(moment: TimelineMoment): string {
-  const audioNote = moment.rawEvents
-    .map((event) => stringMeta(metaObject(event.sourceMetadata), 'audio_note_text'))
-    .find(Boolean);
-  return audioNote ?? moment.title;
 }
 
 function supportingText(moment: TimelineMoment, fallback: string): string {
@@ -248,11 +226,23 @@ function eventCitationRef(eventId: string): { kind: 'timeline_event'; id: string
   return { kind: 'timeline_event', id: eventId };
 }
 
+/** A run reports several lifecycle deliveries and attempts; count each run once. */
+function distinctRunCount(moment: TimelineMoment): number {
+  const runs = new Set<string>();
+  for (const event of moment.rawEvents) {
+    runs.add(stringMeta(metaObject(event.sourceMetadata), 'external_object_id') ?? event.id);
+  }
+  return runs.size;
+}
+
 function groupingCue(moment: TimelineMoment): string | null {
+  if (moment.kind === 'ci_deploy') {
+    const runs = distinctRunCount(moment);
+    return runs < 2 ? null : `${runs} runs`;
+  }
   const count = moment.rawEvents.length;
   if (count < 2) return null;
   if (moment.eventClass === 'communication') return `${count} messages`;
-  if (moment.kind === 'ci_deploy') return `${count} runs`;
   return `${count} events`;
 }
 
@@ -353,18 +343,9 @@ function evidenceStrengthLabel(
   return titleCase(evidence.strength);
 }
 
-function evidenceCountLabel(count: number): string {
-  return `${count} signal${count === 1 ? '' : 's'}`;
-}
-
 function shouldCapSourceEvidenceBody(body: string): boolean {
   if (body.length > SOURCE_EVIDENCE_BODY_CHARACTER_LIMIT) return true;
   return body.split(/\r\n|\r|\n/).length > SOURCE_EVIDENCE_BODY_LINE_LIMIT;
-}
-
-function inspectorTitle(moment: TimelineMoment): string {
-  const event = moment.rawEvents.length === 1 ? moment.rawEvents[0] : undefined;
-  return (event ? authoredCaptureFromEvent(event)?.title : null) ?? displayMomentTitle(moment);
 }
 
 function rawEventBody(event: TimelineEvent, timezone: string): string {
@@ -574,6 +555,81 @@ function groupedByDate(moments: TimelineMoment[]): [string, TimelineMoment[]][] 
   return [...groups.entries()];
 }
 
+interface TimelineArchiveRow {
+  kind: 'day' | 'moment';
+  moment: TimelineMoment;
+}
+
+const STICKY_DATE_BAND = {
+  isHeader: (row: TimelineArchiveRow) => row.kind === 'day',
+  className: 'sticky top-[var(--timeline-toolbar-height,2.75rem)] z-10',
+};
+
+function timelineArchiveRows(dateGroups: [string, TimelineMoment[]][]): TimelineArchiveRow[] {
+  const rows: TimelineArchiveRow[] = [];
+  for (const [, moments] of dateGroups) {
+    const first = moments[0];
+    if (first) rows.push({ kind: 'day', moment: first });
+    for (const moment of moments) rows.push({ kind: 'moment', moment });
+  }
+  return rows;
+}
+
+function subscribeToDayChanges(checkLabel: () => void): () => void {
+  const timer = window.setInterval(checkLabel, 30_000);
+  return () => {
+    window.clearInterval(timer);
+  };
+}
+
+export function TimelineDayLabel({
+  dateKey,
+  occurredAt,
+  fallbackLabel,
+  timezone,
+}: {
+  dateKey: string;
+  occurredAt: string | undefined;
+  fallbackLabel: string;
+  timezone: string;
+}) {
+  const { locale } = useRegionalFormat();
+  const label = useSyncExternalStore(
+    subscribeToDayChanges,
+    () => (occurredAt ? formatDateSection(occurredAt, new Date(), timezone) : fallbackLabel),
+    () => fallbackLabel,
+  );
+  if (label === 'Today' || label === 'Yesterday') {
+    return (
+      <TimestampTooltip value={dateKey}>
+        <span>{label}</span>
+      </TimestampTooltip>
+    );
+  }
+  if (locale === 'en-US') return label;
+  return formatDisplayDateParts(
+    dateKey,
+    { timezone, locale },
+    {
+      weekday: 'long',
+      month: 'short',
+      day: 'numeric',
+      year: /\b\d{4}\b/.test(label) ? 'numeric' : undefined,
+    },
+  );
+}
+
+function MomentDayLabel({ moment, timezone }: { moment: TimelineMoment; timezone: string }) {
+  return (
+    <TimelineDayLabel
+      dateKey={moment.dateKey}
+      occurredAt={moment.rawEvents[0]?.occurredAt}
+      fallbackLabel={moment.dateLabel}
+      timezone={timezone}
+    />
+  );
+}
+
 function InspectorBody({
   moment,
   audioUrlMap,
@@ -734,6 +790,7 @@ function InspectorAttachments({
   hiddenRawEventCount: number;
   setVisibleRawEventCount: Dispatch<SetStateAction<number>>;
 }) {
+  const region = useRegionalFormat();
   return (
     <section>
       <h3 className="mb-2 text-sm font-semibold text-fg">
@@ -748,7 +805,7 @@ function InspectorAttachments({
                   dateTime={event.occurredAt}
                   className="shrink-0 font-mono text-xs text-fg-dim"
                 >
-                  {formatTimestamp(event.occurredAt, timezone)}
+                  {formatDisplayDateTime(event.occurredAt, region)}
                 </time>
                 <span className="min-w-0 truncate text-fg-muted">
                   {rawEventBody(event, timezone)}
@@ -791,7 +848,7 @@ function InspectorAttachments({
             setVisibleRawEventCount((count) => count + INSPECTOR_RAW_EVENT_LIMIT);
           }}
         >
-          Show {hiddenRawEventCount} older evidence item
+          Show {formatDisplayNumber(hiddenRawEventCount, region.locale)} older evidence item
           {hiddenRawEventCount === 1 ? '' : 's'}
         </Button>
       ) : null}
@@ -805,6 +862,7 @@ function InspectorTechnicalDetails({
   moment: TimelineMoment;
   timezone: string;
 }) {
+  const { locale } = useRegionalFormat();
   const metadata = inspectorSourceDetailEntries(moment, timezone);
   const evidenceIds = moment.rawEvents.map((event) => event.id).join(', ');
   return (
@@ -813,7 +871,7 @@ function InspectorTechnicalDetails({
         { label: 'Moment ID', value: moment.id, copyValue: moment.id },
         { label: 'Event class', value: moment.eventClass },
         { label: 'Evidence IDs', value: evidenceIds, copyValue: evidenceIds },
-        { label: 'Visibility', value: formatVisibilitySummary(moment.rawEvents) },
+        { label: 'Visibility', value: formatVisibilitySummary(moment.rawEvents, locale) },
         ...metadata.map(([label, value]) => ({ label, value, copyValue: value })),
       ]}
     />
@@ -827,7 +885,10 @@ function ArtifactEvidenceBundle({
   cluster: TimelineArtifactCluster;
   timezone: string;
 }) {
+  const region = useRegionalFormat();
   const statusSources = cluster.relatedEvidence.filter((evidence) => evidence.authoritative).length;
+  const evidenceCount = cluster.relatedEvidence.length;
+  const evidenceCountLabel = formatDisplayNumber(evidenceCount, region.locale);
   return (
     <div className="space-y-3 py-2">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
@@ -836,20 +897,20 @@ function ArtifactEvidenceBundle({
             {cluster.canonicalName}
           </p>
           <p className="mt-1 text-xs text-fg-dim">
-            {titleCase(cluster.artifactType)} · {titleCase(cluster.status)} ·{' '}
-            {evidenceCountLabel(cluster.relatedEvidence.length)}
+            {titleCase(cluster.artifactType)} · {titleCase(cluster.status)} · {evidenceCountLabel}{' '}
+            signal{evidenceCount === 1 ? '' : 's'}
           </p>
         </div>
         {statusSources > 0 ? (
           <span className="shrink-0 rounded-sm border border-signal/30 bg-signal-soft px-1.5 py-0.5 text-xs text-signal">
-            {statusSources} status source{statusSources === 1 ? '' : 's'}
+            {formatDisplayNumber(statusSources, region.locale)} status source
+            {statusSources === 1 ? '' : 's'}
           </span>
         ) : null}
       </div>
       <details>
         <summary className="cursor-pointer text-xs font-medium text-fg-muted">
-          {cluster.relatedEvidence.length} related source
-          {cluster.relatedEvidence.length === 1 ? '' : 's'}
+          {evidenceCountLabel} related source{evidenceCount === 1 ? '' : 's'}
         </summary>
         <ol className="mt-3 space-y-3">
           {cluster.relatedEvidence.map((evidence, index) => {
@@ -878,7 +939,7 @@ function ArtifactEvidenceBundle({
                   <span>{evidenceStrengthLabel(evidence)}</span>
                   {evidence.occurredAt ? (
                     <time data-visual-dynamic="timeline-timestamp" dateTime={evidence.occurredAt}>
-                      {formatTimestamp(evidence.occurredAt, timezone)}
+                      {formatDisplayDateTime(evidence.occurredAt, region)}
                     </time>
                   ) : null}
                 </div>
@@ -915,6 +976,7 @@ function SourceEvidenceCard({
   capturedFiles: TimelineCapturedFile[];
   timezone: string;
 }) {
+  const region = useRegionalFormat();
   const [quickViewOpen, setQuickViewOpen] = useState(false);
   const [savedVisibility, setSavedVisibility] = useState<SavedEventVisibility>({
     visibility: event.visibility,
@@ -930,7 +992,7 @@ function SourceEvidenceCard({
     actorLabel,
     formatSourceLabel(event.source),
     context,
-    formatTimestamp(event.occurredAt, timezone),
+    formatDisplayDateTime(event.occurredAt, region),
   ]
     .filter((part): part is string => Boolean(part))
     .join(' · ');
@@ -948,7 +1010,7 @@ function SourceEvidenceCard({
             dateTime={event.occurredAt}
             className="font-mono text-[11px]"
           >
-            {formatTimestamp(event.occurredAt, timezone)}
+            {formatDisplayDateTime(event.occurredAt, region)}
           </time>
           {event.visibility === 'private' ? <span>Private</span> : null}
         </div>
@@ -1037,25 +1099,29 @@ function SourceEvidenceCard({
         canRemove={canRemove}
         members={members}
         onVisibilitySaved={setSavedVisibility}
-        timezone={timezone}
+        region={region}
       />
     </li>
   );
 }
 
-function visibilityLabel(value: SavedEventVisibility): string {
+function visibilityLabel(value: SavedEventVisibility, locale: string): string {
   if (value.visibility === 'private') return 'Private';
   if (value.visibility === 'specific_users') {
-    return `Specific people · ${value.visibilityUserIds.length}`;
+    return `Specific people · ${formatDisplayNumber(value.visibilityUserIds.length, locale)}`;
   }
   return 'Team visibility';
 }
 
-function evidenceTargetLabel(event: TimelineEvent, actorLabel: string, timezone: string): string {
+function evidenceTargetLabel(
+  event: TimelineEvent,
+  actorLabel: string,
+  region: RegionalFormat,
+): string {
   const firstLine = event.contentText?.split(/\r?\n/, 1)[0]?.trim();
   const subject = firstLine?.length ? firstLine : 'Evidence item';
   const compactSubject = subject.length > 60 ? `${subject.slice(0, 57)}…` : subject;
-  return `${formatSourceLabel(event.source)} evidence “${compactSubject}” from ${actorLabel} at ${formatTimestamp(event.occurredAt, timezone)}`;
+  return `${formatSourceLabel(event.source)} evidence “${compactSubject}” from ${actorLabel} at ${formatDisplayDateTime(event.occurredAt, region)}`;
 }
 
 function SourceEvidenceActions({
@@ -1067,7 +1133,7 @@ function SourceEvidenceActions({
   canRemove,
   members,
   onVisibilitySaved,
-  timezone,
+  region,
 }: {
   event: TimelineEvent;
   actorLabel: string;
@@ -1077,9 +1143,9 @@ function SourceEvidenceActions({
   canRemove: boolean;
   members: { id: string; label: string }[];
   onVisibilitySaved: (value: SavedEventVisibility) => void;
-  timezone: string;
+  region: RegionalFormat;
 }) {
-  const targetLabel = evidenceTargetLabel(event, actorLabel, timezone);
+  const targetLabel = evidenceTargetLabel(event, actorLabel, region);
   const hasActions = [Boolean(event.contentAudioUrl), visibilityEditable, canRemove].some(Boolean);
   if (!hasActions) return null;
 
@@ -1109,7 +1175,7 @@ function SourceEvidenceActions({
       {visibilityEditable ? (
         <details className="min-w-0 basis-full text-xs">
           <summary className="w-fit cursor-pointer rounded-sm px-1 py-1.5 font-medium text-fg-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/30">
-            {visibilityLabel(visibility)}
+            {visibilityLabel(visibility, region.locale)}
           </summary>
           <EventVisibilityForm
             eventId={event.id}
@@ -1244,7 +1310,8 @@ function momentTranscriptionStatus(moment: TimelineMoment): string | null {
   return null;
 }
 
-function momentInspectorContent({
+/** Inspector body for one moment; callers own the inspector entry around it. */
+export function MomentInspectorPanel({
   moment,
   audioUrlMap,
   currentUserId,
@@ -1252,7 +1319,24 @@ function momentInspectorContent({
   members,
   capturedFilesByEventId,
   timezone,
-}: {
+}: MomentInspectorProps) {
+  return (
+    <div className="space-y-5">
+      <InspectorBody
+        moment={moment}
+        audioUrlMap={audioUrlMap}
+        currentUserId={currentUserId}
+        isAdmin={isAdmin}
+        members={members}
+        capturedFilesByEventId={capturedFilesByEventId}
+        timezone={timezone}
+      />
+      <InspectorTechnicalDetails moment={moment} timezone={timezone} />
+    </div>
+  );
+}
+
+interface MomentInspectorProps {
   moment: TimelineMoment;
   audioUrlMap?: Map<string, string>;
   currentUserId: string;
@@ -1260,25 +1344,14 @@ function momentInspectorContent({
   members: { id: string; label: string }[];
   capturedFilesByEventId: Record<string, TimelineCapturedFile[]>;
   timezone: string;
-}) {
+}
+
+function momentInspectorContent(props: MomentInspectorProps) {
   return {
-    id: moment.id,
-    kind: moment.sourceLabel,
-    title: inspectorTitle(moment),
-    render: () => (
-      <div className="space-y-5">
-        <InspectorBody
-          moment={moment}
-          audioUrlMap={audioUrlMap}
-          currentUserId={currentUserId}
-          isAdmin={isAdmin}
-          members={members}
-          capturedFilesByEventId={capturedFilesByEventId}
-          timezone={timezone}
-        />
-        <InspectorTechnicalDetails moment={moment} timezone={timezone} />
-      </div>
-    ),
+    id: props.moment.id,
+    kind: props.moment.sourceLabel,
+    title: momentInspectorTitle(props.moment),
+    render: () => <MomentInspectorPanel {...props} />,
   };
 }
 
@@ -1290,32 +1363,51 @@ function compactTimelineMomentHref(moment: TimelineMoment): string {
   return `/app/timeline?${params.toString()}#${moment.anchorId}`;
 }
 
-function TimelineMomentRow({
+function timelineMomentTimeLabel(moment: TimelineMoment, region: RegionalFormat): string {
+  const firstTime = moment.rawEvents.at(-1)?.occurredAt;
+  const lastTime = moment.rawEvents[0]?.occurredAt;
+  const formatTime = (value: string) => {
+    const localDay = formatDisplayDateParts(
+      value,
+      { ...region, locale: 'sv-SE' },
+      {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      },
+    );
+    return localDay === moment.dateKey
+      ? formatDisplayTime(value, region)
+      : formatDisplayDateParts(value, region, {
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        });
+  };
+  const startTime = firstTime ? formatTime(firstTime) : '';
+  const endTime = lastTime === firstTime ? startTime : lastTime ? formatTime(lastTime) : startTime;
+  return startTime === endTime ? startTime : `${startTime}–${endTime}`;
+}
+
+// Memoized so inspector changes re-render only the rows whose `selected` flips.
+const TimelineMomentRow = memo(function TimelineMomentRow({
   moment,
-  audioUrlMap,
-  currentUserId,
-  isAdmin,
-  members,
-  capturedFilesByEventId,
-  focused,
+  selected,
   compact,
   pinned,
-  timezone,
+  onOpen,
 }: {
   moment: TimelineMoment;
-  audioUrlMap?: Map<string, string>;
-  currentUserId: string;
-  isAdmin: boolean;
-  members: { id: string; label: string }[];
-  capturedFilesByEventId: Record<string, TimelineCapturedFile[]>;
-  focused: boolean;
+  selected: boolean;
   compact: boolean;
   pinned: boolean;
-  timezone: string;
+  onOpen: (moment: TimelineMoment) => void;
 }) {
-  const inspector = useInspector();
+  const region = useRegionalFormat();
+  const regionalTimeLabel = timelineMomentTimeLabel(moment, region);
+
   const {
-    selected,
     title,
     pulse,
     KindIcon,
@@ -1324,7 +1416,7 @@ function TimelineMomentRow({
     subtitleParts,
     transcriptionStatus,
     meetingHref,
-  } = timelineMomentPresentation(focused, inspector, moment);
+  } = timelineMomentPresentation(moment);
   const selectedChatBinder = selected ? <MomentChatContext moment={moment} title={title} /> : null;
   if (compact) {
     return (
@@ -1344,9 +1436,9 @@ function TimelineMomentRow({
         >
           <span
             data-visual-dynamic="timeline-time"
-            className="shrink-0 font-mono text-xs tabular-nums text-fg-dim sm:w-[4.75rem] sm:text-[11px]"
+            className="shrink-0 font-mono text-xs tabular-nums text-fg-dim sm:min-w-[4.75rem] sm:text-[11px]"
           >
-            {moment.timeLabel}
+            {regionalTimeLabel}
           </span>
           <span className="max-w-[8rem] shrink-0 truncate text-[11px] text-fg-muted">
             {moment.sourceLabel}
@@ -1399,7 +1491,7 @@ function TimelineMomentRow({
           data-visual-dynamic="timeline-time"
           className="pt-0.5 font-mono text-[11px] tabular-nums leading-5 text-fg-dim"
         >
-          {moment.timeLabel}
+          {regionalTimeLabel}
         </time>
         <KindIcon
           aria-hidden="true"
@@ -1408,19 +1500,9 @@ function TimelineMomentRow({
         <div className="min-w-0 pr-8">
           <button
             type="button"
-            aria-label={[title, previewText, moment.timeLabel, cue].filter(Boolean).join(' · ')}
+            aria-label={[title, previewText, regionalTimeLabel, cue].filter(Boolean).join(' · ')}
             onClick={() => {
-              inspector.show(
-                momentInspectorContent({
-                  moment,
-                  audioUrlMap,
-                  currentUserId,
-                  isAdmin,
-                  members,
-                  capturedFilesByEventId,
-                  timezone,
-                }),
-              );
+              onOpen(moment);
             }}
             className="block w-full rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
           >
@@ -1468,7 +1550,7 @@ function TimelineMomentRow({
       </div>
     </div>
   );
-}
+});
 
 function MomentChatContext({ moment, title }: { moment: TimelineMoment; title: string }) {
   return (
@@ -1482,12 +1564,7 @@ function MomentChatContext({ moment, title }: { moment: TimelineMoment; title: s
     />
   );
 }
-function timelineMomentPresentation(
-  focused: boolean,
-  inspector: ReturnType<typeof useInspector>,
-  moment: TimelineMoment,
-) {
-  const selected = focused || (inspector.open && inspector.content?.id === moment.id);
+function timelineMomentPresentation(moment: TimelineMoment) {
   const meetingHref = meetingDetailHrefForMoment(moment);
   const transcriptionStatus = momentTranscriptionStatus(moment);
   const KindIcon = MOMENT_KIND_ICON[moment.kind];
@@ -1498,7 +1575,6 @@ function timelineMomentPresentation(
   const contextParts = rowContextParts(moment);
   const subtitleParts = contextParts;
   return {
-    selected,
     title,
     pulse,
     KindIcon,
@@ -1520,7 +1596,7 @@ export function TimelineList({
   compact = false,
   maxMoments,
   serverMoments,
-  pinnedMomentIds = new Set<string>(),
+  pinnedMomentIds = EMPTY_PINNED_MOMENT_IDS,
   emptyLabel = 'No events yet',
   emptyAction,
   impactFilter = 'all',
@@ -1537,30 +1613,72 @@ export function TimelineList({
   const resolvedTimezone = timezone ?? workspaceTimezone;
   const inspector = useInspector();
   const autoOpenedFocusRef = useRef<string | null>(null);
+  const hasServerMoments = serverMoments !== undefined;
   const localMoments = useMemo(
     () =>
-      buildTimelineMoments(
-        events,
-        authorMap,
-        impactItemsByEventId === undefined
-          ? { artifactClustersByEventId, timezone: resolvedTimezone, groupingMode: mode }
-          : {
-              impactItemsByEventId,
-              artifactClustersByEventId,
-              timezone: resolvedTimezone,
-              groupingMode: mode,
-            },
+      hasServerMoments
+        ? EMPTY_MOMENTS
+        : buildTimelineMoments(
+            events,
+            authorMap,
+            impactItemsByEventId === undefined
+              ? { artifactClustersByEventId, timezone: resolvedTimezone, groupingMode: mode }
+              : {
+                  impactItemsByEventId,
+                  artifactClustersByEventId,
+                  timezone: resolvedTimezone,
+                  groupingMode: mode,
+                },
+          ),
+    [
+      hasServerMoments,
+      events,
+      authorMap,
+      impactItemsByEventId,
+      artifactClustersByEventId,
+      resolvedTimezone,
+      mode,
+    ],
+  );
+  const { focusKey, focusedMoment, visibleMoments, dateGroups } = useMemo(
+    () =>
+      timelineVisibleMoments(
+        serverMoments,
+        localMoments,
+        focusEventId,
+        focusMomentId,
+        impactFilter,
+        maxMoments,
       ),
-    [events, authorMap, impactItemsByEventId, artifactClustersByEventId, resolvedTimezone, mode],
+    [serverMoments, localMoments, focusEventId, focusMomentId, impactFilter, maxMoments],
   );
-  const { focusKey, focusedMoment, visibleMoments, dateGroups } = timelineVisibleMoments(
-    serverMoments,
-    localMoments,
-    focusEventId,
-    focusMomentId,
-    impactFilter,
-    maxMoments,
+  const archiveRows = useMemo(() => timelineArchiveRows(dateGroups), [dateGroups]);
+  const showInspector = inspector.show;
+  const openMoment = useCallback(
+    (moment: TimelineMoment) => {
+      showInspector(
+        momentInspectorContent({
+          moment,
+          audioUrlMap,
+          currentUserId,
+          isAdmin,
+          members,
+          capturedFilesByEventId,
+          timezone: resolvedTimezone,
+        }),
+      );
+    },
+    [
+      showInspector,
+      audioUrlMap,
+      currentUserId,
+      isAdmin,
+      members,
+      capturedFilesByEventId,
+      resolvedTimezone,
+    ],
   );
+  const inspectedMomentId = inspector.open ? (inspector.content?.id ?? null) : null;
 
   useEffect(() => {
     if (!focusKey || !focusedMoment) return;
@@ -1629,22 +1747,21 @@ export function TimelineList({
                   : 'sticky top-[var(--timeline-toolbar-height,2.75rem)] z-10 bg-surface py-2.5 text-xs font-medium',
               )}
             >
-              {group[0]?.dateLabel ?? dateKey}
+              {group[0] ? (
+                <MomentDayLabel moment={group[0]} timezone={resolvedTimezone} />
+              ) : (
+                dateKey
+              )}
             </h2>
             <ol>
               {group.map((moment) => (
                 <TimelineMomentRow
                   key={moment.id}
                   moment={moment}
-                  audioUrlMap={audioUrlMap}
-                  currentUserId={currentUserId}
-                  isAdmin={isAdmin}
-                  members={members}
-                  capturedFilesByEventId={capturedFilesByEventId}
-                  focused={moment.id === focusedMoment?.id}
+                  selected={moment.id === focusedMoment?.id || moment.id === inspectedMomentId}
                   compact={compact}
                   pinned={pinnedMomentIds.has(moment.id)}
-                  timezone={resolvedTimezone}
+                  onOpen={openMoment}
                 />
               ))}
             </ol>
@@ -1652,34 +1769,33 @@ export function TimelineList({
         ))
       ) : (
         <VirtualList
-          items={visibleMoments}
-          getItemKey={(moment) => moment.id}
-          estimateSize={(moment) => (moment.visualWeight === 'pulse' ? 52 : 64)}
-          onEndReached={onEndReached}
-          renderSticky={(moment) =>
-            moment ? (
-              <h2
-                data-slot="collection-sticky-band"
-                className="sticky top-[var(--timeline-toolbar-height,2.75rem)] z-10 -mx-3 bg-surface px-3 py-2.5 text-xs font-medium text-fg-muted"
-              >
-                {moment.dateLabel}
-              </h2>
-            ) : null
+          items={archiveRows}
+          getItemKey={({ kind, moment }) => (kind === 'day' ? `day:${moment.dateKey}` : moment.id)}
+          estimateSize={({ kind, moment }) =>
+            kind === 'day' ? 36 : moment.visualWeight === 'pulse' ? 52 : 64
           }
-          renderItem={(moment) => (
-            <TimelineMomentRow
-              moment={moment}
-              audioUrlMap={audioUrlMap}
-              currentUserId={currentUserId}
-              isAdmin={isAdmin}
-              members={members}
-              capturedFilesByEventId={capturedFilesByEventId}
-              focused={moment.id === focusedMoment?.id}
-              compact={compact}
-              pinned={pinnedMomentIds.has(moment.id)}
-              timezone={resolvedTimezone}
-            />
-          )}
+          getScrollElement={getAppMainScrollElement}
+          offsetWithinScrollElement
+          onEndReached={onEndReached}
+          stickyGroupHeader={STICKY_DATE_BAND}
+          renderItem={({ kind, moment }) =>
+            kind === 'day' ? (
+              <h2
+                data-slot="collection-group-header"
+                className="-mx-3 bg-surface px-3 py-2.5 text-xs font-medium text-fg-muted"
+              >
+                <MomentDayLabel moment={moment} timezone={resolvedTimezone} />
+              </h2>
+            ) : (
+              <TimelineMomentRow
+                moment={moment}
+                selected={moment.id === focusedMoment?.id || moment.id === inspectedMomentId}
+                compact={compact}
+                pinned={pinnedMomentIds.has(moment.id)}
+                onOpen={openMoment}
+              />
+            )
+          }
         />
       )}
     </div>

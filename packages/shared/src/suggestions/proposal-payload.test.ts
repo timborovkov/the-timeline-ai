@@ -65,13 +65,13 @@ describe('normalizeProposalPayload', () => {
       proposedPayload: {
         fromEntityId: '11111111-1111-4111-8111-111111111111',
         fromName: 'Acme Labs',
-        to: 'AuditAI',
+        to: 'CedarAI',
         kind: 'associated_with',
       },
     });
     expect(payload).toEqual({
       fromEntityId: '11111111-1111-4111-8111-111111111111',
-      toName: 'AuditAI',
+      toName: 'CedarAI',
       kind: 'related',
     });
     expect(
@@ -90,14 +90,44 @@ describe('normalizeProposalPayload', () => {
         operation: 'create',
         proposedPayload: {
           fromEntityId: 'fix-worksheet',
-          toName: 'AuditAI',
+          toName: 'CedarAI',
           kind: 'works_on',
         },
       }),
     ).toEqual({
       fromRef: 'fix-worksheet',
-      toName: 'AuditAI',
+      toName: 'CedarAI',
       kind: 'related',
+    });
+  });
+});
+
+describe('optional inference values', () => {
+  it('drops absent hints but preserves explicit clears on updates', () => {
+    expect(
+      normalizeProposalPayload({
+        targetKind: 'task',
+        operation: 'update',
+        proposedPayload: {
+          status: null,
+          type: null,
+          projectName: null,
+          createProjectName: null,
+          ownerName: null,
+          assigneeName: null,
+          ownerUserId: null,
+          assigneeUserId: null,
+          dueAt: null,
+          priority: null,
+          parentObjectId: null,
+        },
+      }),
+    ).toEqual({
+      ownerUserId: null,
+      assigneeUserId: null,
+      dueAt: null,
+      priority: null,
+      parentObjectId: null,
     });
   });
 });

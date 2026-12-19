@@ -6,14 +6,14 @@ import {
 } from '@timeline/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
+import type { IntegrationEvent } from '#src/integrations/types.js';
+import { childLogger } from '#src/logger.js';
 import { buildEvidenceDedupeKey, reconciliationDedupeKey } from '#src/reconciliation/core.js';
 import {
   payloadDigestFromMetadata,
   sourcePayloadRefFromMetadata,
 } from '#src/reconciliation/source-snapshot.js';
 import { stableSha256Digest } from '#src/reconciliation/stable-digest.js';
-
-import type { IntegrationEvent } from '#src/integrations/types.js';
 
 const INTEGRATION_NORMALIZER_VERSION = 'integration-normalize-2026-06';
 const RAW_EVENT_NORMALIZER_VERSION = 'raw-event-normalize-2026-06';
@@ -337,6 +337,28 @@ export async function normalizeRawEventsToEvidence(
   }
 
   return evidenceRows.map((row) => row.id);
+}
+
+const log = childLogger('reconciliation:normalization');
+
+/** Evidence normalization must never fail the capture that produced the raw events. */
+export async function normalizeRawEventsToEvidenceBestEffort(input: {
+  db: DbOrTx;
+  teamId: string;
+  rawEventIds: readonly (string | null | undefined)[];
+  source: string;
+}): Promise<string[]> {
+  const rawEventIds = input.rawEventIds.filter((id): id is string => Boolean(id));
+  if (rawEventIds.length === 0) return [];
+  try {
+    return await normalizeRawEventsToEvidence({ db: input.db, teamId: input.teamId, rawEventIds });
+  } catch (err) {
+    log.warn(
+      { err, teamId: input.teamId, rawEventIds, source: input.source },
+      'raw event reconciliation evidence normalization failed',
+    );
+    return [];
+  }
 }
 
 function anchorsForIntegrationEvent(event: IntegrationEvent): NormalizedAnchor[] {

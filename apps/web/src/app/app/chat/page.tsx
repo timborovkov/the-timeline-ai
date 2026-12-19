@@ -1,5 +1,15 @@
 import { entities, type Db } from '@timeline/db';
-import { parseChatContextTrail, type ChatContextRef } from '@timeline/shared/chat-context';
+import {
+  CHAT_CONTEXT_TRAIL_MAX,
+  isSavedWorkViewContextHref,
+  parseChatContextTrail,
+  type ChatContextRef,
+} from '@timeline/shared/chat-context';
+import {
+  listDailyDigests,
+  presentSavedViewDigest,
+  type DailyDigestPayload,
+} from '@timeline/shared/messaging';
 import {
   TRY_ASKING_PROMPTS,
   guidedAskEmptyHint,
@@ -7,24 +17,27 @@ import {
   type FirstRunSource,
 } from '@timeline/shared/onboarding';
 import { pageWindow } from '@timeline/shared/pagination';
-import { withTeam } from '@timeline/shared/team-scope';
+import type { withTeam } from '@timeline/shared/team-scope';
 import { type UIMessage } from 'ai';
 import { and, eq, inArray } from 'drizzle-orm';
-import { redirect } from 'next/navigation';
-
 import type { Metadata } from 'next';
+import { z } from 'zod';
 
 import { AskHeader } from '@/components/chat/ask-header';
 import { ChatPane } from '@/components/chat/chat-pane';
 import { MobileSessionNav, SessionSidebar } from '@/components/chat/session-sidebar';
 import { GuidedContinue } from '@/components/onboarding/guided-continue';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { hydrateChatSessionMessages } from '@/lib/chat-session';
 import { chatSessionLabel } from '@/lib/chat-session-list';
 import { CHAT_SESSIONS_PAGE_SIZE } from '@/lib/collection-page-sizes';
 import { db } from '@/lib/db';
 import { displayObjectLabel } from '@/lib/display-labels';
+import {
+  advanceFirstRunOnVisit,
+  isGuidedFirstRunPhase,
+  readFirstRunOnVisit,
+} from '@/lib/first-run-visit';
 
 export const metadata: Metadata = {
   title: 'Chat',
@@ -51,7 +64,7 @@ async function loadPinnedEntity(
 export default async function ChatPage({
   searchParams,
 }: {
-  searchParams: Promise<{ session?: string }>;
+  searchParams: Promise<{ session?: string; update?: string }>;
 }) {
   const {
     activeSessionId,
@@ -64,6 +77,7 @@ export default async function ChatPage({
     pinnedEntityId,
     pinnedEntityName,
     contextTrail,
+    updateQuestion,
     guidedAsk,
   } = await loadChatPage({ searchParams });
   return (
@@ -73,15 +87,15 @@ export default async function ChatPage({
         nextCursor={sessionPage.nextCursor}
         sessions={sessionEntries}
       />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col px-4 py-5 md:px-8 md:py-6">
-        <MobileSessionNav
-          activeSessionId={activeSessionId}
-          activeTitle={activeTitle}
-          nextCursor={sessionPage.nextCursor}
-          sessions={sessionEntries}
-        />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <AskHeader activeTitle={activeTitle} teamName={team?.name ?? active.teamName} />
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col px-4 pb-5 md:px-8 md:pb-6">
+          <MobileSessionNav
+            activeSessionId={activeSessionId}
+            activeTitle={activeTitle}
+            nextCursor={sessionPage.nextCursor}
+            sessions={sessionEntries}
+          />
           <ChatPane
             // Key on activeSessionId (or "new" when none) so React remounts
             // ChatPane on every session switch. Without this, navigating from
@@ -89,7 +103,7 @@ export default async function ChatPage({
             // the underlying useChat's Chat instance (created once via
             // useRef) keeps session A's messages alive — new messages get
             // sent against the wrong session id even though props change.
-            key={activeSessionId ?? 'new'}
+            key={activeSessionId ?? updateQuestion ?? 'new'}
             teamId={active.teamId}
             teamName={team?.name ?? active.teamName}
             sessionId={activeSessionId}
@@ -97,7 +111,7 @@ export default async function ChatPage({
             pinnedEntityId={pinnedEntityId}
             pinnedEntityName={pinnedEntityName}
             contextTrail={contextTrail}
-            initialPrompt={guidedAsk?.question ?? null}
+            initialPrompt={updateQuestion ?? guidedAsk?.question ?? null}
             suggestionPrompts={guidedAsk ? TRY_ASKING_PROMPTS : undefined}
             emptyTitle={guidedAsk ? 'Ask about what you just brought' : null}
             emptyHint={guidedAsk ? guidedAskEmptyHint(guidedAsk.path) : null}
@@ -116,13 +130,12 @@ export default async function ChatPage({
   );
 }
 
-async function loadChatPage({ searchParams }: { searchParams: Promise<{ session?: string }> }) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+async function loadChatPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ session?: string; update?: string }>;
+}) {
+  const { session, active, scope } = await requirePageScope();
   await scope.requireMembership();
   const [team, params] = await Promise.all([scope.timeline.team(), searchParams]);
   const requestedSessionId = params.session ?? null;
@@ -180,8 +193,30 @@ async function loadChatPage({ searchParams }: { searchParams: Promise<{ session?
       : null,
     updatedAt: chatSession.updatedAt.toISOString(),
   }));
-  const guidedAsk = activeSessionId ? null : await loadGuidedAsk(scope);
-  if (guidedAsk) contextTrail = guidedAsk.contextTrail;
+  const updateId = requestedSessionId ? undefined : z.uuid().safeParse(params.update).data;
+  const [update] = updateId
+    ? await listDailyDigests({
+        db,
+        teamId: active.teamId,
+        userId: session.user.id,
+        id: updateId,
+        limit: 1,
+      })
+    : [];
+  const presentedUpdate = update
+    ? await presentSavedViewDigest(scope, update.payload as DailyDigestPayload)
+    : null;
+  const updatePayload = presentedUpdate?.payload;
+  const updateQuestion = updatePayload
+    ? `What still needs attention from the work between ${updatePayload.windowStart} and ${updatePayload.windowEnd}?`
+    : null;
+  const guidedAsk = activeSessionId || updateQuestion ? null : await loadGuidedAsk(scope);
+  if (presentedUpdate) {
+    contextTrail = updateContextTrail(
+      presentedUpdate.payload.links,
+      presentedUpdate.visibleSavedViewLinks,
+    );
+  } else if (guidedAsk) contextTrail = guidedAsk.contextTrail;
 
   const listedActive = sessionEntries.find((entry) => entry.id === activeSessionId);
   const activeTitle = listedActive
@@ -205,8 +240,36 @@ async function loadChatPage({ searchParams }: { searchParams: Promise<{ session?
     pinnedEntityId,
     pinnedEntityName,
     contextTrail,
+    updateQuestion,
     guidedAsk,
   };
+}
+
+function updateContextTrail(
+  links: DailyDigestPayload['links'],
+  visibleSavedViewLinks: DailyDigestPayload['links'] = [],
+): ChatContextRef[] {
+  const views = parseChatContextTrail(
+    visibleSavedViewLinks
+      .filter(({ href }) => isSavedWorkViewContextHref(href))
+      .map(({ href, label }) => ({ kind: 'page', href, label })),
+  );
+  const sources: ChatContextRef[] = [];
+  for (const { href, label } of links) {
+    const timelineEventId = /^\/app\/timeline\?event=([^&#]+)/.exec(href)?.[1];
+    const objectId = /^\/app\/objects\/([^/?#]+)$/.exec(href)?.[1];
+    if (timelineEventId) sources.push({ kind: 'timeline-event', timelineEventId, href, label });
+    else if (objectId) sources.push({ kind: 'object', objectId, href, label });
+    else if (href.startsWith('/app/work/')) sources.push({ kind: 'page', href, label });
+  }
+
+  // A full set of timeline links should leave room for filtered saved views.
+  const viewSlots = Math.floor(CHAT_CONTEXT_TRAIL_MAX / 2);
+  return parseChatContextTrail([
+    ...views.slice(0, viewSlots),
+    ...sources,
+    ...views.slice(viewSlots),
+  ]);
 }
 
 function starterContextTrail(sources: FirstRunSource[]): ChatContextRef[] {
@@ -225,14 +288,14 @@ function starterContextTrail(sources: FirstRunSource[]): ChatContextRef[] {
 }
 
 async function loadGuidedAsk(scope: ReturnType<typeof withTeam>) {
-  const firstRun = await scope.onboarding.getFirstRun().catch(() => null);
-  if (!firstRun || !['record', 'ask', 'approve'].includes(firstRun.phase)) return null;
+  const firstRun = await readFirstRunOnVisit(scope, 'ask');
+  if (!firstRun || !isGuidedFirstRunPhase(firstRun.phase)) return null;
   // The record reader filters sources by item visibility; persisted capture IDs alone
   // are not authorization to attach a document or event to chat.
   const record = await scope.onboarding.getFirstRunRecord();
   const contextTrail = starterContextTrail(record?.sources ?? []);
   if (contextTrail.length === 0) return null;
-  if (firstRun.phase === 'record') await scope.onboarding.setFirstRunPhase('ask');
+  await advanceFirstRunOnVisit(scope, firstRun, 'ask');
   return {
     path: firstRun.starterPath,
     question: prefilledAskQuestion({

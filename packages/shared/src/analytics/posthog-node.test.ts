@@ -3,6 +3,8 @@ import { vi, freshModuleUrl } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 
 import type * as TestModule1 from '#src/analytics/posthog-node.js';
+import { resetEnvForTests } from '#src/env.js';
+
 const shutdown = vi.fn();
 const captureImmediate = vi.fn().mockResolvedValue(undefined);
 const ctor = vi.fn();
@@ -110,11 +112,11 @@ describe('PostHog Node analytics helper', () => {
       distinctId: userKey,
       event: 'capture_created',
       disableGeoip: true,
+      options: { process_person_profile: false },
       properties: {
         captureType: 'text',
         visibility: 'team',
         team_key: teamKey,
-        $process_person_profile: false,
       },
     });
     expect(captureImmediate.mock.calls[0]?.[0]).not.toHaveProperty('sendFeatureFlags');
@@ -171,13 +173,15 @@ describe('PostHog Node analytics helper', () => {
       distinctId: '__timeline_personless__:public:v1',
       event: 'public_surface_requested',
       disableGeoip: true,
-      properties: { surface: 'help_capture', $process_person_profile: false },
+      options: { process_person_profile: false },
+      properties: { surface: 'help_capture' },
     });
     expect(captureImmediate).toHaveBeenNthCalledWith(2, {
       distinctId: '__timeline_personless__:app:v1',
       event: 'app_surface_requested',
       disableGeoip: true,
-      properties: { surface: 'board_detail', $process_person_profile: false },
+      options: { process_person_profile: false },
+      properties: { surface: 'board_detail' },
     });
     expect(captureImmediate.mock.calls[0]?.[0]).not.toHaveProperty('sendFeatureFlags');
     expect(captureImmediate.mock.calls[0]?.[0]).not.toHaveProperty('flags');
@@ -255,19 +259,20 @@ it('uses reviewed configuration for lifecycle events and never blocks billing on
     process.env.POSTHOG_PROJECT_KEY = 'ph-test';
     process.env.POSTHOG_HOST = 'https://eu.i.posthog.com';
     process.env.ANALYTICS_PSEUDONYMIZATION_KEY = 'a'.repeat(32);
+    resetEnvForTests();
     const analytics = await (import(
       freshModuleUrl(import.meta.resolve('#src/analytics/posthog-node.js'))
     ) as Promise<typeof TestModule1>);
     await analytics.captureConfiguredProductEvent(
       { kind: 'team', teamId: 'team-1' },
       'billing_plan_activated',
-      { plan: 'payg' },
+      { plan: 'team' },
     );
     expect(captureImmediate).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'billing_plan_activated',
         distinctId: analytics.pseudonymizeAnalyticsId('a'.repeat(32), 'team', 'team-1'),
-        properties: expect.objectContaining({ plan: 'payg' }) as unknown,
+        properties: expect.objectContaining({ plan: 'team' }) as unknown,
       }),
     );
     captureImmediate.mockRejectedValueOnce(new Error('provider unavailable'));
@@ -281,6 +286,7 @@ it('uses reviewed configuration for lifecycle events and never blocks billing on
     await analytics.shutdownPostHogNodeClients();
   } finally {
     process.env = previous;
+    resetEnvForTests();
     vi.clearAllMocks();
   }
 });

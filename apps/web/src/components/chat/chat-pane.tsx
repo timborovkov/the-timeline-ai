@@ -2,6 +2,10 @@
 
 import { useChat } from '@ai-sdk/react';
 import {
+  answerEvidenceSchema,
+  answerEvidenceSourceLabel,
+} from '@timeline/shared/agent/answer-evidence';
+import {
   chatContextKey,
   mergeChatContextTrail,
   type ChatContextRef,
@@ -16,22 +20,34 @@ import {
 import { Send, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type RefObject,
+} from 'react';
 
-import type { ChatHandoff } from '@/lib/chat-handoff';
-import type { DashboardChatContext } from '@/lib/dashboard-chat-context';
-export type { DashboardChatContext } from '@/lib/dashboard-chat-context';
-
-import { unpinChatSessionAction } from '@/app/actions/chat';
+import { prepareChatApprovalResumeAction, unpinChatSessionAction } from '@/app/actions/chat';
+import { saveProjectHandoff } from '@/app/actions/handoffs';
 import { CitationText } from '@/components/chat/citation';
 import { ToolStep } from '@/components/chat/tool-step';
 import { InlineSpinner } from '@/components/loading-states';
-import { consumeChatHandoffEntry } from '@/lib/chat-handoff';
+import { Button } from '@/components/ui/button';
+import { useRegionalFormat } from '@/components/workspace-timezone-context';
+import { consumeChatHandoffEntry, type ChatHandoff } from '@/lib/chat-handoff';
 import { chatRequestMessages } from '@/lib/chat-session';
+import type { ChatSaveResult } from '@/lib/chat-turn-save';
+import { type DashboardChatContext } from '@/lib/dashboard-chat-context';
+import { formatDisplayDate } from '@/lib/display-dates';
 import { displayObjectLabel } from '@/lib/display-labels';
-import { notifyError } from '@/lib/notify';
+import { notifyAction, notifyError } from '@/lib/notify';
 import { cn } from '@/lib/utils';
 import { chatErrorMessage } from '@/lib/ux-errors';
+
+export type { DashboardChatContext } from '@/lib/dashboard-chat-context';
 
 interface Props {
   teamId: string;
@@ -124,28 +140,14 @@ function ChatSurfaceContent({
     onSessionIdChange,
     updateUrlOnSessionCreate,
   });
-  const { messages, sendMessage, status, error, addToolApprovalResponse } = useChat({
-    transport,
-    messages: initialMessages,
-    onFinish: ({ message }) => {
-      if (
-        message.parts.some(
-          (part) =>
-            isToolUIPart(part) &&
-            getToolName(part).startsWith('execute_') &&
-            part.state === 'output-available',
-        )
-      )
-        router.refresh();
-    },
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
-  });
+  const { history, messages, setMessages, sendMessage, status, error, isStreaming, approveTool } =
+    useSavedChat(sessionId, transport, initialMessages, () => {
+      router.refresh();
+    });
 
   const [input, setInput] = useState(initialPrompt ?? '');
   const scrollRef = useRef<HTMLDivElement>(null);
-  const handoffConsumedRef = useRef(false);
 
-  const isStreaming = status === 'streaming' || status === 'submitted';
   const handoffPin = initialSessionId === null ? consumedHandoff : null;
   const visiblePinnedEntity = handoffPin?.pinnedEntityId
     ? { id: handoffPin.pinnedEntityId, name: handoffPin.pinnedEntityName ?? null }
@@ -153,6 +155,85 @@ function ChatSurfaceContent({
       ? { id: pinnedEntityId, name: pinnedEntityName }
       : null;
 
+  useChatHandoffHydration({
+    consumeHandoff,
+    chatHandoffRef,
+    initialMessagesLength: initialMessages.length,
+    initialSessionId,
+    sendMessage,
+    setConsumedHandoff,
+    teamId,
+  });
+  const stickToBottomOnNextMessage = useStickTranscriptToBottom(scrollRef, messages, status);
+
+  function submit(text: string) {
+    const t = text.trim();
+    if (!t || isStreaming || history.saveBlocked) return;
+    history.reset();
+    setInput('');
+    stickToBottomOnNextMessage();
+    void sendMessage({ text: t });
+  }
+
+  return (
+    <div className={cn('flex h-full min-h-0 flex-col', compact ? 'gap-3' : 'gap-4')}>
+      <PinnedEntityBanner
+        pinnedEntityId={visiblePinnedEntity?.id ?? null}
+        pinnedEntityName={visiblePinnedEntity?.name ?? null}
+        sessionId={sessionId}
+        onUnpinned={() => {
+          setConsumedHandoff(null);
+          router.refresh();
+        }}
+      />
+      <ChatContextBadges refs={visibleTrail} compact={compact} />
+      <ChatTranscript
+        compact={compact}
+        emptyHint={emptyHint}
+        emptyTitle={emptyTitle}
+        suggestionPrompts={suggestionPrompts}
+        isStreaming={isStreaming}
+        messages={messages}
+        approvalsBlocked={history.saveBlocked}
+        onToolApprovalResponse={approveTool}
+        onSuggestion={submit}
+        scrollRef={scrollRef}
+        teamName={teamName}
+      />
+      <ChatError error={error} />
+      <ChatSessionControls
+        sessionId={sessionId}
+        messages={messages}
+        isStreaming={isStreaming}
+        history={history}
+        input={input}
+        setInput={setInput}
+        setMessages={setMessages}
+        onSubmit={submit}
+        pinned={Boolean(visiblePinnedEntity)}
+      />
+    </div>
+  );
+}
+
+function useChatHandoffHydration({
+  consumeHandoff,
+  chatHandoffRef,
+  initialMessagesLength,
+  initialSessionId,
+  sendMessage,
+  setConsumedHandoff,
+  teamId,
+}: {
+  consumeHandoff: boolean;
+  chatHandoffRef: RefObject<ChatHandoff | null>;
+  initialMessagesLength: number;
+  initialSessionId: string | null;
+  sendMessage: (input: { text: string }) => void | Promise<void>;
+  setConsumedHandoff: (handoff: ChatHandoff | null) => void;
+  teamId: string;
+}) {
+  const handoffConsumedRef = useRef(false);
   // react-doctor-disable-next-line react-doctor/no-event-handler -- One-time sessionStorage handoff can only run after mount; sending a Home prompt is that hydration, not a click handler.
   useEffect(() => {
     if (!consumeHandoff) return;
@@ -179,65 +260,311 @@ function ChatSurfaceContent({
     return () => {
       active = false;
     };
-  }, [consumeHandoff, initialMessages.length, initialSessionId, sendMessage, teamId]);
+  }, [
+    chatHandoffRef,
+    consumeHandoff,
+    initialMessagesLength,
+    initialSessionId,
+    sendMessage,
+    setConsumedHandoff,
+    teamId,
+  ]);
+}
 
+function useStickTranscriptToBottom(
+  scrollRef: RefObject<HTMLDivElement | null>,
+  messages: UIMessage[],
+  status: string,
+) {
+  const forceNext = useRef(false);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (distanceFromBottom < 80) {
+    if (forceNext.current || distanceFromBottom < 80) {
+      forceNext.current = false;
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages, status]);
+  }, [messages, scrollRef, status]);
+  // A user's own send always lands at the bottom, even when they had scrolled up.
+  return () => {
+    forceNext.current = true;
+  };
+}
 
-  function submit(text: string) {
-    const t = text.trim();
-    if (!t || isStreaming) return;
-    setInput('');
-    void sendMessage({ text: t });
-    requestAnimationFrame(() => {
-      const el = scrollRef.current;
-      if (el) el.scrollTop = el.scrollHeight;
+const chatFooterActionClassName =
+  'inline-flex min-h-6 items-center rounded-sm text-xs text-fg-muted underline-offset-4 hover:underline focus-visible:underline disabled:opacity-50';
+
+function ChatSessionControls({
+  sessionId,
+  messages,
+  isStreaming,
+  history,
+  input,
+  setInput,
+  setMessages,
+  onSubmit,
+  pinned,
+}: {
+  sessionId: string | null;
+  messages: UIMessage[];
+  isStreaming: boolean;
+  history: ReturnType<typeof useChatHistorySave>;
+  input: string;
+  setInput: (value: string) => void;
+  setMessages: (update: (messages: UIMessage[]) => UIMessage[]) => void;
+  onSubmit: (text: string) => void;
+  pinned: boolean;
+}) {
+  return (
+    <>
+      <ReviewUnstartedSteps
+        sessionId={sessionId}
+        message={messages.at(-1)}
+        isStreaming={isStreaming || history.saveBlocked}
+        setMessages={setMessages}
+      />
+      <ChatSaveNotice
+        save={history.activeSave}
+        retrying={history.retrying}
+        onRetry={history.retrySave}
+      />
+      <div className="flex shrink-0 flex-col gap-1">
+        <ChatComposer
+          input={input}
+          isStreaming={isStreaming || history.saveBlocked}
+          onChange={setInput}
+          onSubmit={onSubmit}
+        />
+        {sessionId && !isStreaming && messages.length > 0 && (
+          <div className="flex items-center justify-end gap-3">
+            <ChatHandoffControl sessionId={sessionId} pinned={pinned} messages={messages} />
+            <Link
+              href={`/app/diagnostics?session=${encodeURIComponent(sessionId)}`}
+              prefetch={false}
+              className={chatFooterActionClassName}
+            >
+              Report an issue
+            </Link>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function ChatHandoffControl({
+  sessionId,
+  pinned,
+  messages,
+}: {
+  sessionId: string;
+  pinned: boolean;
+  messages: UIMessage[];
+}) {
+  if (!pinned) return null;
+  const message = messages.find(
+    (item) =>
+      item.role === 'assistant' &&
+      item.parts.some((part) => part.type === 'text' && numberCitations(part.text).size > 0),
+  );
+  return message ? <SaveHandoffButton sessionId={sessionId} messageId={message.id} /> : null;
+}
+
+function SaveHandoffButton({ sessionId, messageId }: { sessionId: string; messageId: string }) {
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  return (
+    <button
+      className={chatFooterActionClassName}
+      type="button"
+      disabled={saving}
+      title="Save a snapshot for teammates who can read the project and its sources"
+      onClick={async () => {
+        setSaving(true);
+        const id = `handoff:${messageId}`;
+        try {
+          const result = await notifyAction({
+            id,
+            loading: 'Saving handoff…',
+            success: 'Handoff saved',
+            error: 'Couldn’t save handoff',
+            run: () => saveProjectHandoff(sessionId, messageId),
+          });
+          if ('id' in result && result.id) router.push(`/app/handoffs/${result.id}`);
+        } catch {
+          notifyError(id, 'Couldn’t complete handoff');
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      Save handoff
+    </button>
+  );
+}
+
+function useSavedChat(
+  sessionId: string | null,
+  transport: DefaultChatTransport<UIMessage>,
+  initialMessages: UIMessage[],
+  refresh: () => void,
+) {
+  const history = useChatHistorySave(sessionId, refresh);
+  const { messages, setMessages, sendMessage, status, error, addToolApprovalResponse } = useChat({
+    transport,
+    messages: initialMessages,
+    onData: history.onData,
+    onFinish: ({ message }) => {
+      if (
+        history.mayContinue() &&
+        message.parts.some(
+          (part) =>
+            isToolUIPart(part) &&
+            getToolName(part).startsWith('execute_') &&
+            part.state === 'output-available',
+        )
+      )
+        refresh();
+    },
+    sendAutomaticallyWhen: (input) =>
+      history.mayContinue() && lastAssistantMessageIsCompleteWithApprovalResponses(input),
+  });
+
+  const isStreaming = status === 'streaming' || status === 'submitted';
+  return {
+    history,
+    messages,
+    setMessages,
+    sendMessage,
+    status,
+    error,
+    isStreaming,
+    approveTool: (approval: Parameters<typeof addToolApprovalResponse>[0]) => {
+      if (!history.saveBlocked && !isStreaming) void addToolApprovalResponse(approval);
+    },
+  };
+}
+
+function ReviewUnstartedSteps({
+  sessionId,
+  message,
+  isStreaming,
+  setMessages,
+}: {
+  sessionId: string | null;
+  message: UIMessage | undefined;
+  isStreaming: boolean;
+  setMessages: (update: (messages: UIMessage[]) => UIMessage[]) => void;
+}) {
+  const [resuming, startResume] = useTransition();
+  if (!sessionId || !message || isStreaming || !resumableApprovalMessage(message)) return null;
+  const messageId = message.id;
+  return (
+    <Button
+      type="button"
+      className="self-start"
+      variant="outline"
+      size="sm"
+      disabled={resuming}
+      onClick={() => {
+        startResume(async () => {
+          const result = await prepareChatApprovalResumeAction({ sessionId, messageId }).catch(
+            () => ({ error: 'Could not prepare chat approval.' }),
+          );
+          if ('message' in result && result.message) {
+            const prepared = result.message;
+            setMessages((current) =>
+              current.map((entry) => (entry.id === messageId ? prepared : entry)),
+            );
+          } else {
+            notifyError('chat-approval-resume', result.error ?? 'Could not prepare chat approval.');
+          }
+        });
+      }}
+    >
+      {resuming ? 'Loading approvals…' : 'Review unstarted steps'}
+    </Button>
+  );
+}
+
+function resumableApprovalMessage(message: UIMessage | undefined): boolean {
+  if (message?.role !== 'assistant') return false;
+  const recoveryStates = message.parts.flatMap((part) =>
+    part.type === 'data-tool-history' ? [(part.data as { state?: string }).state] : [],
+  );
+  return (
+    recoveryStates.includes('approval-unstarted') &&
+    !message.parts.some(
+      (part) =>
+        isToolUIPart(part) &&
+        part.approval &&
+        (part.state === 'approval-requested' ||
+          part.state === 'output-error' ||
+          part.state === 'output-denied' ||
+          (part.state === 'output-available' &&
+            part.output !== null &&
+            typeof part.output === 'object' &&
+            'error' in part.output)),
+    ) &&
+    !recoveryStates.some((state) => state === 'approval-needs-check' || state === 'output-denied')
+  );
+}
+
+function useChatHistorySave(sessionId: string | null, refresh: () => void) {
+  const [save, setSave] = useState<ChatSaveResult | null>(null);
+  const [retrying, startRetry] = useTransition();
+  const lastSave = useRef<ChatSaveResult | null>(null);
+  const activeSave = save?.sessionId === sessionId ? save : null;
+  const saveBlocked = Boolean(sessionId && activeSave && activeSave.status !== 'saved');
+
+  function updateSave(result: ChatSaveResult | null) {
+    lastSave.current = result;
+    setSave(result);
+  }
+
+  function retrySave() {
+    if (activeSave?.status !== 'retry' || retrying) return;
+    startRetry(async () => {
+      try {
+        const response = await fetch('/api/chat/save', {
+          method: 'POST',
+          headers: { 'content-type': 'text/plain' },
+          body: activeSave.token,
+        });
+        if (lastSave.current !== activeSave) return;
+        if (response.ok) {
+          updateSave({ sessionId: activeSave.sessionId, status: 'saved' });
+          refresh();
+        } else if (response.status === 409) {
+          updateSave({ sessionId: activeSave.sessionId, status: 'conflict' });
+        } else if (response.status === 400) {
+          updateSave({ sessionId: activeSave.sessionId, status: 'unavailable' });
+        } else {
+          notifyError('chat-save', 'Unable to save this answer. Try again.');
+        }
+      } catch {
+        notifyError('chat-save', 'Unable to save this answer. Try again.');
+      }
     });
   }
 
-  return (
-    <div className={cn('flex h-full min-h-0 flex-col', compact ? 'gap-3' : 'gap-4')}>
-      <PinnedEntityBanner
-        pinnedEntityId={visiblePinnedEntity?.id ?? null}
-        pinnedEntityName={visiblePinnedEntity?.name ?? null}
-        sessionId={sessionId}
-        onUnpinned={() => {
-          setConsumedHandoff(null);
-          router.refresh();
-        }}
-      />
-      <ChatContextBadges refs={visibleTrail} compact={compact} />
-      <ChatTranscript
-        compact={compact}
-        emptyHint={emptyHint}
-        emptyTitle={emptyTitle}
-        suggestionPrompts={suggestionPrompts}
-        isStreaming={isStreaming}
-        messages={messages}
-        onToolApprovalResponse={addToolApprovalResponse}
-        onSuggestion={submit}
-        scrollRef={scrollRef}
-        teamName={teamName}
-      />
-      <ChatError error={error} />
-      {sessionId && !isStreaming && messages.length > 0 && (
-        <Link
-          href={`/app/diagnostics?session=${encodeURIComponent(sessionId)}`}
-          prefetch={false}
-          className="inline-flex min-h-11 items-center text-sm text-fg-muted underline underline-offset-4"
-        >
-          Report an issue
-        </Link>
-      )}
-      <ChatComposer input={input} isStreaming={isStreaming} onChange={setInput} onSubmit={submit} />
-    </div>
-  );
+  return {
+    activeSave,
+    retrying,
+    saveBlocked,
+    retrySave,
+    reset: () => {
+      updateSave(null);
+    },
+    onData: (part: { type: string; data: unknown }) => {
+      if (part.type === 'data-turn-save') updateSave(part.data as ChatSaveResult);
+    },
+    mayContinue: () => {
+      const latest = lastSave.current;
+      return latest?.sessionId !== sessionId || latest.status === 'saved';
+    },
+  };
 }
 
 function useChatSessionTransport({
@@ -454,6 +781,7 @@ function ChatTranscript({
   suggestionPrompts,
   isStreaming,
   messages,
+  approvalsBlocked,
   onToolApprovalResponse,
   onSuggestion,
   scrollRef,
@@ -465,6 +793,7 @@ function ChatTranscript({
   suggestionPrompts?: readonly string[];
   isStreaming: boolean;
   messages: UIMessage[];
+  approvalsBlocked: boolean;
   onToolApprovalResponse: (input: { id: string; approved: boolean; reason?: string }) => void;
   onSuggestion: (text: string) => void;
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -473,8 +802,11 @@ function ChatTranscript({
   return (
     <div
       ref={scrollRef}
+      role="region"
+      aria-label="Conversation transcript"
       className={cn(
         'min-h-0 flex-1 overflow-y-auto',
+        !compact && 'md:first:pt-4',
         messages.length === 0 && !compact && 'flex flex-col justify-end',
       )}
     >
@@ -491,6 +823,7 @@ function ChatTranscript({
         <MessageList
           compact={compact}
           isStreaming={isStreaming}
+          approvalsBlocked={approvalsBlocked}
           messages={messages}
           onToolApprovalResponse={onToolApprovalResponse}
         />
@@ -552,11 +885,13 @@ function MessageList({
   compact,
   isStreaming,
   messages,
+  approvalsBlocked,
   onToolApprovalResponse,
 }: {
   compact: boolean;
   isStreaming: boolean;
   messages: UIMessage[];
+  approvalsBlocked: boolean;
   onToolApprovalResponse: (input: { id: string; approved: boolean; reason?: string }) => void;
 }) {
   return (
@@ -566,7 +901,7 @@ function MessageList({
           key={message.id}
           message={message}
           isActive={isStreaming && message.id === messages.at(-1)?.id}
-          canApprove={message.id === messages.at(-1)?.id}
+          canApprove={!approvalsBlocked && !isStreaming && message.id === messages.at(-1)?.id}
           onToolApprovalResponse={onToolApprovalResponse}
         />
       ))}
@@ -620,9 +955,49 @@ function ChatMessage({
               onToolApprovalResponse={onToolApprovalResponse}
             />
           ))}
+          {!isUser ? <AnswerEvidence metadata={message.metadata} /> : null}
         </div>
       </div>
     </li>
+  );
+}
+
+function AnswerEvidence({ metadata }: { metadata: unknown }) {
+  const region = useRegionalFormat();
+  const parsed = answerEvidenceSchema.safeParse(
+    (metadata as { answerEvidence?: unknown } | null | undefined)?.answerEvidence,
+  );
+  if (!parsed.success || parsed.data.length === 0) return null;
+  const incomplete = parsed.data.some((source) => source.status !== 'queried');
+  return (
+    <details className="mt-2 border-t border-border pt-2 text-xs text-fg-muted">
+      <summary className="w-fit cursor-pointer py-1 font-medium">
+        {incomplete ? 'Sources checked · partial coverage' : 'Sources checked'}
+      </summary>
+      <ul className="mt-1 grid gap-2">
+        {parsed.data.map(({ source, status, latest }) => (
+          <li key={source}>
+            <span className="font-medium text-fg">{answerEvidenceSourceLabel(source)}</span>
+            {status === 'unavailable' ? ' · Unavailable or partial' : null}
+            {status === 'indexing' ? ' · Still indexing' : null}
+            {latest && (latest.date || latest.version) ? (
+              <div className="flex flex-wrap items-baseline gap-x-1.5">
+                <span>
+                  {latest.basis === 'observed'
+                    ? 'Latest relevant observation'
+                    : latest.basis === 'uploaded'
+                      ? 'Latest relevant upload'
+                      : 'Latest relevant evidence'}
+                  {latest.date ? ` · ${formatDisplayDate(latest.date, region)}` : ''}
+                  {latest.version ? ` · Document v${String(latest.version)}` : ''}
+                </span>
+                {latest.citation ? <CitationText text={latest.citation} /> : null}
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -663,11 +1038,42 @@ function ChatMessagePart({
   );
 }
 
+function ChatSaveNotice({
+  save,
+  retrying,
+  onRetry,
+}: {
+  save: ChatSaveResult | null;
+  retrying: boolean;
+  onRetry: () => void;
+}) {
+  if (!save || save.status === 'saved') return null;
+  return (
+    <div className="min-w-0 shrink-0">
+      <p role="alert" className="notice-badge">
+        {save.status === 'conflict'
+          ? 'Chat history changed before this answer could be saved.'
+          : 'This answer could not be saved to chat history.'}
+      </p>
+      {save.status === 'retry' && (
+        <button
+          type="button"
+          className="min-h-9 text-sm underline disabled:opacity-50"
+          onClick={onRetry}
+          disabled={retrying}
+        >
+          {retrying ? 'Saving…' : 'Retry save'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function ChatError({ error }: { error: Error | undefined }) {
   if (!error) return null;
   return (
-    <div role="alert" className="shrink-0 rounded-sm border border-danger/30 bg-danger/5 px-3 py-2">
-      <p className="text-sm text-danger">{error.message || 'Unable to answer right now.'}</p>
+    <div role="alert" className="min-w-0 shrink-0">
+      <p className="notice-badge">{error.message || 'Unable to answer right now.'}</p>
       <p className="mt-1 text-xs text-fg-muted">
         Check your connection and send your question again. Timeline history is still available.
       </p>
@@ -692,21 +1098,36 @@ function ChatComposer({
         <label htmlFor="chat-composer" className="sr-only">
           Ask the timeline
         </label>
-        <input
+        <p id="chat-composer-hint" className="sr-only">
+          Press Enter to send or Shift+Enter for a new line.
+        </p>
+        <textarea
           id="chat-composer"
           name="message"
-          type="text"
+          aria-describedby="chat-composer-hint"
+          rows={2}
           maxLength={4000}
           value={input}
           onChange={(e) => {
             onChange(e.target.value);
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') onSubmit(input);
+            if (
+              event.key !== 'Enter' ||
+              event.shiftKey ||
+              event.nativeEvent.isComposing ||
+              // Safari can report composition Enter after clearing isComposing.
+              // eslint-disable-next-line @typescript-eslint/no-deprecated
+              event.nativeEvent.keyCode === 229
+            ) {
+              return;
+            }
+            event.preventDefault();
+            onSubmit(input);
           }}
           placeholder="Ask the timeline…"
           disabled={isStreaming}
-          className="h-10 w-full truncate rounded-sm bg-transparent pl-3 pr-12 text-base focus:outline-none sm:text-sm"
+          className="block min-h-10 max-h-[min(10rem,35dvh)] w-full resize-none overflow-y-auto rounded-sm bg-transparent py-2 pr-12 pl-3 text-base leading-6 [field-sizing:content] focus:outline-none sm:text-sm"
         />
         <button
           type="button"
@@ -715,7 +1136,7 @@ function ChatComposer({
           }}
           disabled={isStreaming || !input.trim()}
           aria-label="Send"
-          className="absolute right-1 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-sm bg-signal text-signal-fg transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:opacity-30"
+          className="absolute right-1 bottom-1 grid size-8 place-items-center rounded-sm bg-signal text-signal-fg transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:opacity-30"
         >
           <Send aria-hidden="true" className="size-4" />
         </button>

@@ -1,22 +1,25 @@
-import type { PublicDocument } from '@/lib/public-site/types';
-
+import {
+  INTEGRATION_CAPABILITY_ANSWERS,
+  MEETING_CAPTURE_FAQ,
+} from '@/components/marketing/integrations/capability-answers';
 import { CAPTURE_SURFACES } from '@/components/marketing/integrations/capture-surface-content';
 import {
   CONNECTORS,
   type ConnectorContent,
 } from '@/components/marketing/integrations/connector-content';
 import { TELEGRAM_PAGE } from '@/components/marketing/integrations/telegram-content';
-import { findWorksWithTool } from '@/components/marketing/integrations/works-with-content';
 import { definePublicDocuments } from '@/lib/public-site/registry';
+import type { PublicDocument } from '@/lib/public-site/types';
+import { CANONICAL_PUBLIC_ORIGIN } from '@/lib/site-url';
 
-export const INTEGRATION_DIRECTORY_REVIEW_DATE = '2026-11-12' as const;
+export const INTEGRATION_DIRECTORY_REVIEW_DATE = '2026-12-08' as const;
 
 export const INTEGRATION_DIRECTORY_DOCUMENT = {
   canonicalPath: '/integrations',
   kind: 'product',
   title: 'Integrations and capture surfaces',
   description:
-    'Connect selected sources to build your work record. Capture messages, files and tool activity with native integrations, or connect MCP for live tool access.',
+    'Build shared work memory from selected internal discussions, documents and tool activity. Check each source’s capture scope, history and permissions.',
   indexability: 'index',
   dates: {
     modified: INTEGRATION_DIRECTORY_REVIEW_DATE,
@@ -24,14 +27,16 @@ export const INTEGRATION_DIRECTORY_DOCUMENT = {
   },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'weekly', priority: 0.9 },
-  structuredData: [{ type: 'collection-page' }],
+  socialCard: { label: 'Integrations' },
+  structuredData: [{ type: 'collection-page' }, { type: 'faq', entries: [MEETING_CAPTURE_FAQ] }],
   llms: {
     section: 'integrations',
     order: 0,
     summary:
-      'Directory of first-party capture surfaces and six native provider-record connectors, with capability tiers, setup, and honest limits.',
+      'Directory of first-party capture surfaces and native provider-record connectors, with capability tiers, setup, and honest limits.',
     fullSummary: 'Integration, capture-surface, and capability-tier reference.',
     sections: [
+      { title: MEETING_CAPTURE_FAQ.question, body: MEETING_CAPTURE_FAQ.answer },
       {
         title: 'First-party capture',
         body: CAPTURE_SURFACES.map((surface) => surface.name).join(', '),
@@ -40,10 +45,14 @@ export const INTEGRATION_DIRECTORY_DOCUMENT = {
         title: 'Provider record sync',
         body: CONNECTORS.map((connector) => connector.name).join(', '),
       },
-      {
-        title: 'Capability boundary',
-        body: 'First-party capture accepts deliberately routed conversations and payloads. Native integrations sync selected provider records into durable cited events. Hosted MCP access provides live tools without passive ingestion; see /integrations/mcp. Figma desktop MCP requires Timeline on the same machine and is not connectable from hosted Timeline. Planned native support cannot be connected yet.',
-      },
+      ...INTEGRATION_CAPABILITY_ANSWERS.map(({ title, body, links }) => ({
+        title,
+        body,
+        links: links.map(({ label, href }) => ({
+          label,
+          href: new URL(href, CANONICAL_PUBLIC_ORIGIN).href,
+        })),
+      })),
     ],
   },
 } satisfies PublicDocument;
@@ -57,6 +66,7 @@ const connectorDocuments = CONNECTORS.map((connector, index): PublicDocument => 
   dates: { modified: connector.lastReviewed, reviewed: connector.lastReviewed },
   capability: { kind: 'native-ingestion', provider: connector.slug },
   sitemap: { changeFrequency: 'monthly', priority: 0.8 },
+  socialCard: { label: 'Integrations' },
   structuredData: [
     { type: 'web-page' },
     {
@@ -99,9 +109,15 @@ const connectorDocuments = CONNECTORS.map((connector, index): PublicDocument => 
       {
         title: 'Limitations',
         body: `Current ${connector.name} ingestion boundaries:`,
-        items: connector.limitations,
+        items: connector.captureLimits,
+        links: [
+          {
+            label: 'Detailed history and recovery limits',
+            href: `${CANONICAL_PUBLIC_ORIGIN}/help/capture-limits#${connector.slug}`,
+          },
+        ],
       },
-      ...worksWithLlmsSections(connector.slug),
+      ...guidanceLlmsSections(connector),
     ],
   },
 }));
@@ -112,9 +128,10 @@ export const TELEGRAM_PUBLIC_DOCUMENT = {
   title: TELEGRAM_PAGE.seoTitle,
   description: TELEGRAM_PAGE.seoDescription,
   indexability: 'index',
-  dates: { modified: '2026-11-12', reviewed: '2026-11-12' },
+  dates: { modified: '2026-12-08', reviewed: '2026-12-08' },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.8 },
+  socialCard: { label: 'Integrations' },
   structuredData: [
     { type: 'web-page' },
     {
@@ -145,24 +162,25 @@ export const WEBSITES_PUBLIC_DOCUMENT = {
   title: 'Website sources',
   description:
     'Capture public website pages as cited evidence, preserve version history, and refresh them manually or on a schedule.',
+  socialCard: { label: 'Integrations' },
   structuredData: [],
   indexability: 'index',
-  dates: { modified: '2026-11-12', reviewed: '2026-11-12' },
+  dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
   capability: { kind: 'current-product' },
   sitemap: { changeFrequency: 'monthly', priority: 0.7 },
   llms: {
     section: 'integrations',
     order: 6,
     summary:
-      'Public website capture: five pages per scan, 20 source units per page; immutable snapshots and current-version answers.',
+      'Public website capture: up to five public same-site pages per scan, with source snapshots and current-version answers.',
     sections: [
       {
         title: 'Capture and refresh',
         body: 'Add your own or another company’s public website in Sources. Members can scan; admins manage daily or weekly schedules and removal. Schedules require service activation. Historical citations remain available. Firecrawl fetches public pages; login-protected pages are not supported.',
       },
       {
-        title: 'Usage',
-        body: 'Twenty accepted-source units per successfully captured page, including unchanged pages. AI and storage are separate. Removing the source stops future scans and retains history; see Privacy for deletion.',
+        title: 'Capture history',
+        body: 'Removing the source stops future scans and retains capture history. See Privacy for deletion.',
       },
     ],
   },
@@ -175,21 +193,10 @@ export const CONNECTOR_PUBLIC_DOCUMENTS = definePublicDocuments('native-connecto
   ...connectorDocuments,
 ]);
 
-function worksWithLlmsSections(slug: string) {
-  const tool = findWorksWithTool(slug);
-  if (!tool) return [];
+function guidanceLlmsSections({ name, guidance }: ConnectorContent) {
+  if (!guidance) return [];
   return [
-    { title: 'Just getting started', body: tool.gettingStarted },
-    { title: `When ${tool.name} alone is the better pick`, body: tool.whenAloneBetter },
+    { title: 'Just getting started', body: guidance.gettingStarted },
+    { title: `When ${name} alone is the better pick`, body: guidance.whenAloneBetter },
   ];
-}
-
-export function findConnectorPublicDocument(
-  connector: Pick<ConnectorContent, 'slug'>,
-): PublicDocument {
-  const document = CONNECTOR_PUBLIC_DOCUMENTS.documents.find(
-    (candidate) => candidate.canonicalPath === `/integrations/${connector.slug}`,
-  );
-  if (!document) throw new Error(`Missing public document for connector ${connector.slug}`);
-  return document;
 }

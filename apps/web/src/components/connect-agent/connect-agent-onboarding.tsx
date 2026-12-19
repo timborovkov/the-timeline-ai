@@ -3,13 +3,12 @@
 import Link from 'next/link';
 import { useEffect, useRef, type ButtonHTMLAttributes, type RefObject } from 'react';
 
-import type { OnboardingChecklistView } from '@/lib/onboarding-checklist';
-
 import { Button } from '@/components/ui/button';
+import { useHydrated } from '@/hooks/use-hydrated';
+import { useOnboardingChecklistQuery } from '@/hooks/use-paginated-queries';
 import { CONNECT_AGENT_HREF } from '@/lib/connect-agent-content';
 import { notifyError } from '@/lib/notify';
-import { useHydrated } from '@/lib/use-hydrated';
-import { useOnboardingChecklistQuery } from '@/lib/use-paginated-queries';
+import type { OnboardingChecklistView } from '@/lib/onboarding-checklist';
 import { cn } from '@/lib/utils';
 
 export function ConnectAgentOnboardingCard({
@@ -52,8 +51,8 @@ export function ConnectAgentOnboardingCard({
             Connect your agent
           </h2>
           <p className="text-sm leading-6 text-fg-muted">
-            Point Claude, Codex, ChatGPT, Cursor, or another MCP client at this team. Answers appear
-            once work is captured. Remember works now.
+            Point Claude, Codex, ChatGPT, Grok Build, or another MCP client at this team. Answers
+            appear once work is captured. Remember works now.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

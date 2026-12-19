@@ -13,6 +13,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
+import { DEFAULT_WORKSPACE_TIMEZONE } from '#src/contracts/workspace-time.js';
 import { entities } from '#src/schema/entities.js';
 import { eventVisibility } from '#src/schema/raw-events.js';
 import { teams } from '#src/schema/teams.js';
@@ -91,6 +92,12 @@ export const calendarEvents = pgTable(
     index('calendar_events_team_parent_idx')
       .on(table.teamId, table.recurringParentId)
       .where(sql`${table.recurringParentId} IS NOT NULL`),
+    index('calendar_events_team_scheduled_raw_event_idx')
+      .on(table.teamId, table.scheduledRawEventId)
+      .where(sql`${table.scheduledRawEventId} IS NOT NULL`),
+    index('calendar_events_team_start_at_raw_event_idx')
+      .on(table.teamId, table.startAtRawEventId)
+      .where(sql`${table.startAtRawEventId} IS NOT NULL`),
     uniqueIndex('calendar_events_external_unq')
       .on(table.teamId, table.externalCalendarId, table.externalEventId)
       .where(sql`${table.externalEventId} IS NOT NULL`),
@@ -125,6 +132,6 @@ export const teamCalendarSettings = pgTable('team_calendar_settings', {
     .references(() => teams.id, { onDelete: 'cascade' }),
   defaultReminderMinutes: integer('default_reminder_minutes').notNull().default(15),
   defaultVisibility: eventVisibility('default_visibility').notNull().default('team'),
-  defaultTimezone: text('default_timezone').notNull().default('Europe/Helsinki'),
+  defaultTimezone: text('default_timezone').notNull().default(DEFAULT_WORKSPACE_TIMEZONE),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

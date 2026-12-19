@@ -1,9 +1,9 @@
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 import type { PublicDocument } from '@/lib/public-site/types';
 
-import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 describe('public document metadata', () => {
   it('uses the registry canonical path and indexability', () => {
     const metadata = metadataForPublicDocument(document());
@@ -19,16 +19,20 @@ describe('public document metadata', () => {
 
     expect(metadata).toMatchObject({
       title: 'Guide',
-      alternates: { canonical: '/guide' },
+      alternates: { canonical: '/guide', types: { 'text/markdown': '/guide.md' } },
       openGraph: { url: '/guide' },
     });
-    expect(metadata.robots).toBeUndefined();
+    expect(metadata.robots).toMatchObject({
+      googleBot: { 'max-image-preview': 'large' },
+    });
     expect(draftMetadata.robots).toEqual({ index: false, follow: false });
+    expect(draftMetadata.alternates).toEqual({ canonical: '/future' });
   });
 });
 
 function document(overrides: Partial<PublicDocument> = {}): PublicDocument {
   return {
+    socialCard: false,
     canonicalPath: '/guide',
     kind: 'guide',
     title: 'Guide',

@@ -8,7 +8,6 @@ import {
   attachArtifactPreviewActions,
   citationPartToArtifactRef,
   citationQuote,
-  citationSuperscript,
   meetingDetailHref,
   numberArtifactRefs,
   numberCitations,
@@ -189,10 +188,7 @@ describe('answer citation numbering', () => {
     expect([...numbers.values()]).toEqual([1, 2]);
   });
 
-  it('renders compact superscripts past single digits', () => {
-    expect(citationSuperscript(1)).toBe('¹');
-    expect(citationSuperscript(2)).toBe('²');
-    expect(citationSuperscript(10)).toBe('¹⁰');
+  it('renders compact citation quotes', () => {
     expect(citationQuote('  Slack line\nwith wrap  ', 20)).toBe('Slack line with wrap');
     expect(citationQuote('A longer quoted sentence that should clip.', 18)).toBe(
       'A longer quoted…',

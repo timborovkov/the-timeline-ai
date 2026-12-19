@@ -1,3 +1,4 @@
+import type { GlobalSearchResponse } from '@timeline/shared/search';
 import { expect, vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
 /**
@@ -13,6 +14,8 @@ const fakes = vi.hoisted(() => ({
   fakeResolveActiveTeam: vi.fn(),
   fakeRequireMembership: vi.fn(),
   fakeSearchEvents: vi.fn(),
+  fakeListEvents: vi.fn(),
+  fakeSearchDocumentNames: vi.fn(),
   fakeGetEventsByIds: vi.fn(),
   fakeSearchDocumentChunksPage: vi.fn(),
   fakeSearchObjectNotes: vi.fn(),
@@ -63,10 +66,14 @@ await vi.mock(
       requireMembership: fakes.fakeRequireMembership,
       timeline: {
         searchEvents: fakes.fakeSearchEvents,
+        listEvents: fakes.fakeListEvents,
         searchObjectNotes: fakes.fakeSearchObjectNotes,
         getEventsByIds: fakes.fakeGetEventsByIds,
       },
-      documents: { searchDocumentChunksPage: fakes.fakeSearchDocumentChunksPage },
+      documents: {
+        searchDocumentChunksPage: fakes.fakeSearchDocumentChunksPage,
+        searchDocumentNames: fakes.fakeSearchDocumentNames,
+      },
       objects: {
         listObjects: fakes.fakeListObjects,
         searchObjects: fakes.fakeSearchObjects,
@@ -92,6 +99,8 @@ await vi.mock(
   }),
   () => import('@timeline/shared/rate-limit'),
 );
+
+const { REQUEST_BODY_LIMITS } = await import('@/lib/request-body');
 
 const { POST } = await import('./route.js');
 
@@ -124,6 +133,8 @@ beforeEach(() => {
   fakes.fakeResolveActiveTeam.mockResolvedValue({ active: { teamId: TEAM_ID } });
   fakes.fakeRequireMembership.mockResolvedValue('admin');
   fakes.fakeGetCalendarSettings.mockResolvedValue({ defaultTimezone: 'UTC' });
+  fakes.fakeListEvents.mockResolvedValue([]);
+  fakes.fakeSearchDocumentNames.mockResolvedValue([]);
   fakes.fakeIsPinnedMany.mockResolvedValue({});
   fakes.fakeGetEventsByIds.mockResolvedValue([]);
   fakes.fakeCheckRateLimit.mockResolvedValue({ ok: true, remaining: 9, retryAfterMs: 0 });
@@ -202,7 +213,7 @@ beforeEach(() => {
     {
       id: 'object-1',
       type: 'person',
-      canonicalName: 'Otto Silventola',
+      canonicalName: 'Remy Sampleton',
       status: 'open',
       stage: null,
       priority: null,
@@ -216,7 +227,7 @@ beforeEach(() => {
       taskCategoryStatus: null,
       taskCategoryUpdatedAt: null,
       archivedAt: null,
-      aliases: ['Otto'],
+      aliases: ['Remy'],
       metadata: {},
       updatedAt: new Date('2026-06-10T00:00:00.000Z'),
       createdAt: new Date('2026-06-01T00:00:00.000Z'),
@@ -260,6 +271,31 @@ beforeEach(() => {
 });
 
 describe('POST /api/search/global', () => {
+  it('rejects oversized JSON before parsing declared and chunked bodies', async () => {
+    const cap = REQUEST_BODY_LIMITS.globalSearch;
+    const url = 'https://timeline.test/api/search/global';
+    const declared = new Request(url, {
+      method: 'POST',
+      body: '{',
+      headers: { 'content-length': String(cap + 1) },
+    });
+    const chunked = new Request(url, {
+      method: 'POST',
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(cap));
+          controller.enqueue(new Uint8Array(1));
+          controller.close();
+        },
+      }),
+    });
+    for (const req of [declared, chunked]) {
+      const response = await POST(req);
+      expect(response.status).toBe(413);
+      await expect(response.json()).resolves.toEqual({ ok: false, reason: 'payload_too_large' });
+    }
+  });
+
   it('rejects unauthenticated users', async () => {
     fakes.fakeAuth.mockResolvedValue(null);
 
@@ -328,26 +364,98 @@ describe('POST /api/search/global', () => {
     expect(fakes.fakeSearchDocumentChunksPage).not.toHaveBeenCalled();
   });
 
-  it('skips semantic sources when Qdrant is unconfigured but keeps lexical results', async () => {
+  it('uses scoped keyword matching when Qdrant is unconfigured', async () => {
     fakes.fakeGetEnv.mockReturnValue({ OPENROUTER_API_KEY: 'test-openrouter', QDRANT_URL: '' });
-
-    const response = await POST(request({ query: 'Otto', mode: 'full' }));
-    const data = (await response.json()) as {
-      ok: true;
-      results: { kind: string; title: string }[];
-      warnings: { source: string }[];
-    };
+    fakes.fakeSearchDocumentNames.mockResolvedValue([
+      {
+        documentId: 'document-1',
+        name: 'Remy’s handoff',
+        filename: 'handoff.pdf',
+        createdAt: new Date('2026-06-12T00:00:00Z'),
+        version: 2,
+      },
+    ]);
+    const response = await POST(request({ query: 'Remy', mode: 'full', source: 'email' }));
+    const data = (await response.json()) as GlobalSearchResponse;
 
     expect(response.status).toBe(200);
-    expect(
-      data.results.some((item) => item.kind === 'object' && item.title === 'Otto Silventola'),
-    ).toBe(true);
-    expect(data.warnings).toContainEqual({
-      source: 'semantic',
-      message: 'Semantic search is not configured.',
+    expect(data.results).toContainEqual(
+      expect.objectContaining({
+        kind: 'document_chunk',
+        href: '/app/documents/document-1?version=2',
+      }),
+    );
+    expect(data.results).toContainEqual(
+      expect.objectContaining({ kind: 'object', title: 'Remy Sampleton' }),
+    );
+    expect(data.coverage).toMatchObject({
+      timeline_event: 'keyword',
+      document_chunk: 'keyword',
+      object: 'searched',
     });
+    expect(fakes.fakeListEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ keyword: 'Remy', source: 'email' }),
+    );
     expect(fakes.fakeSearchEvents).not.toHaveBeenCalled();
     expect(fakes.fakeSearchDocumentChunksPage).not.toHaveBeenCalled();
+  });
+
+  it('applies a workspace day across DST to all content paths', async () => {
+    fakes.fakeGetCalendarSettings.mockResolvedValue({ defaultTimezone: 'Europe/Helsinki' });
+    const from = new Date('2026-03-28T22:00:00Z');
+    const to = new Date('2026-03-29T21:00:00Z');
+    const response = await POST(
+      request({
+        query: 'standup',
+        mode: 'full',
+        from: '2026-03-29',
+        to: '2026-03-29',
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(fakes.fakeSearchEvents).toHaveBeenCalledWith(expect.objectContaining({ from, to }));
+    expect(fakes.fakeSearchDocumentChunksPage).toHaveBeenCalledWith(
+      expect.objectContaining({ from, to }),
+    );
+    expect(fakes.fakeListCalendarEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ from, to }),
+    );
+    expect(fakes.fakeListBoards).toHaveBeenCalledWith({ from, to });
+    const objectDates: unknown = expect.objectContaining({ updatedAfter: from, updatedBefore: to });
+    expect(fakes.fakeSearchObjects).toHaveBeenCalledWith(objectDates);
+    expect(fakes.fakeSearchObjectsBySummary).toHaveBeenCalledWith(objectDates);
+    expect(fakes.fakeSearchObjectNotes).toHaveBeenCalledWith(objectDates);
+  });
+
+  it('normalizes a legacy all-day calendar timezone before returning it', async () => {
+    const startAt = new Date('2026-03-29T00:00:00Z');
+    fakes.fakeListCalendarEvents.mockResolvedValue([
+      {
+        id: 'legacy-event',
+        startAt,
+        updatedAt: startAt,
+        title: 'Legacy launch',
+        source: 'internal',
+        allDay: true,
+        timezone: 'Invalid/Zone',
+      },
+    ]);
+    const response = await POST(request({ query: 'Legacy launch', kinds: ['calendar_event'] }));
+    expect(response.status).toBe(200);
+    const data = (await response.json()) as GlobalSearchResponse;
+    const event = data.results.find((result) => result.title === 'Legacy launch');
+    expect(event?.metadata?.allDayDate).toBe('2026-03-29');
+  });
+
+  it('rejects impossible dates and reversed ranges before retrieval', async () => {
+    const invalid = await POST(request({ query: 'standup', from: '2026-02-30' }));
+    expect(invalid.status).toBe(400);
+    const reversed = await POST(
+      request({ query: 'standup', from: '2026-03-30', to: '2026-03-29' }),
+    );
+    expect(reversed.status).toBe(400);
+    expect(fakes.fakeSearchEvents).not.toHaveBeenCalled();
+    expect(fakes.fakeSearchObjects).not.toHaveBeenCalled();
   });
 
   it('honors kind filters', async () => {
@@ -401,11 +509,11 @@ describe('POST /api/search/global', () => {
   });
 
   it('uses scoped lexical object search instead of a recent object window', async () => {
-    const response = await POST(request({ query: 'Otto', mode: 'full' }));
+    const response = await POST(request({ query: 'Remy', mode: 'full' }));
 
     expect(response.status).toBe(200);
     expect(fakes.fakeSearchObjects).toHaveBeenCalledWith({
-      query: 'Otto',
+      query: 'Remy',
       archived: false,
       limit: 300,
     });
@@ -553,7 +661,7 @@ describe('POST /api/search/global', () => {
     fakes.fakeListReadyObjectSummaries.mockResolvedValue([
       {
         entityId: 'object-1',
-        plainText: 'DFK has a confirmed pilot discussion on June 30.',
+        plainText: 'NVP has a confirmed pilot discussion on June 30.',
         generatedAt: new Date('2026-06-15T00:00:00.000Z'),
       },
     ]);
@@ -567,8 +675,8 @@ describe('POST /api/search/global', () => {
     expect(response.status).toBe(200);
     expect(fakes.fakeListReadyObjectSummaries).toHaveBeenCalledWith(['object-1']);
     const result = data.results.find((item) => item.kind === 'object');
-    expect(result?.title).toBe('Otto Silventola');
-    expect(result?.snippet).toBe('DFK has a confirmed pilot discussion on June 30.');
+    expect(result?.title).toBe('Remy Sampleton');
+    expect(result?.snippet).toBe('NVP has a confirmed pilot discussion on June 30.');
     expect(result?.metadata?.summary).toBe(true);
   });
 
@@ -578,7 +686,7 @@ describe('POST /api/search/global', () => {
       {
         id: 'object-summary-only',
         type: 'company',
-        canonicalName: 'DFK',
+        canonicalName: 'NVP',
         status: 'open',
         stage: null,
         priority: null,
@@ -621,7 +729,7 @@ describe('POST /api/search/global', () => {
       limit: 300,
     });
     const result = data.results.find((item) => item.kind === 'object');
-    expect(result?.title).toBe('DFK');
+    expect(result?.title).toBe('NVP');
     expect(result?.snippet).toBe('The pilot discussion is confirmed for June 30.');
     expect(result?.metadata?.summary).toBe(true);
   });
@@ -632,7 +740,7 @@ describe('POST /api/search/global', () => {
       {
         id: 'object-summary-short',
         type: 'company',
-        canonicalName: 'DFK',
+        canonicalName: 'NVP',
         status: 'open',
         stage: null,
         priority: null,
@@ -673,7 +781,7 @@ describe('POST /api/search/global', () => {
       limit: 300,
     });
     const result = data.results.find((item) => item.kind === 'object');
-    expect(result?.title).toBe('DFK');
+    expect(result?.title).toBe('NVP');
     expect(result?.metadata?.summary).toBe(true);
   });
 
@@ -734,6 +842,7 @@ describe('POST /api/search/global', () => {
   });
 
   it('keeps successful timeline hits when one selected source fails', async () => {
+    fakes.fakeListEvents.mockRejectedValue(new Error('Timeline keyword search is unavailable'));
     fakes.fakeSearchEvents.mockImplementation((input: { source?: string }) =>
       input.source === 'slack'
         ? Promise.reject(new Error('slack search unavailable'))
@@ -802,15 +911,15 @@ describe('POST /api/search/global', () => {
       {
         noteId: 'note-1',
         objectId: 'object-1',
-        objectName: 'Otto Silventola',
+        objectName: 'Remy Sampleton',
         objectType: 'person',
-        body: 'Otto mentioned the GitHub integration migration.',
+        body: 'Remy mentioned the GitHub integration migration.',
         score: 0.95,
         updatedAt: '2026-06-12T00:00:00.000Z',
       },
     ]);
 
-    const response = await POST(request({ query: 'Otto GitHub', mode: 'full' }));
+    const response = await POST(request({ query: 'Remy GitHub', mode: 'full' }));
     const data = (await response.json()) as {
       ok: true;
       results: { kind: string; title: string; score: number; scoreParts: { semantic?: number } }[];
@@ -818,7 +927,7 @@ describe('POST /api/search/global', () => {
 
     expect(response.status).toBe(200);
     const object = data.results.find(
-      (item) => item.kind === 'object' && item.title === 'Otto Silventola',
+      (item) => item.kind === 'object' && item.title === 'Remy Sampleton',
     );
     expect(object?.scoreParts.semantic).toBe(0.95);
     expect(object?.score).toBeGreaterThan(1);
@@ -888,15 +997,21 @@ describe('POST /api/search/global', () => {
     expect(fakes.fakeResolveActiveTeam).not.toHaveBeenCalled();
   });
 
-  it('retains lexical results with warnings when semantic recovery is exhausted', async () => {
+  it('falls back per type when semantic recovery is exhausted', async () => {
     const { QdrantUnavailableError } = await import('@timeline/shared/qdrant');
     fakes.fakeSearchEvents.mockRejectedValue(new QdrantUnavailableError('search', 503));
     fakes.fakeSearchDocumentChunksPage.mockRejectedValue(new QdrantUnavailableError('search', 503));
+    fakes.fakeSearchDocumentNames.mockRejectedValue(
+      new Error('Document keyword search unavailable'),
+    );
     const response = await POST(request({ query: 'github', mode: 'full' }));
-    const data = (await response.json()) as { results: unknown[]; warnings: unknown[] };
+    const data = (await response.json()) as GlobalSearchResponse;
     expect(response.status).toBe(200);
     expect(data.results).toContainEqual(expect.objectContaining({ id: 'github-integration' }));
-    expect(data.warnings).toContainEqual(expect.objectContaining({ source: 'timeline_event' }));
+    expect(data.coverage).toMatchObject({
+      timeline_event: 'keyword',
+      document_chunk: 'unavailable',
+    });
     expect(data.warnings).toContainEqual(expect.objectContaining({ source: 'document_chunk' }));
   });
 });

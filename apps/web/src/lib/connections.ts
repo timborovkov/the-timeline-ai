@@ -40,6 +40,10 @@ export function connectionsTabHref(tab: ConnectionsTab, hash?: string | null): s
   return fragment ? `${path}#${fragment}` : path;
 }
 
+export function connectedProviderHref(provider: string): string {
+  return `${connectionsHref({ connected: provider })}#${encodeURIComponent(provider)}-accounts`;
+}
+
 export interface ConnectionsSearchQuery {
   tab?: string | string[];
   connected?: string | string[];

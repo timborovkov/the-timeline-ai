@@ -1,14 +1,11 @@
 import { type Db } from '@timeline/db';
 import { queue } from '@timeline/shared';
+import { NIL_UUID } from '@timeline/shared/identifiers';
 import { generateAndStoreObjectSummary } from '@timeline/shared/objects';
 import { withTeam } from '@timeline/shared/team-scope';
-import { Worker, type Job } from 'bullmq';
+import type { Worker, Job } from 'bullmq';
 
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
-import { captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
-
-const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
+import { startQueueWorker } from '#src/job-runner.js';
 
 export interface ObjectSummaryWorkerDeps {
   db: Db;
@@ -40,11 +37,11 @@ export function objectSummaryBillingJobId(job: {
   return job.id;
 }
 
-export async function processObjectSummaryJobForTests(
+export async function processObjectSummaryJob(
   deps: ObjectSummaryWorkerDeps,
   data: queue.ObjectSummaryJobData,
 ) {
-  const scope = withTeam(deps.db, data.teamId, ZERO_UUID, { skipMembershipCheck: true });
+  const scope = withTeam(deps.db, data.teamId, NIL_UUID, { skipMembershipCheck: true });
   const result = await generateAndStoreObjectSummary(deps.db, scope, data.objectId, {
     trigger: data.trigger ?? 'auto',
   });
@@ -57,30 +54,16 @@ export async function processObjectSummaryJobForTests(
 export function startObjectSummaryWorker(
   deps: ObjectSummaryWorkerDeps,
 ): Worker<queue.ObjectSummaryJobData> {
-  const worker = new Worker<queue.ObjectSummaryJobData>(
-    queue.QUEUE_NAMES.objectSummary,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.ObjectSummaryJobData>, token?: string) => {
-      const billingJobId = objectSummaryBillingJobId(job);
-      return withWorkerAiBilling(
-        deps.db,
-        job.data.teamId,
-        'summary',
-        () => processObjectSummaryJobForTests(deps, job.data),
-        {
-          ...workerBillingJobOptions(job, token),
-          ...(billingJobId ? { jobId: billingJobId } : {}),
-        },
-      );
-    }),
-    {
-      connection: queue.getRedisConnection(),
-      concurrency: 2,
+  return startQueueWorker<queue.ObjectSummaryJobData, unknown>({
+    queue: queue.QUEUE_NAMES.objectSummary,
+    db: deps.db,
+    concurrency: 2,
+    billing: {
+      operationClass: 'summary',
+      teamId: (data) => data.teamId,
+      operationJobId: objectSummaryBillingJobId,
     },
-  );
-
-  worker.on('failed', (job, err) => {
-    captureWorkerJobFailure(err, job, objectSummaryFailureTags(job));
+    process: (job) => processObjectSummaryJob(deps, job.data),
+    failure: { tags: objectSummaryFailureTags },
   });
-
-  return worker;
 }

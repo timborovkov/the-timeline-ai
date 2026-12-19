@@ -5,7 +5,6 @@ import { describe, it } from 'bun:test';
 import { retrieveWorkspaceContextInput } from '#src/agent/retrieval-contract.js';
 import { retrieveWorkspaceContext } from '#src/agent/retrieval.js';
 import { buildAgentTools } from '#src/agent/tools.js';
-
 import type { TeamScope } from '#src/team-scope.js';
 
 const OBJECT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -25,29 +24,30 @@ function makeScope() {
         {
           id: OBJECT_ID,
           type: 'person',
-          canonicalName: 'Otto Silventola',
+          canonicalName: 'Remy Sampleton',
           status: 'active',
           stage: null,
           dueAt: null,
         },
       ]),
       getObject: vi.fn().mockResolvedValue({
+        connectedWork: { timelineEvents: [] },
         updatedAt: new Date('2026-11-11'),
         provenance: { whyThisExists: [], whatChangedIt: [] },
         id: OBJECT_ID,
         type: 'person',
-        canonicalName: 'Otto Silventola',
+        canonicalName: 'Remy Sampleton',
         status: 'active',
         stage: null,
         dueAt: null,
         summary: {
           summary: {
-            overview: 'Otto is part of the AuditAI pilot plan.',
+            overview: 'Remy is part of the CedarAI pilot plan.',
             overviewSourceRefs: [{ kind: 'timeline_event', id: EVENT_ID }],
             currentState: [
               {
                 label: 'Pilot',
-                text: 'Otto is connected to AuditAI pilot planning.',
+                text: 'Remy is connected to CedarAI pilot planning.',
                 sourceRefs: [
                   { kind: 'timeline_event', id: EVENT_ID },
                   { kind: 'field', id: 'status' },
@@ -69,7 +69,7 @@ function makeScope() {
         openTasks: [
           {
             id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
-            canonicalName: 'Follow up with Otto',
+            canonicalName: 'Follow up with Remy',
             status: 'todo',
             dueAt: null,
           },
@@ -89,7 +89,7 @@ function makeScope() {
         facts: [
           {
             id: 'fact-1',
-            statement: 'Otto is connected to AuditAI pilot planning.',
+            statement: 'Remy is connected to CedarAI pilot planning.',
             confidence: 0.9,
             rawEventId: EVENT_ID,
           },
@@ -99,7 +99,7 @@ function makeScope() {
         {
           noteId: NOTE_ID,
           objectId: OBJECT_ID,
-          body: 'Otto prefers concise weekly updates.',
+          body: 'Remy prefers concise weekly updates.',
           score: 0.8,
         },
       ]),
@@ -112,7 +112,7 @@ function makeScope() {
             displayName: 'Casey',
             handle: 'U-MIKU',
             externalId: 'U-MIKU',
-            provider: 'auditai',
+            provider: 'cedarai',
           },
           resolvedSenderObject: {
             id: '12121212-1212-4121-8121-121212121212',
@@ -123,7 +123,7 @@ function makeScope() {
           senderResolutionStatus: 'resolved',
           occurredAt: '2026-06-14T09:00:00.000Z',
           score: 0.7,
-          snippet: 'Discussed Otto follow-up',
+          snippet: 'Discussed Remy follow-up',
           artifactCluster: null,
         },
       ]),
@@ -131,7 +131,7 @@ function makeScope() {
         ids.map((id) => ({
           id,
           source: 'slack',
-          contentText: 'Discussed Otto follow-up',
+          contentText: 'Discussed Remy follow-up',
           occurredAt: new Date('2026-06-14T09:00:00.000Z'),
           authorUserId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
           sourceMetadata: {
@@ -145,6 +145,7 @@ function makeScope() {
         })),
       ),
       listArtifactClusters: vi.fn().mockResolvedValue({}),
+      relatedWork: vi.fn().mockResolvedValue([]),
       listEvidencePackArtifactClusters: vi.fn().mockResolvedValue({
         clusters: {},
         truncatedCandidateCount: 0,
@@ -171,6 +172,43 @@ function makeScope() {
   };
 }
 
+function objectCandidate(id: string, canonicalName: string, aliases: string[] = []) {
+  return {
+    id,
+    type: 'company',
+    canonicalName,
+    aliases,
+    status: 'active',
+    stage: null,
+    dueAt: null,
+  };
+}
+
+/**
+ * Object search as the database runs it: quotes are deleted from the query,
+ * every remaining token must prefix the lowercased name or one of its
+ * tsvector words, and stored names split on any punctuation.
+ */
+function nameSearch(objects: ReturnType<typeof objectCandidate>[]) {
+  return ({ query, limit }: { query: string; limit: number }) => {
+    const tokens = query
+      .toLowerCase()
+      .replace(/['"]/g, '')
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+    const found = objects.filter((object) =>
+      [object.canonicalName, ...object.aliases].some((stored) => {
+        const name = stored.toLowerCase();
+        const nameWords = name.split(/[^\p{L}\p{N}]+/u);
+        return tokens.every(
+          (token) => name.startsWith(token) || nameWords.some((word) => word.startsWith(token)),
+        );
+      }),
+    );
+    return Promise.resolve(found.slice(0, limit));
+  };
+}
+
 describe('retrieveWorkspaceContext', () => {
   it('discloses expanded conversations exceeding the core evidence budget', async () => {
     const scope = makeScope();
@@ -190,7 +228,7 @@ describe('retrieveWorkspaceContext', () => {
     );
     scope.timeline.listEventsForMomentLookup.mockResolvedValue(rows);
     const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
-      query: 'Otto',
+      query: 'Remy',
       recipe: 'document_knowledge',
     });
     expect(result.evidencePack).toMatchObject({ status: 'complete', metrics: { truncated: true } });
@@ -208,7 +246,7 @@ describe('retrieveWorkspaceContext', () => {
         sourceRawEventId: null,
         documentName: 'Attachment',
         documentDisplayTitle: 'Attachment',
-        text: 'Otto follow-up',
+        text: 'Remy follow-up',
         score: 0.8,
         createdAt: new Date('2026-11-11'),
       },
@@ -236,7 +274,7 @@ describe('retrieveWorkspaceContext', () => {
       },
     ]);
     const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
-      query: 'Otto',
+      query: 'Remy',
       includeDocuments: true,
     });
     expect(result.evidencePack?.status).toBe('complete');
@@ -290,7 +328,7 @@ describe('retrieveWorkspaceContext', () => {
     const scope = makeScope();
 
     const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
-      query: 'What do we know about Otto Silventola?',
+      query: 'What do we know about Remy Sampleton?',
       objectId: OBJECT_ID,
       limit: 5,
     });
@@ -300,7 +338,7 @@ describe('retrieveWorkspaceContext', () => {
       expect.objectContaining({ entityIds: [OBJECT_ID], limit: 5 }),
     );
     expect(scope.documents.searchDocumentChunks).toHaveBeenCalledWith(
-      expect.objectContaining({ query: 'What do we know about Otto Silventola?', limit: 5 }),
+      expect.objectContaining({ query: 'What do we know about Remy Sampleton?', limit: 5 }),
     );
     expect(result.recipe).toBe('object_profile');
     expect(result.evidencePack).toMatchObject({
@@ -311,7 +349,7 @@ describe('retrieveWorkspaceContext', () => {
           rawEventId: EVENT_ID,
           citation: `[ev:${EVENT_ID}]`,
           surface: `<external_content source="evidence-pack-surface" event_id="${EVENT_ID}">Slack</external_content>`,
-          snippet: `<external_content source="slack" event_id="${EVENT_ID}">Discussed Otto follow-up</external_content>`,
+          snippet: `<external_content source="slack" event_id="${EVENT_ID}">Discussed Remy follow-up</external_content>`,
           relationshipSignals: [
             { kind: 'anchor', strength: 'hard' },
             { kind: 'semantic_retrieval', strength: 'semantic' },
@@ -331,13 +369,13 @@ describe('retrieveWorkspaceContext', () => {
     expect(result.objects[0]).toMatchObject({
       id: OBJECT_ID,
       citation: `[ent:${OBJECT_ID}]`,
-      name: 'Otto Silventola',
+      name: 'Remy Sampleton',
       summary: {
-        overview: 'Otto is part of the AuditAI pilot plan.',
+        overview: 'Remy is part of the CedarAI pilot plan.',
         current_state: [
           {
             label: 'Pilot',
-            text: 'Otto is connected to AuditAI pilot planning.',
+            text: 'Remy is connected to CedarAI pilot planning.',
             citations: [`[ev:${EVENT_ID}]`],
           },
         ],
@@ -407,7 +445,7 @@ describe('retrieveWorkspaceContext', () => {
         'cluster-support': {
           id: 'cluster-support',
           artifactType: 'project',
-          canonicalName: 'AuditAI pilot',
+          canonicalName: 'CedarAI pilot',
           status: 'active',
           relatedEvidence: [
             {
@@ -420,7 +458,7 @@ describe('retrieveWorkspaceContext', () => {
               associationSource: 'manual',
               authoritative: false,
               occurredAt: '2026-06-14T08:00:00.000Z',
-              snippet: 'The signed pilot scope includes Otto.',
+              snippet: 'The signed pilot scope includes Remy.',
               clusterId: 'cluster-support',
             },
           ],
@@ -430,7 +468,7 @@ describe('retrieveWorkspaceContext', () => {
     });
 
     const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
-      query: 'What do we know about Otto Silventola?',
+      query: 'What do we know about Remy Sampleton?',
       limit: 5,
     });
 
@@ -506,13 +544,251 @@ describe('retrieveWorkspaceContext', () => {
     scope.documents.searchDocumentChunks = vi.fn().mockRejectedValue(new Error('provider secret'));
 
     const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
-      query: 'What do the documents and timeline say about Otto?',
+      query: 'What do the documents and timeline say about Remy?',
       includeDocuments: true,
     });
 
     expect(result.documents).toEqual([]);
     expect(result.adapterFailures).toEqual([{ adapter: 'documents', errorReason: 'Error' }]);
     expect(JSON.stringify(result)).not.toContain('provider secret');
+  });
+
+  it('resolves the one object a natural-language question names', async () => {
+    const scope = makeScope();
+    const northstar = {
+      id: OBJECT_ID,
+      type: 'project',
+      canonicalName: 'Northstar',
+      aliases: ['NS launch'],
+      status: 'active',
+      stage: null,
+      dueAt: null,
+    };
+    // Object search ANDs every token, so only a name word finds the project.
+    scope.objects.searchObjects = vi
+      .fn()
+      .mockImplementation(({ query }: { query: string }) =>
+        Promise.resolve(query.toLowerCase() === 'northstar' ? [northstar] : []),
+      );
+
+    const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
+      query: "What's the status of Northstar?",
+    });
+
+    expect(scope.objects.getObject).toHaveBeenCalledWith(OBJECT_ID);
+    expect(scope.timeline.getEntity).toHaveBeenCalledWith(OBJECT_ID, expect.anything());
+    expect(scope.boards.listObjectBoardContext).toHaveBeenCalledWith(OBJECT_ID);
+    expect(scope.timeline.searchEvents).toHaveBeenCalledWith(
+      expect.objectContaining({ entityIds: [OBJECT_ID] }),
+    );
+    expect(result.boards).not.toEqual([]);
+  });
+
+  it('does not pick an object when two named candidates are plausible', async () => {
+    const scope = makeScope();
+    const candidate = (id: string, canonicalName: string) => ({
+      id,
+      type: 'project',
+      canonicalName,
+      aliases: [],
+      status: 'active',
+      stage: null,
+      dueAt: null,
+    });
+    scope.objects.searchObjects = vi
+      .fn()
+      .mockResolvedValue([
+        candidate(OBJECT_ID, 'Northstar'),
+        candidate('12345678-1234-4234-8234-123456789012', 'Polaris'),
+      ]);
+
+    const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
+      query: 'Is Northstar blocked by Polaris?',
+    });
+
+    expect(scope.objects.getObject).not.toHaveBeenCalled();
+    expect(scope.boards.listObjectBoardContext).not.toHaveBeenCalled();
+    expect(scope.timeline.searchEvents.mock.calls[0]?.[0]).not.toHaveProperty('entityIds');
+    expect(result.boards).toEqual([]);
+  });
+
+  it('does not pick an object when a long question also names another object late', async () => {
+    const scope = makeScope();
+    const candidate = (id: string, canonicalName: string) => ({
+      id,
+      type: 'project',
+      canonicalName,
+      aliases: [],
+      status: 'active',
+      stage: null,
+      dueAt: null,
+    });
+    const byName = new Map([
+      ['northstar', candidate(OBJECT_ID, 'Northstar')],
+      ['polaris', candidate('12345678-1234-4234-8234-123456789012', 'Polaris')],
+    ]);
+    scope.objects.searchObjects = vi
+      .fn()
+      .mockImplementation(({ query }: { query: string }) =>
+        Promise.resolve(byName.has(query.toLowerCase()) ? [byName.get(query.toLowerCase())] : []),
+      );
+
+    const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
+      query:
+        'Northstar shipping dates slipped again because design review feedback arrived late, blocking Polaris rollout',
+    });
+
+    expect(scope.objects.getObject).not.toHaveBeenCalled();
+    expect(scope.timeline.searchEvents.mock.calls[0]?.[0]).not.toHaveProperty('entityIds');
+    expect(result.boards).toEqual([]);
+  });
+
+  it('does not pick an object when another object shares its name beyond the result limit', async () => {
+    const scope = makeScope();
+    const candidate = (id: string, type: string) => ({
+      id,
+      type,
+      canonicalName: 'Northstar',
+      aliases: [],
+      status: 'active',
+      stage: null,
+      dueAt: null,
+    });
+    const northstars = [
+      candidate(OBJECT_ID, 'project'),
+      candidate('12345678-1234-4234-8234-123456789012', 'company'),
+    ];
+    scope.objects.searchObjects = vi
+      .fn()
+      .mockImplementation(({ query, limit }: { query: string; limit: number }) =>
+        Promise.resolve(query.toLowerCase() === 'northstar' ? northstars.slice(0, limit) : []),
+      );
+
+    for (const query of ["What's the status of Northstar?", 'Northstar']) {
+      await retrieveWorkspaceContext(scope as unknown as TeamScope, { query, limit: 1 });
+    }
+
+    expect(scope.objects.getObject).not.toHaveBeenCalled();
+    expect(scope.boards.listObjectBoardContext).not.toHaveBeenCalled();
+  });
+
+  it('does not pick an object when another name lookup fails', async () => {
+    const scope = makeScope();
+    const northstar = {
+      id: OBJECT_ID,
+      type: 'project',
+      canonicalName: 'Northstar',
+      aliases: [],
+      status: 'active',
+      stage: null,
+      dueAt: null,
+    };
+    scope.objects.searchObjects = vi.fn().mockImplementation(({ query }: { query: string }) => {
+      if (query.toLowerCase() === 'polaris') return Promise.reject(new Error('search down'));
+      return Promise.resolve(query.toLowerCase() === 'northstar' ? [northstar] : []);
+    });
+
+    const result = await retrieveWorkspaceContext(scope as unknown as TeamScope, {
+      query: 'Is Northstar blocked by Polaris?',
+    });
+
+    expect(scope.objects.getObject).not.toHaveBeenCalled();
+    expect(scope.timeline.searchEvents.mock.calls[0]?.[0]).not.toHaveProperty('entityIds');
+    expect(result.adapterFailures).toContainEqual({
+      adapter: 'object_search',
+      errorReason: 'Error',
+    });
+  });
+
+  it('keeps a shorter name the question also names on its own', async () => {
+    const candidate = (id: string, canonicalName: string) => ({
+      id,
+      type: 'company',
+      canonicalName,
+      aliases: [],
+      status: 'active',
+      stage: null,
+      dueAt: null,
+    });
+    const acme = candidate('12345678-1234-4234-8234-123456789012', 'Acme');
+    const acmeCorp = candidate(OBJECT_ID, 'Acme Corp');
+    const search = ({ query }: { query: string }) => {
+      const token = query.toLowerCase();
+      if (token === 'acme') return Promise.resolve([acme, acmeCorp]);
+      return Promise.resolve(token === 'corp' ? [acmeCorp] : []);
+    };
+
+    const both = makeScope();
+    both.objects.searchObjects = vi.fn().mockImplementation(search);
+    await retrieveWorkspaceContext(both as unknown as TeamScope, {
+      query: 'Compare Acme and Acme Corp',
+    });
+    expect(both.objects.getObject).not.toHaveBeenCalled();
+
+    const longer = makeScope();
+    longer.objects.searchObjects = vi.fn().mockImplementation(search);
+    await retrieveWorkspaceContext(longer as unknown as TeamScope, {
+      query: 'What is the status of Acme Corp?',
+    });
+    expect(longer.objects.getObject).toHaveBeenCalledWith(OBJECT_ID);
+  });
+
+  it('picks the object whose punctuated name the question spells exactly', async () => {
+    const apostrophe = objectCandidate(OBJECT_ID, "O'Reilly");
+    const joined = objectCandidate('12345678-1234-4234-8234-123456789012', 'OReilly');
+
+    const spelled = makeScope();
+    spelled.objects.searchObjects = vi.fn().mockImplementation(nameSearch([apostrophe, joined]));
+    await retrieveWorkspaceContext(spelled as unknown as TeamScope, { query: "O'Reilly" });
+    expect(spelled.objects.getObject).toHaveBeenCalledWith(OBJECT_ID);
+    expect(spelled.objects.getObject).not.toHaveBeenCalledWith(joined.id);
+
+    const twins = makeScope();
+    twins.objects.searchObjects = vi
+      .fn()
+      .mockImplementation(nameSearch([apostrophe, objectCandidate(joined.id, 'O Reilly')]));
+    await retrieveWorkspaceContext(twins as unknown as TeamScope, { query: "O'Reilly" });
+    expect(twins.objects.getObject).not.toHaveBeenCalled();
+  });
+
+  it('resolves an alias made only of common words when the question is exactly that alias', async () => {
+    const releaseNotes = objectCandidate(OBJECT_ID, 'Release notes', ["What's New"]);
+    const other = objectCandidate('12345678-1234-4234-8234-123456789012', 'Whats Next');
+
+    const scope = makeScope();
+    scope.objects.searchObjects = vi.fn().mockImplementation(nameSearch([releaseNotes, other]));
+    await retrieveWorkspaceContext(scope as unknown as TeamScope, { query: "What's New" });
+    expect(scope.objects.getObject).toHaveBeenCalledWith(OBJECT_ID);
+
+    // Another object whose name normalizes the same way keeps it ambiguous.
+    const twins = makeScope();
+    twins.objects.searchObjects = vi
+      .fn()
+      .mockImplementation(nameSearch([releaseNotes, objectCandidate(other.id, 'What S New')]));
+    await retrieveWorkspaceContext(twins as unknown as TeamScope, { query: "What's New" });
+    expect(twins.objects.getObject).not.toHaveBeenCalled();
+  });
+
+  it('looks up names made of short words before picking another named object', async () => {
+    const objects = [
+      objectCandidate(OBJECT_ID, 'AC DC'),
+      objectCandidate('12345678-1234-4234-8234-123456789012', 'Northstar'),
+    ];
+
+    const both = makeScope();
+    both.objects.searchObjects = vi.fn().mockImplementation(nameSearch(objects));
+    await retrieveWorkspaceContext(both as unknown as TeamScope, {
+      query: 'Compare Northstar and AC DC',
+    });
+    expect(both.objects.getObject).not.toHaveBeenCalled();
+    expect(both.timeline.searchEvents.mock.calls[0]?.[0]).not.toHaveProperty('entityIds');
+
+    const short = makeScope();
+    short.objects.searchObjects = vi.fn().mockImplementation(nameSearch(objects));
+    await retrieveWorkspaceContext(short as unknown as TeamScope, {
+      query: 'What is the status of AC DC?',
+    });
+    expect(short.objects.getObject).toHaveBeenCalledWith(OBJECT_ID);
   });
 
   it('reports evidence-pack failures as an incomplete retrieval adapter', async () => {

@@ -7,64 +7,93 @@ import {
   artifactClusters,
   agentSuggestionEvidence,
   agentSuggestionItems,
-  agentSuggestions,
-  boardItems,
-  calendarEvents,
+  boardImportLinks,
   documentChunks,
   documents,
-  documentVersions,
   entities,
   entityType,
-  eventSource,
   factEntities,
   facts as factsTable,
   objectIdentityFacets,
   objectNotes,
   rawEvents,
   reconciliationEvidence,
-  reconciliationOutputs,
+  meetings,
   meetingTranscriptChunks,
   teamMembers,
   teamVisibilityDefaults,
   teams,
-  teamRole,
   users,
   visibilityDefaultSource,
 } from '@timeline/db';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import type { EventSource } from '@timeline/db/contracts/event-sources';
+import type { EventVisibility, TeamRole } from '@timeline/db/contracts/workspace-access';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 
 import { createAuditScope } from '#src/audit/scope.js';
-import { getBillingContext, runWithBillingContext } from '#src/billing/context.js';
 import { createBillingOperatorScope } from '#src/billing/operator-store.js';
 import { createPolarBillingProvider } from '#src/billing/polar.js';
 import { createBillingScope } from '#src/billing/scope.js';
 import { createBoardScope } from '#src/boards/index.js';
 import { createBoardQualificationScope } from '#src/boards/qualification.js';
 import { createCalendarScope } from '#src/calendar/scope.js';
+import { calendarCreatorRawEventAccess } from '#src/calendar/visibility.js';
 import { createConversationSurfaceScope } from '#src/conversation-surfaces/scope.js';
 import { sourceMetadataWithConversationArtifacts } from '#src/conversational/contact-artifacts.js';
 import { reconcileLinkArtifactsForRawEvent } from '#src/conversational/link-artifacts.js';
 import { createDiagnosticScope } from '#src/diagnostics/scope.js';
-import { documentPresentation } from '#src/documents/presentation.js';
 import { createDocumentScope } from '#src/documents/scope.js';
 import { createEvaluationTracingScope } from '#src/evaluation-tracing/scope.js';
+import {
+  importedWorkEvents,
+  importTargetsForEvents,
+  relatedWorkReferences,
+} from '#src/evidence-pack/work-references.js';
+import { createGuestAccessScope } from '#src/guest-access/scope.js';
+import { createHandoffScope } from '#src/handoffs.js';
+import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import {
   acceptIngestWebhookEvidence,
   type AcceptIngestWebhookEvidenceInput,
   type AcceptIngestWebhookEvidenceResult,
 } from '#src/ingest-webhooks/accept.js';
 import { createIngestWebhookScope } from '#src/ingest-webhooks/scope.js';
+import { createBoardImportScope } from '#src/integrations/board-imports.js';
+import { lockBoardImports } from '#src/integrations/import-sources.js';
 import { createIntegrationScope } from '#src/integrations/scope.js';
 import { createJobRecoveryScope } from '#src/job-recovery/index.js';
-import { embed as defaultEmbed, type EmbedResult } from '#src/llm/embed.js';
-import { TIMELINE_MODELS } from '#src/llm/models.js';
+import type { chatStructured } from '#src/llm/chat.js';
+import type { EmbedResult } from '#src/llm/embed.js';
 import { childLogger } from '#src/logger.js';
-import { createMcpScope } from '#src/mcp/scope.js';
+import type { McpAuthPrincipal } from '#src/mcp-server/oauth-core.js';
 import { createMcpOAuthScope } from '#src/mcp-server/oauth-scope.js';
 import { createMcpOutboundScope } from '#src/mcp-server/outbound.js';
 import { createAgentReportingScope } from '#src/mcp-server/reporting.js';
 import { createMeetingScope } from '#src/meetings/scope.js';
-import { createObjectScope, normalizeIdentityFacet } from '#src/objects/index.js';
+import { meetingVisibleToUser } from '#src/meetings/visibility.js';
+import { createUpdatePreferencesScope } from '#src/messaging/update-preferences.js';
+import { createUpdateScope } from '#src/messaging/update-scope.js';
+import {
+  createObject,
+  createObjectScope,
+  normalizeIdentityFacet,
+  type ObjectScope,
+} from '#src/objects/index.js';
 import { invalidateObjectSummariesForRawEvent } from '#src/objects/summaries.js';
 import { createOnboardingScope } from '#src/onboarding/index.js';
 import { createPinScope } from '#src/pins/scope.js';
@@ -73,6 +102,7 @@ import {
   guardOperatorScope,
   operatorDatabase,
   recordScopedReadAudit,
+  reuseScopedAdmission,
 } from '#src/platform-admin/runtime.js';
 import { WORKSPACE_OPERATOR_POLICY } from '#src/platform-admin/workspace-policy.js';
 import {
@@ -81,8 +111,11 @@ import {
   type SearchOpts,
   type SourceKind,
 } from '#src/qdrant/client.js';
-import { buildPointId } from '#src/qdrant/point-id.js';
-import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
+import type { QdrantOperationContext } from '#src/qdrant/operation.js';
+import { createSemanticSearch, type QdrantSearchFn } from '#src/qdrant/search.js';
+import { deleteSourcePoints } from '#src/qdrant/source-points.js';
+import { isBillingEnrichmentDeferred } from '#src/raw-events/billing-deferral.js';
+import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
 import { createReconciliationScope } from '#src/reconciliation/scope.js';
 import {
   inlineSourceSnapshotMetadata,
@@ -98,17 +131,33 @@ import {
   type RankingInput,
   type RankingMetadata,
 } from '#src/retrieval/ranking.js';
+import { createSavedWorkViewScope } from '#src/saved-work-views.js';
+import { createSourceHealthScope } from '#src/source-health.js';
 import {
   createSuggestionAcceptanceUnitOfWork,
   type SuggestionAcceptanceTransaction,
 } from '#src/suggestions/acceptance-transaction.js';
 import { createSuggestionScope } from '#src/suggestions/index.js';
 import { createEngineMaintenanceScope } from '#src/suggestions/maintenance-scope.js';
+import type { LifecycleIntegrationCleanup } from '#src/team-lifecycle/maintenance.js';
 import { createTeamLifecycleScope } from '#src/team-lifecycle/scope.js';
+import type { TeamScopeCore } from '#src/team-scope-core.js';
 import { createTelegramScope } from '#src/telegram/scope.js';
-import { createTimelineReadScope } from '#src/timeline/read-scope.js';
+import { listTimelineImpactItems } from '#src/timeline/impact.js';
+import {
+  createTimelineReadScope,
+  invalidateTimelineSourceFacets,
+} from '#src/timeline/read-scope.js';
+import {
+  emailSenderAddressSql,
+  resolveSenderContexts,
+  type ResolvedSenderObject,
+  type SenderContext,
+  type SenderResolutionStatus,
+} from '#src/timeline/sender-identity.js';
 import { createTimelineMomentPresentationCache } from '#src/timeline-moments/presentation-cache.js';
 import {
+  flooredVisibilityVisibleToUser,
   normalizeVisibilityUserIds,
   rawEventIsActive,
   rawEventVisibleToUser,
@@ -116,33 +165,14 @@ import {
 import { obsoleteWebsiteEventIds } from '#src/websites/retrieval.js';
 import { createWebsiteScope } from '#src/websites/scope.js';
 
-import type { chatStructured } from '#src/llm/chat.js';
-import type { McpAuthPrincipal } from '#src/mcp-server/oauth-core.js';
-import type { QdrantOperationContext } from '#src/qdrant/operation.js';
-
-// Note: `teamRole` value is referenced at runtime by drizzle elsewhere; keeping
-// the value import lets us derive the union type from the enum definition.
-const _roleValues = teamRole.enumValues;
-export type TeamRole = (typeof _roleValues)[number];
-
-/** Re-exported so callers (e.g. agent tool schemas) and downstream types in
- *  this file share one source of truth with the Postgres enum. The
- *  intermediate const mirrors the `_roleValues` pattern above and pins the
- *  import as a runtime value (otherwise eslint's
- *  `consistent-type-imports` flags it). */
 const _entityTypeValues = entityType.enumValues;
 export type EntityType = (typeof _entityTypeValues)[number];
 
-// Source values pinned to the Drizzle enum so widening (Phase 9 added
-// 'document') only requires changing the schema. Output types use
-// `EventSource`; input types pin to the legacy narrow union because doc
-// activity goes through the documents scope, not generic createEvent().
-const _eventSourceValues = eventSource.enumValues;
-export type EventSource = (typeof _eventSourceValues)[number];
+export type { EventSource };
 export type CreatableEventSource = Exclude<EventSource, 'document'>;
 const _visibilityDefaultSourceValues = visibilityDefaultSource.enumValues;
 export type VisibilityDefaultSource = (typeof _visibilityDefaultSourceValues)[number];
-export type EventVisibility = 'private' | 'team' | 'specific_users';
+export type { EventVisibility };
 export type EmailEventVisibility = Exclude<EventVisibility, 'specific_users'>;
 
 const ROLE_RANK: Record<TeamRole, number> = { member: 0, admin: 1, owner: 2 };
@@ -153,6 +183,7 @@ const SPECIFIC_USERS_DEFAULT_SOURCES = new Set<VisibilityDefaultSource>([
   'calendar',
 ]);
 const DEFAULT_SENDER_SEARCH_EVENT_ID_BATCH_SIZE = 1000;
+const ARTIFACT_MEMBER_SNIPPET_CHARS = 180;
 const log = childLogger('team-scope');
 const WEB_TEXT_SOURCE_SNAPSHOT_VERSION = 'web-text-source-snapshot-2026-07';
 
@@ -190,10 +221,13 @@ async function enqueueRawEventEmbed(input: { teamId: string; rawEventId: string 
   await enqueueEmbedJob({ scope: 'raw_event', teamId: input.teamId, rawEventId: input.rawEventId });
 }
 
-function billingEnrichmentDeferred(metadata: unknown): boolean {
-  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return false;
-  const value = (metadata as Record<string, unknown>).billing_enrichment_deferred;
-  return value === true || value === 'true';
+async function enqueueFactEmbed(input: {
+  teamId: string;
+  rawEventId: string;
+  factId: string;
+}): Promise<void> {
+  const { enqueueEmbedJob } = await import(/* webpackIgnore: true */ '#src/queue/queues.js');
+  await enqueueEmbedJob({ scope: 'fact', ...input });
 }
 
 async function normalizeRawEventEvidence(input: {
@@ -201,37 +235,20 @@ async function normalizeRawEventEvidence(input: {
   teamId: string;
   rawEventId: string;
 }): Promise<void> {
-  try {
-    await normalizeRawEventsToEvidence({
-      db: input.db,
-      teamId: input.teamId,
-      rawEventIds: [input.rawEventId],
-    });
-  } catch (err) {
-    log.warn(
-      { err, teamId: input.teamId, rawEventId: input.rawEventId },
-      'raw event reconciliation evidence normalization failed',
-    );
-  }
+  await normalizeRawEventsToEvidenceBestEffort({
+    ...input,
+    rawEventIds: [input.rawEventId],
+    source: 'team_scope',
+  });
 }
 
 export type {
   EventListFilters,
+  TimelineImpactItem,
+  TimelineImpactKind,
   TimelineOriginFilter,
   TimelineSourceFacet,
 } from '#src/timeline/types.js';
-
-export type TimelineImpactKind =
-  'task' | 'board' | 'object' | 'calendar' | 'document' | 'decision' | 'approval';
-
-export interface TimelineImpactItem {
-  kind: TimelineImpactKind;
-  label: string;
-  href?: string;
-  count?: number;
-  status?: string;
-  sourceEventId?: string;
-}
 
 export interface CreateEventInput {
   /** Stable capture key, hashed with team id; retries never rewrite source content. */
@@ -283,17 +300,7 @@ export interface SearchEventsInput extends RankingInput {
   queryVector?: number[];
   from?: Date;
   to?: Date;
-  source?:
-    | 'web'
-    | 'telegram'
-    | 'email'
-    | 'system'
-    | 'integration'
-    | 'document'
-    | 'meeting'
-    | 'calendar'
-    | 'slack'
-    | 'ingest_webhook';
+  source?: EventSource;
   entityIds?: string[];
   /** Restrict semantic search to caller-authorized raw event ids. */
   eventIds?: string[];
@@ -304,8 +311,9 @@ export interface SearchEventsInput extends RankingInput {
   /**
    * Narrow vector search to a subset of Qdrant source kinds. Phase 8 adds
    * `object`, `object_note`, `object_change`, and `entity` alongside
-   * `raw_event` and `fact`. When unset, defaults to `['raw_event', 'fact']`
-   * — the event-anchored kinds this hydration pipeline can resolve. Callers
+   * `raw_event` and `fact`. When unset, defaults to the event-anchored kinds
+   * this hydration pipeline can resolve (raw, integration, fact and captured
+   * document/meeting chunks). Callers
    * asking for non-event kinds get the Qdrant filter widened, but the
    * dedup-by-event_id step still drops hits without an event_id; richer
    * workspace-graph retrieval will need a separate `searchWorkspace`
@@ -378,23 +386,6 @@ export interface SearchObjectNoteResult {
 }
 
 export type { UpsertTimelineMomentPresentationInput } from '#src/timeline-moments/presentation-cache.js';
-
-export interface SenderContext {
-  source: EventSource;
-  displayName: string | null;
-  handle: string | null;
-  externalId: string | null;
-  provider: string | null;
-}
-
-export interface ResolvedSenderObject {
-  id: string;
-  canonicalName: string;
-  aliases: string[];
-  linkedUserId: string | null;
-}
-
-export type SenderResolutionStatus = 'resolved' | 'unresolved' | 'ambiguous';
 
 export interface EntityFact {
   id: string;
@@ -484,12 +475,7 @@ export interface TeamScopeDeps {
   embed?: (input: { text: string }) => Promise<EmbedResult>;
   /** Inject a custom Qdrant client. Tests pass a fake; production uses the
    *  module-cached `getQdrantClient()`. */
-  qdrantSearch?: (
-    teamId: string,
-    userId: string,
-    vector: number[],
-    opts: SearchOpts,
-  ) => Promise<SearchHit[]>;
+  qdrantSearch?: QdrantSearchFn;
   /** Test seam for evidence-pack relevance from vectors already stored in Qdrant. */
   qdrantStoredEventSearch?: (
     teamId: string,
@@ -502,6 +488,12 @@ export interface TeamScopeDeps {
   /** Inject raw-event embedding enqueue. Keeping this dependency lazy avoids
    *  pulling BullMQ worker internals into read-only web server bundles. */
   enqueueRawEventEmbed?: (input: { teamId: string; rawEventId: string }) => Promise<void>;
+  /** Inject fact embedding enqueue; facts carry their raw event's audience. */
+  enqueueFactEmbed?: (input: {
+    teamId: string;
+    rawEventId: string;
+    factId: string;
+  }) => Promise<void>;
   /** Inject structured chat for suggestion adjudication in tests. Production
    *  falls back to the shared OpenRouter-backed llm wrapper. */
   chatStructured?: typeof chatStructured;
@@ -509,6 +501,7 @@ export interface TeamScopeDeps {
   beforeSuggestionApply?: (itemId: string) => Promise<void>;
   /** Internal transaction context supplied by the suggestion acceptance unit of work. */
   suggestionAcceptanceTransaction?: SuggestionAcceptanceTransaction;
+  recordMaintenanceWorker?: true;
   /**
    * Skip the team-membership check on first query. Set only by trusted
    * callers that have already authenticated the team boundary via some
@@ -524,18 +517,6 @@ export interface TeamScopeDeps {
   emailIngestRecovery?: true;
 }
 
-export interface TeamScopeCore {
-  teamId: string;
-  userId: string;
-  requireMembership: (minRole?: TeamRole) => Promise<TeamRole>;
-  requireTeamMember: (otherUserId: string) => Promise<void>;
-  isTeamMember: (otherUserId: string) => Promise<boolean>;
-  postCommitEffects?: (() => void | Promise<void>)[];
-  postCommitDb?: Db;
-}
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * Construct a query helper bound to a single (team, user) pair.
  *
@@ -550,6 +531,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScopeDeps = {}) {
   db = operatorDatabase(db);
+  reuseScopedAdmission(db);
   const visibilityFilter = rawEventVisibleToUser(userId);
   const activeRawEventFilter = rawEventIsActive();
 
@@ -592,13 +574,21 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     listEvents,
     listEventsPage,
     listAllEventsInWindow,
+    listEventsArrivedInWindow,
     getEvent,
     getEventsByIds: getEventsByIdsImpl,
     listIntegrationSearchEventIds: listIntegrationSearchEventIdsImpl,
     listSourceFacets,
     listEventsForMomentLookup,
-    listEventsForMomentLookups,
-    listTeamEventsForMomentLookup,
+    listMomentsPage,
+    getMomentsByPublicIds,
+    getMomentByPublicId,
+    teamMomentPublicIdsExisting,
+    getMoment,
+    getMomentForEvent,
+    listMomentEvents,
+    listMomentEventIds,
+    listMomentsForEvents,
   } = createTimelineReadScope({ db, teamId, userId, ensureMember, senderFilterCondition });
   function displayNameForVisibleArtifactEvidence(row: {
     artifactType: EntityType;
@@ -620,33 +610,6 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     return status;
   }
 
-  function visibilityEnvelopeVisibleToUser(row: {
-    visibility:
-      | typeof artifactEvidenceAssociations.visibility
-      | typeof artifactEvidenceAssociations.visibilityFloor;
-    visibilityOwnerUserId:
-      | typeof artifactEvidenceAssociations.visibilityOwnerUserId
-      | typeof artifactEvidenceAssociations.visibilityFloorOwnerUserId;
-    visibilityUserIds:
-      | typeof artifactEvidenceAssociations.visibilityUserIds
-      | typeof artifactEvidenceAssociations.visibilityFloorUserIds;
-    authorUserId?: typeof rawEvents.authorUserId;
-  }) {
-    return or(
-      eq(row.visibility, 'team'),
-      and(
-        eq(row.visibility, 'private'),
-        row.authorUserId
-          ? or(eq(row.visibilityOwnerUserId, userId), eq(row.authorUserId, userId))
-          : eq(row.visibilityOwnerUserId, userId),
-      ),
-      and(
-        eq(row.visibility, 'specific_users'),
-        sql`COALESCE(${userId}::uuid = ANY(${row.visibilityUserIds}), false)`,
-      ),
-    );
-  }
-
   async function hydrateArtifactClustersForVisibleEventIds(
     accessibleEventIds: string[],
     maxRelatedEvidencePerCluster = 5,
@@ -658,59 +621,68 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     if (accessibleEventIds.length === 0) return new Map();
 
     const associationRawEventId = sql<string>`COALESCE(${artifactEvidenceAssociations.rawEventId}, ${reconciliationEvidence.rawEventId})`;
-    const associationVisibilityFilter = and(
-      visibilityEnvelopeVisibleToUser({
-        visibility: artifactEvidenceAssociations.visibility,
-        visibilityOwnerUserId: artifactEvidenceAssociations.visibilityOwnerUserId,
-        visibilityUserIds: artifactEvidenceAssociations.visibilityUserIds,
-        authorUserId: rawEvents.authorUserId,
-      }),
-      visibilityEnvelopeVisibleToUser({
-        visibility: artifactEvidenceAssociations.visibilityFloor,
-        visibilityOwnerUserId: artifactEvidenceAssociations.visibilityFloorOwnerUserId,
-        visibilityUserIds: artifactEvidenceAssociations.visibilityFloorUserIds,
-        authorUserId: rawEvents.authorUserId,
-      }),
+    const associationVisibilityFilter = flooredVisibilityVisibleToUser(
+      artifactEvidenceAssociations,
+      userId,
+      rawEvents.authorUserId,
     );
 
-    const associationEventClusterRows = await db
-      .select({
-        rawEventId: associationRawEventId,
-        clusterId: artifactClusters.id,
-      })
-      .from(artifactEvidenceAssociations)
-      .innerJoin(
-        reconciliationEvidence,
-        and(
-          eq(reconciliationEvidence.id, artifactEvidenceAssociations.evidenceId),
-          eq(reconciliationEvidence.teamId, teamId),
-        ),
-      )
-      .innerJoin(
-        artifactClusters,
-        and(
-          eq(artifactClusters.id, artifactEvidenceAssociations.clusterId),
-          eq(artifactClusters.teamId, teamId),
-        ),
-      )
-      .leftJoin(
-        rawEvents,
-        and(eq(rawEvents.id, associationRawEventId), eq(rawEvents.teamId, teamId)),
-      )
-      .where(
-        and(
-          eq(artifactEvidenceAssociations.teamId, teamId),
-          inArray(associationRawEventId, accessibleEventIds),
-          ...(uniqueCandidateLimit
-            ? [
-                ne(artifactEvidenceAssociations.associationSource, 'model_candidate'),
-                ne(artifactEvidenceAssociations.strength, 'semantic'),
-              ]
-            : []),
-          associationVisibilityFilter,
-          isNull(artifactClusters.archivedAt),
-        ),
-      );
+    // `COALESCE(association.raw_event_id, evidence.raw_event_id) IN (...)`
+    // cannot use an index, so match each side separately: the association's
+    // own raw event, else (only when it has none) the evidence's raw event.
+    // The branches are disjoint, so concatenating keeps the original rows.
+    const associationEventClusterBranch = (matchColumn: 'association' | 'evidence') => {
+      const branchRawEventId =
+        matchColumn === 'association'
+          ? artifactEvidenceAssociations.rawEventId
+          : reconciliationEvidence.rawEventId;
+      return db
+        .select({
+          rawEventId: sql<string>`${branchRawEventId}`,
+          clusterId: artifactClusters.id,
+        })
+        .from(artifactEvidenceAssociations)
+        .innerJoin(
+          reconciliationEvidence,
+          and(
+            eq(reconciliationEvidence.id, artifactEvidenceAssociations.evidenceId),
+            eq(reconciliationEvidence.teamId, teamId),
+          ),
+        )
+        .innerJoin(
+          artifactClusters,
+          and(
+            eq(artifactClusters.id, artifactEvidenceAssociations.clusterId),
+            eq(artifactClusters.teamId, teamId),
+          ),
+        )
+        .leftJoin(rawEvents, and(eq(rawEvents.id, branchRawEventId), eq(rawEvents.teamId, teamId)))
+        .where(
+          and(
+            eq(artifactEvidenceAssociations.teamId, teamId),
+            ...(matchColumn === 'association'
+              ? [inArray(artifactEvidenceAssociations.rawEventId, accessibleEventIds)]
+              : [
+                  isNull(artifactEvidenceAssociations.rawEventId),
+                  inArray(reconciliationEvidence.rawEventId, accessibleEventIds),
+                ]),
+            ...(uniqueCandidateLimit
+              ? [
+                  ne(artifactEvidenceAssociations.associationSource, 'model_candidate'),
+                  ne(artifactEvidenceAssociations.strength, 'semantic'),
+                ]
+              : []),
+            associationVisibilityFilter,
+            isNull(artifactClusters.archivedAt),
+          ),
+        );
+    };
+    const associationEventClusterRows = (
+      await Promise.all([
+        associationEventClusterBranch('association'),
+        associationEventClusterBranch('evidence'),
+      ])
+    ).flat();
     const clusterIds = [...new Set(associationEventClusterRows.map((row) => row.clusterId))];
     if (clusterIds.length === 0) return new Map();
 
@@ -787,71 +759,44 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
       ELSE 0
     END`;
 
-    const associationClusterMemberQuery = db
-      .select({
-        clusterId: artifactClusters.id,
-        artifactType: artifactClusters.artifactType,
-        rawEventId: rawEvents.id,
-        source: rawEvents.source,
-        provider: reconciliationEvidence.provider,
-        externalObjectId: reconciliationEvidence.externalObjectId,
-        role: artifactEvidenceAssociations.role,
-        strength: artifactEvidenceAssociations.strength,
-        associationSource: artifactEvidenceAssociations.associationSource,
-        authoritative: sql<boolean>`${artifactEvidenceAssociations.associationSource} = 'authoritative_provider'`,
-        memberMetadata: artifactEvidenceAssociations.metadata,
-        occurredAt: rawEvents.occurredAt,
-        contentText: rawEvents.contentText,
-        objectName: sql<string | null>`NULL`,
-      })
-      .from(artifactEvidenceAssociations)
-      .innerJoin(
-        artifactClusters,
-        and(
-          eq(artifactClusters.id, artifactEvidenceAssociations.clusterId),
-          eq(artifactClusters.teamId, teamId),
-        ),
-      )
-      .innerJoin(
-        reconciliationEvidence,
-        and(
-          eq(reconciliationEvidence.id, artifactEvidenceAssociations.evidenceId),
-          eq(reconciliationEvidence.teamId, teamId),
-        ),
-      )
-      .leftJoin(
-        rawEvents,
-        and(eq(rawEvents.id, associationRawEventId), eq(rawEvents.teamId, teamId)),
-      )
-      .where(
-        and(
-          eq(artifactEvidenceAssociations.teamId, teamId),
-          inArray(artifactEvidenceAssociations.clusterId, clusterIds),
-          ...(eligibleCandidateIds ? [inArray(rawEvents.id, eligibleCandidateIds)] : []),
-          ...(uniqueCandidateLimit
-            ? [
-                ne(artifactEvidenceAssociations.associationSource, 'model_candidate'),
-                ne(artifactEvidenceAssociations.strength, 'semantic'),
-              ]
-            : []),
-          isNull(artifactClusters.archivedAt),
-          associationVisibilityFilter,
-          visibilityFilter,
-          activeRawEventFilter,
-        ),
-      )
-      .orderBy(
-        ...(uniqueCandidateLimit ? [desc(associationStrengthRank)] : []),
-        desc(
-          sql<boolean>`${artifactEvidenceAssociations.associationSource} = 'authoritative_provider'`,
-        ),
-        desc(rawEvents.occurredAt),
-        asc(artifactClusters.id),
-        asc(rawEvents.id),
-      );
-    const associationClusterMemberRows = maxRelatedEvidenceTotal
-      ? await associationClusterMemberQuery.limit(maxRelatedEvidenceTotal)
-      : await associationClusterMemberQuery;
+    const memberAuthoritative = sql<boolean>`${artifactEvidenceAssociations.associationSource} = 'authoritative_provider'`;
+    // Snippets and fallback names read at most 180 characters.
+    const memberContentText = sql<
+      string | null
+    >`left(${rawEvents.contentText}, ${sql.raw(String(ARTIFACT_MEMBER_SNIPPET_CHARS))})`;
+    const memberWhere = and(
+      eq(artifactEvidenceAssociations.teamId, teamId),
+      inArray(artifactEvidenceAssociations.clusterId, clusterIds),
+      ...(eligibleCandidateIds ? [inArray(rawEvents.id, eligibleCandidateIds)] : []),
+      ...(uniqueCandidateLimit
+        ? [
+            ne(artifactEvidenceAssociations.associationSource, 'model_candidate'),
+            ne(artifactEvidenceAssociations.strength, 'semantic'),
+          ]
+        : []),
+      isNull(artifactClusters.archivedAt),
+      associationVisibilityFilter,
+      visibilityFilter,
+      activeRawEventFilter,
+    );
+    const associationClusterMemberRows =
+      !uniqueCandidateLimit && !maxRelatedEvidenceTotal
+        ? await boundedAssociationClusterMembers({
+            memberWhere,
+            memberAuthoritative,
+            memberContentText,
+            associationRawEventId,
+            maxRelatedEvidencePerCluster,
+          })
+        : await unboundedAssociationClusterMembers({
+            memberWhere,
+            memberAuthoritative,
+            memberContentText,
+            associationRawEventId,
+            associationStrengthRank,
+            uniqueCandidateLimit,
+            maxRelatedEvidenceTotal,
+          });
 
     const clusterById = new Map<string, SearchEventArtifactCluster>();
     const evidenceSeenByCluster = new Map<string, Set<string>>();
@@ -903,7 +848,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         associationSource: row.associationSource,
         authoritative: row.authoritative,
         occurredAt: row.occurredAt?.toISOString() ?? null,
-        snippet: row.contentText?.slice(0, 180) ?? null,
+        snippet: row.contentText?.slice(0, ARTIFACT_MEMBER_SNIPPET_CHARS) ?? null,
       });
     }
 
@@ -916,16 +861,223 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     return returnClustersById ? clusterById : clusterByEventId;
   }
 
+  interface ArtifactClusterMemberQueryInput {
+    memberWhere: SQL | undefined;
+    memberAuthoritative: SQL<boolean>;
+    memberContentText: SQL<string | null>;
+    associationRawEventId: SQL<string>;
+  }
+
+  /**
+   * Per-cluster evidence bounded in SQL. Mirrors the JS loop over the
+   * unbounded query: rows dedupe on the evidence key (first in member order
+   * wins), then each cluster keeps its first `maxRelatedEvidencePerCluster`.
+   */
+  async function boundedAssociationClusterMembers({
+    memberWhere,
+    memberAuthoritative,
+    memberContentText,
+    associationRawEventId,
+    maxRelatedEvidencePerCluster,
+  }: ArtifactClusterMemberQueryInput & { maxRelatedEvidencePerCluster: number }) {
+    const memberOrder = sql`${memberAuthoritative} DESC, ${rawEvents.occurredAt} DESC, ${rawEvents.id} ASC`;
+    const deduped = db
+      .select({
+        clusterId: sql<string>`${artifactClusters.id}`.as('member_cluster_id'),
+        artifactType: sql<string>`${artifactClusters.artifactType}`.as('member_artifact_type'),
+        rawEventId: sql<string | null>`${rawEvents.id}`.as('member_raw_event_id'),
+        source: sql<string | null>`${rawEvents.source}`.as('member_source'),
+        provider: sql<string | null>`${reconciliationEvidence.provider}`.as('member_provider'),
+        externalObjectId: sql<string | null>`${reconciliationEvidence.externalObjectId}`.as(
+          'member_external_object_id',
+        ),
+        role: sql<string>`${artifactEvidenceAssociations.role}`.as('member_role'),
+        strength: sql<string>`${artifactEvidenceAssociations.strength}`.as('member_strength'),
+        associationSource: sql<string>`${artifactEvidenceAssociations.associationSource}`.as(
+          'member_association_source',
+        ),
+        authoritative: sql<boolean>`${memberAuthoritative}`.as('member_authoritative'),
+        memberMetadata: sql<unknown>`${artifactEvidenceAssociations.metadata}`.as(
+          'member_metadata',
+        ),
+        occurredAt: sql<unknown>`${rawEvents.occurredAt}`.as('member_occurred_at'),
+        contentText: sql<string | null>`${memberContentText}`.as('member_content_text'),
+        dedupeRank: sql<number>`row_number() OVER (
+          PARTITION BY ${artifactClusters.id}, ${rawEvents.id}, ${reconciliationEvidence.provider},
+            ${reconciliationEvidence.externalObjectId}, ${artifactEvidenceAssociations.role},
+            ${artifactEvidenceAssociations.strength}, ${artifactEvidenceAssociations.associationSource}
+          ORDER BY ${memberOrder}
+        )`.as('member_dedupe_rank'),
+      })
+      .from(artifactEvidenceAssociations)
+      .innerJoin(
+        artifactClusters,
+        and(
+          eq(artifactClusters.id, artifactEvidenceAssociations.clusterId),
+          eq(artifactClusters.teamId, teamId),
+        ),
+      )
+      .innerJoin(
+        reconciliationEvidence,
+        and(
+          eq(reconciliationEvidence.id, artifactEvidenceAssociations.evidenceId),
+          eq(reconciliationEvidence.teamId, teamId),
+        ),
+      )
+      .leftJoin(
+        rawEvents,
+        and(eq(rawEvents.id, associationRawEventId), eq(rawEvents.teamId, teamId)),
+      )
+      .where(memberWhere)
+      .as('cluster_member_rows');
+    const ranked = db
+      .select({
+        clusterId: deduped.clusterId,
+        artifactType: deduped.artifactType,
+        rawEventId: deduped.rawEventId,
+        source: deduped.source,
+        provider: deduped.provider,
+        externalObjectId: deduped.externalObjectId,
+        role: deduped.role,
+        strength: deduped.strength,
+        associationSource: deduped.associationSource,
+        authoritative: deduped.authoritative,
+        memberMetadata: deduped.memberMetadata,
+        occurredAt: deduped.occurredAt,
+        contentText: deduped.contentText,
+        clusterRank: sql<number>`row_number() OVER (
+          PARTITION BY ${deduped.clusterId}
+          ORDER BY ${deduped.authoritative} DESC, ${deduped.occurredAt} DESC, ${deduped.rawEventId} ASC
+        )`.as('member_cluster_rank'),
+      })
+      .from(deduped)
+      .where(eq(deduped.dedupeRank, 1))
+      .as('ranked_cluster_member_rows');
+    const rows = await db
+      .select({
+        clusterId: ranked.clusterId,
+        artifactType: ranked.artifactType,
+        rawEventId: ranked.rawEventId,
+        source: ranked.source,
+        provider: ranked.provider,
+        externalObjectId: ranked.externalObjectId,
+        role: ranked.role,
+        strength: ranked.strength,
+        associationSource: ranked.associationSource,
+        authoritative: ranked.authoritative,
+        memberMetadata: sql`${ranked.memberMetadata}`.mapWith(
+          artifactEvidenceAssociations.metadata,
+        ),
+        occurredAt: sql<Date | null>`${ranked.occurredAt}`.mapWith(rawEvents.occurredAt),
+        contentText: ranked.contentText,
+      })
+      .from(ranked)
+      .where(lte(ranked.clusterRank, maxRelatedEvidencePerCluster))
+      .orderBy(
+        desc(ranked.authoritative),
+        desc(ranked.occurredAt),
+        asc(ranked.clusterId),
+        asc(ranked.rawEventId),
+      );
+    return rows.map((row) => ({
+      ...row,
+      artifactType: row.artifactType as (typeof artifactClusters.$inferSelect)['artifactType'],
+      source: row.source as (typeof rawEvents.$inferSelect)['source'] | null,
+      role: row.role as (typeof artifactEvidenceAssociations.$inferSelect)['role'],
+      strength: row.strength as (typeof artifactEvidenceAssociations.$inferSelect)['strength'],
+      associationSource:
+        row.associationSource as (typeof artifactEvidenceAssociations.$inferSelect)['associationSource'],
+      objectName: null as string | null,
+    }));
+  }
+
+  async function unboundedAssociationClusterMembers({
+    memberWhere,
+    memberAuthoritative,
+    memberContentText,
+    associationRawEventId,
+    associationStrengthRank,
+    uniqueCandidateLimit,
+    maxRelatedEvidenceTotal,
+  }: ArtifactClusterMemberQueryInput & {
+    associationStrengthRank: SQL<number>;
+    uniqueCandidateLimit: number | undefined;
+    maxRelatedEvidenceTotal: number | undefined;
+  }) {
+    const query = db
+      .select({
+        clusterId: artifactClusters.id,
+        artifactType: artifactClusters.artifactType,
+        rawEventId: rawEvents.id,
+        source: rawEvents.source,
+        provider: reconciliationEvidence.provider,
+        externalObjectId: reconciliationEvidence.externalObjectId,
+        role: artifactEvidenceAssociations.role,
+        strength: artifactEvidenceAssociations.strength,
+        associationSource: artifactEvidenceAssociations.associationSource,
+        authoritative: memberAuthoritative,
+        memberMetadata: artifactEvidenceAssociations.metadata,
+        occurredAt: rawEvents.occurredAt,
+        contentText: memberContentText,
+        objectName: sql<string | null>`NULL`,
+      })
+      .from(artifactEvidenceAssociations)
+      .innerJoin(
+        artifactClusters,
+        and(
+          eq(artifactClusters.id, artifactEvidenceAssociations.clusterId),
+          eq(artifactClusters.teamId, teamId),
+        ),
+      )
+      .innerJoin(
+        reconciliationEvidence,
+        and(
+          eq(reconciliationEvidence.id, artifactEvidenceAssociations.evidenceId),
+          eq(reconciliationEvidence.teamId, teamId),
+        ),
+      )
+      .leftJoin(
+        rawEvents,
+        and(eq(rawEvents.id, associationRawEventId), eq(rawEvents.teamId, teamId)),
+      )
+      .where(memberWhere)
+      .orderBy(
+        ...(uniqueCandidateLimit ? [desc(associationStrengthRank)] : []),
+        desc(memberAuthoritative),
+        desc(rawEvents.occurredAt),
+        asc(artifactClusters.id),
+        asc(rawEvents.id),
+      );
+    return maxRelatedEvidenceTotal ? query.limit(maxRelatedEvidenceTotal) : query;
+  }
+
   async function listTimelineArtifactClusters(
     rawEventIds: string[],
   ): Promise<Record<string, SearchEventArtifactCluster>> {
     const ids = [...new Set(rawEventIds.filter((id) => UUID_RE.test(id)))];
     if (ids.length === 0) return {};
-    const accessibleEvents = await getEventsByIdsImpl(ids);
     const clusterByEventId = await hydrateArtifactClustersForVisibleEventIds(
-      accessibleEvents.map((event) => event.id),
+      await visibleActiveEventIds(ids),
     );
     return Object.fromEntries(clusterByEventId);
+  }
+
+  /** Same visibility as `getEventsByIds`, projecting only ids. */
+  async function visibleActiveEventIds(ids: string[]): Promise<string[]> {
+    if (ids.length === 0) return [];
+    await ensureMember();
+    const rows = await db
+      .select({ id: rawEvents.id })
+      .from(rawEvents)
+      .where(
+        and(
+          inArray(rawEvents.id, ids),
+          eq(rawEvents.teamId, teamId),
+          or(visibilityFilter, calendarCreatorRawEventAccess(teamId, userId)),
+          activeRawEventFilter,
+        ),
+      );
+    return rows.map((row) => row.id);
   }
 
   async function resolveEvidenceObjectIds(
@@ -973,24 +1125,27 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
           isNull(artifactClusters.archivedAt),
           ne(artifactEvidenceAssociations.associationSource, 'model_candidate'),
           ne(artifactEvidenceAssociations.strength, 'semantic'),
-          visibilityEnvelopeVisibleToUser({
-            visibility: artifactEvidenceAssociations.visibility,
-            visibilityOwnerUserId: artifactEvidenceAssociations.visibilityOwnerUserId,
-            visibilityUserIds: artifactEvidenceAssociations.visibilityUserIds,
-            authorUserId: rawEvents.authorUserId,
-          }),
-          visibilityEnvelopeVisibleToUser({
-            visibility: artifactEvidenceAssociations.visibilityFloor,
-            visibilityOwnerUserId: artifactEvidenceAssociations.visibilityFloorOwnerUserId,
-            visibilityUserIds: artifactEvidenceAssociations.visibilityFloorUserIds,
-            authorUserId: rawEvents.authorUserId,
-          }),
+          flooredVisibilityVisibleToUser(
+            artifactEvidenceAssociations,
+            userId,
+            rawEvents.authorUserId,
+          ),
         ),
       )
       .groupBy(entities.id)
       .orderBy(asc(entities.id))
       .limit(6);
-    return { objectIds: rows.map((row) => row.id), truncated: ids.length > 20 || rows.length > 5 };
+    const related = await relatedWorkReferences(db, { teamId, userId }, ids.slice(0, 20), false);
+    const targets = await importTargetsForEvents(
+      db,
+      { teamId, userId },
+      [...ids.slice(0, 20), ...related.map(({ event }) => event.id)],
+      false,
+    );
+    const objectIds = [
+      ...new Set([...targets.map((target) => target.entityId), ...rows.map((row) => row.id)]),
+    ];
+    return { objectIds: objectIds.slice(0, 6), truncated: ids.length > 20 || objectIds.length > 5 };
   }
 
   async function listEvidencePackArtifactClusters(
@@ -1002,10 +1157,10 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
   }> {
     const ids = [...new Set(rawEventIds.filter((id) => UUID_RE.test(id)))];
     if (ids.length === 0) return { clusters: {}, truncatedCandidateCount: 0 };
-    const accessibleEvents = await getEventsByIdsImpl(ids);
+    const accessibleEventIds = await visibleActiveEventIds(ids);
     const candidateLimitState = { truncatedCount: 0 };
     const clusterByEventId = await hydrateArtifactClustersForVisibleEventIds(
-      accessibleEvents.map((event) => event.id),
+      accessibleEventIds,
       Math.min(Math.max(maxCandidates, 1), 500),
       undefined,
       Math.min(Math.max(maxCandidates, 1), 500),
@@ -1069,293 +1224,6 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     return null;
   }
 
-  function sourceRefRawEventIds(value: unknown): string[] {
-    if (!Array.isArray(value)) return [];
-    return [
-      ...new Set(
-        value.flatMap((item) => {
-          const ref = metadataObject(item);
-          const rawEventId = ref.rawEventId;
-          return typeof rawEventId === 'string' && UUID_RE.test(rawEventId) ? [rawEventId] : [];
-        }),
-      ),
-    ];
-  }
-
-  function directOutputImpactKind(targetKind: string, payload: Record<string, unknown>) {
-    if (targetKind === 'board_membership' || targetKind === 'board_item_update') return 'board';
-    const objectType = metadataString(payload, 'object_type');
-    if (objectType === 'task' || objectType === 'follow_up') return 'task';
-    return 'object';
-  }
-
-  function directOutputImpactHref(
-    targetKind: string,
-    targetId: string | null,
-    payload: Record<string, unknown>,
-  ): string {
-    if (targetKind === 'board_membership' || targetKind === 'board_item_update') {
-      const boardId = metadataString(payload, 'board_id');
-      const boardItemId = metadataString(payload, 'board_item_id') ?? targetId;
-      return boardId
-        ? `/app/boards/${boardId}${boardItemId ? `?item=${boardItemId}` : ''}`
-        : '/app/boards';
-    }
-    if (targetKind === 'object_note' || targetKind === 'identity_facet') {
-      const entityId = metadataString(payload, 'entity_id');
-      return entityId ? `/app/objects/${entityId}` : '/app/objects';
-    }
-    if (targetKind === 'object_relationship') {
-      const entityId =
-        metadataString(payload, 'from_entity_id') ?? metadataString(payload, 'to_entity_id');
-      return entityId ? `/app/objects/${entityId}` : '/app/objects';
-    }
-    return targetId ? `/app/objects/${targetId}` : '/app/objects';
-  }
-
-  function emailPersonFromMetadata(meta: Record<string, unknown>): {
-    name: string | null;
-    email: string | null;
-  } {
-    const forwarded = metadataObject(meta.forwarded_from);
-    const candidate =
-      Object.keys(forwarded).length > 0
-        ? metadataObject(forwarded.from ?? meta.forwarded_from)
-        : metadataObject(meta.from);
-    const name = candidate.name;
-    const email = candidate.email;
-    return {
-      name: typeof name === 'string' && name.trim() ? name.trim() : null,
-      email: typeof email === 'string' && email.trim() ? email.trim() : null,
-    };
-  }
-
-  function emailFromMetadata(meta: Record<string, unknown>): string | null {
-    const person = emailPersonFromMetadata(meta);
-    if (person.email) return person.email;
-    const from = meta.from;
-    if (from && typeof from === 'object' && !Array.isArray(from)) {
-      const email = (from as Record<string, unknown>).email;
-      if (typeof email === 'string' && email.trim()) return email.trim();
-    }
-    return metadataString(meta, 'from_email') ?? metadataString(meta, 'sender_email');
-  }
-
-  function emailMetadataSql() {
-    return sql`lower(coalesce(${rawEvents.sourceMetadata} #>> '{forwarded_from,from,email}', ${rawEvents.sourceMetadata} #>> '{forwarded_from,email}', ${rawEvents.sourceMetadata} #>> '{from,email}', ${rawEvents.sourceMetadata} ->> 'from_email', ${rawEvents.sourceMetadata} ->> 'sender_email'))`;
-  }
-
-  function senderContextForEvent(event: {
-    source: EventSource;
-    sourceMetadata: unknown;
-  }): SenderContext | null {
-    const meta = metadataObject(event.sourceMetadata);
-    if (event.source === 'telegram') {
-      const username = metadataString(meta, 'tg_username');
-      return {
-        source: event.source,
-        displayName: metadataString(meta, 'tg_sender_name'),
-        handle: username ? `@${username.replace(/^@/, '')}` : null,
-        externalId: metadataString(meta, 'tg_user_id'),
-        provider: 'telegram',
-      };
-    }
-    if (event.source === 'slack') {
-      return {
-        source: event.source,
-        displayName: metadataString(meta, 'slack_sender_name'),
-        handle: metadataString(meta, 'slack_sender_id'),
-        externalId: metadataString(meta, 'slack_sender_id'),
-        provider: metadataString(meta, 'slack_workspace_id'),
-      };
-    }
-    if (event.source === 'email') {
-      const person = emailPersonFromMetadata(meta);
-      const email = emailFromMetadata(meta);
-      return {
-        source: event.source,
-        displayName: person.name ?? metadataString(meta, 'from_name') ?? email,
-        handle: email,
-        externalId: email,
-        provider: 'email',
-      };
-    }
-    return null;
-  }
-
-  interface SenderCandidate {
-    eventId: string;
-    kind: 'telegram' | 'slack' | 'email' | 'timeline_user';
-    normalizedValue?: string;
-    externalId?: string | null;
-    linkedUserId?: string | null;
-  }
-
-  function senderCandidatesForEvent(event: {
-    id: string;
-    source: EventSource;
-    authorUserId: string | null;
-    sourceMetadata: unknown;
-  }): SenderCandidate[] {
-    const meta = metadataObject(event.sourceMetadata);
-    const candidates: SenderCandidate[] = [];
-    if (event.authorUserId) {
-      candidates.push({
-        eventId: event.id,
-        kind: 'timeline_user',
-        normalizedValue: event.authorUserId.toLowerCase(),
-        linkedUserId: event.authorUserId,
-      });
-    }
-    if (event.source === 'telegram') {
-      const username = metadataString(meta, 'tg_username');
-      const tgUserId = metadataString(meta, 'tg_user_id');
-      if (username) {
-        candidates.push({
-          eventId: event.id,
-          kind: 'telegram',
-          normalizedValue: normalizeIdentityFacet('telegram', username),
-        });
-      }
-      if (tgUserId) candidates.push({ eventId: event.id, kind: 'telegram', externalId: tgUserId });
-    } else if (event.source === 'slack') {
-      const senderId = metadataString(meta, 'slack_sender_id');
-      if (senderId) {
-        candidates.push({
-          eventId: event.id,
-          kind: 'slack',
-          normalizedValue: senderId,
-          externalId: senderId,
-        });
-      }
-    } else if (event.source === 'email') {
-      const email = emailFromMetadata(meta);
-      if (email) {
-        candidates.push({
-          eventId: event.id,
-          kind: 'email',
-          normalizedValue: normalizeIdentityFacet('email', email),
-        });
-      }
-    }
-    return candidates;
-  }
-
-  async function resolveSenderContexts(
-    events: {
-      id: string;
-      source: EventSource;
-      authorUserId: string | null;
-      sourceMetadata: unknown;
-    }[],
-  ) {
-    const result = new Map<
-      string,
-      {
-        sender: SenderContext | null;
-        resolvedSenderObject: ResolvedSenderObject | null;
-        senderResolutionStatus: SenderResolutionStatus;
-      }
-    >();
-    for (const event of events) {
-      result.set(event.id, {
-        sender: senderContextForEvent(event),
-        resolvedSenderObject: null,
-        senderResolutionStatus: 'unresolved',
-      });
-    }
-    const candidatesByEventId = new Map(
-      events.map((event) => [event.id, senderCandidatesForEvent(event)] as const),
-    );
-    const candidates = Array.from(candidatesByEventId.values()).flat();
-    if (candidates.length === 0) return result;
-
-    const facetConditions = candidates
-      .map((candidate) => {
-        if (candidate.kind === 'timeline_user' && candidate.linkedUserId) {
-          return and(
-            eq(objectIdentityFacets.kind, 'timeline_user'),
-            eq(objectIdentityFacets.linkedUserId, candidate.linkedUserId),
-          );
-        }
-        const alternatives = [];
-        if (candidate.normalizedValue) {
-          alternatives.push(eq(objectIdentityFacets.normalizedValue, candidate.normalizedValue));
-        }
-        if (candidate.externalId)
-          alternatives.push(eq(objectIdentityFacets.externalId, candidate.externalId));
-        if (alternatives.length === 0) return undefined;
-        return and(eq(objectIdentityFacets.kind, candidate.kind), or(...alternatives));
-      })
-      .filter((condition): condition is NonNullable<typeof condition> => Boolean(condition));
-    if (facetConditions.length === 0) return result;
-
-    const rows = await db
-      .select({
-        kind: objectIdentityFacets.kind,
-        normalizedValue: objectIdentityFacets.normalizedValue,
-        externalId: objectIdentityFacets.externalId,
-        linkedUserId: objectIdentityFacets.linkedUserId,
-        entityId: entities.id,
-        canonicalName: entities.canonicalName,
-        aliases: entities.aliases,
-      })
-      .from(objectIdentityFacets)
-      .innerJoin(entities, eq(entities.id, objectIdentityFacets.entityId))
-      .where(
-        and(
-          eq(objectIdentityFacets.teamId, teamId),
-          eq(objectIdentityFacets.status, 'approved'),
-          eq(entities.teamId, teamId),
-          isNull(entities.mergedIntoId),
-          or(...facetConditions),
-        ),
-      );
-
-    for (const event of events) {
-      const eventCandidates = candidatesByEventId.get(event.id) ?? [];
-      const matches = rows.filter((row) =>
-        eventCandidates.some((candidate) => {
-          if (candidate.kind !== row.kind) return false;
-          if (candidate.kind === 'timeline_user')
-            return candidate.linkedUserId === row.linkedUserId;
-          const normalizedMatches =
-            candidate.normalizedValue !== undefined &&
-            candidate.normalizedValue === row.normalizedValue;
-          const externalMatches =
-            candidate.externalId !== undefined &&
-            candidate.externalId !== null &&
-            candidate.externalId === row.externalId;
-          return normalizedMatches || externalMatches;
-        }),
-      );
-      const byEntity = new Map<string, (typeof matches)[number]>();
-      for (const match of matches) byEntity.set(match.entityId, match);
-      const current = result.get(event.id);
-      if (!current) continue;
-      if (byEntity.size === 1) {
-        const match = byEntity.values().next().value;
-        if (!match) continue;
-        const aliases = Array.isArray(match.aliases)
-          ? (match.aliases as unknown[]).filter((v): v is string => typeof v === 'string')
-          : [];
-        result.set(event.id, {
-          ...current,
-          resolvedSenderObject: {
-            id: match.entityId,
-            canonicalName: match.canonicalName,
-            aliases,
-            linkedUserId: match.linkedUserId,
-          },
-          senderResolutionStatus: 'resolved',
-        });
-      } else if (byEntity.size > 1) {
-        result.set(event.id, { ...current, senderResolutionStatus: 'ambiguous' });
-      }
-    }
-    return result;
-  }
-
   async function senderFilterCondition(filters: {
     personObjectId?: string;
     senderHandle?: string;
@@ -1386,7 +1254,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         handleConditions.push(
           and(
             eq(rawEvents.source, 'email'),
-            sql`${emailMetadataSql()} = ${normalizeIdentityFacet('email', handle)}`,
+            sql`${emailSenderAddressSql()} = ${normalizeIdentityFacet('email', handle)}`,
           ),
         );
       }
@@ -1431,7 +1299,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
           personConditions.push(
             and(
               eq(rawEvents.source, 'email'),
-              sql`${emailMetadataSql()} = ${facet.normalizedValue}`,
+              sql`${emailSenderAddressSql()} = ${facet.normalizedValue}`,
             ),
           );
         }
@@ -1593,34 +1461,23 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     };
   }
 
+  // Bumped by every visibility change and by its point delete; see the embed
+  // worker's marker write.
+  const nextVisibilityGeneration = sql`jsonb_build_object('visibility_generation', COALESCE((${rawEvents.sourceMetadata} ->> 'visibility_generation')::int, 0) + 1)`;
+
   async function deleteRawEventEmbeddingPoints(rawEventId: string): Promise<void> {
     try {
       const factRows = await db
         .select({ id: factsTable.id })
         .from(factsTable)
         .where(and(eq(factsTable.teamId, teamId), eq(factsTable.rawEventId, rawEventId)));
-      const activeModel = TIMELINE_MODELS.embedding.id;
-      const models = [...new Set([activeModel, 'openai/text-embedding-3-small'])];
-      const client = getQdrantClient();
-      for (const model of models) {
-        await client.deletePointsForSource({ teamId, scope: 'event', sourceId: rawEventId, model });
-        for (const fact of factRows) {
-          await client.deletePointsForSource({
-            teamId,
-            scope: 'fact',
-            sourceId: fact.id,
-            model,
-          });
-        }
-      }
-      const legacyPointIds = models.flatMap((model) => [
-        buildPointId('event', rawEventId, model),
-        ...factRows.map((f) => buildPointId('fact', f.id, model)),
+      await deleteSourcePoints(teamId, [
+        { scope: 'event', sourceId: rawEventId },
+        ...factRows.map((fact) => ({ scope: 'fact' as const, sourceId: fact.id })),
       ]);
-      await client.deletePoints(legacyPointIds);
-    } catch {
-      // Visibility updates are authoritative in Postgres. Qdrant cleanup is
-      // best-effort; the DB visibility filter still gates hydrated results.
+    } catch (err) {
+      // Postgres visibility is authoritative and still gates hydrated results.
+      log.warn({ err, teamId, rawEventId }, 'raw event vector cleanup failed');
     }
   }
 
@@ -1651,13 +1508,16 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     userId,
     ensureMember,
     requireTeamMember,
-  });
-
-  const mcpScope = createMcpScope({
-    db,
-    teamId,
-    userId,
-    ensureMember,
+    createObjectInTransaction: (tx, postCommit, input): Promise<{ id: string }> =>
+      createObject(
+        tx,
+        {
+          ...withTeam(tx, teamId, userId),
+          postCommitDb: postCommit.db,
+          postCommitEffects: postCommit.effects,
+        },
+        input,
+      ),
   });
 
   const mcpOAuthScope = createMcpOAuthScope({
@@ -1715,19 +1575,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     ...(billingProvider ? { provider: billingProvider } : {}),
   });
 
-  async function withSearchEmbeddingBilling<T>(fn: () => Promise<T>): Promise<T> {
-    if (getBillingContext()) return fn();
-    return runWithBillingContext(
-      {
-        db,
-        teamId,
-        userId,
-        operationClass: 'embedding',
-        source: 'search',
-      },
-      fn,
-    );
-  }
+  const semanticSearch = createSemanticSearch({ db, teamId, userId }, deps);
 
   const jobRecoveryScope = createJobRecoveryScope({
     db,
@@ -1761,334 +1609,6 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     upsertMomentPresentation: upsertTimelineMomentPresentation,
   } = createTimelineMomentPresentationCache({ db, teamId, ensureMember });
 
-  function pushTimelineImpact(
-    map: Map<string, TimelineImpactItem[]>,
-    rawEventId: string | null | undefined,
-    item: Omit<TimelineImpactItem, 'sourceEventId'>,
-  ) {
-    if (!rawEventId) return;
-    const existing = map.get(rawEventId) ?? [];
-    const next: TimelineImpactItem = { ...item, sourceEventId: rawEventId };
-    const key = `${next.kind}:${next.label}:${next.href ?? ''}:${next.status ?? ''}`;
-    if (
-      !existing.some(
-        (candidate) =>
-          `${candidate.kind}:${candidate.label}:${candidate.href ?? ''}:${candidate.status ?? ''}` ===
-          key,
-      )
-    ) {
-      existing.push(next);
-    }
-    map.set(rawEventId, existing);
-  }
-
-  function objectMergeSuggestionHref(itemId: string, proposedPayload: unknown): string | null {
-    if (!UUID_RE.test(itemId)) return null;
-    const payload =
-      proposedPayload && typeof proposedPayload === 'object'
-        ? (proposedPayload as { objectIds?: unknown; survivorId?: unknown })
-        : null;
-    const ids = Array.isArray(payload?.objectIds)
-      ? payload.objectIds.filter((value): value is string => typeof value === 'string')
-      : [];
-    const objectIds = ids.filter((id) => UUID_RE.test(id));
-    if (objectIds.length < 2) return null;
-    const survivorId = typeof payload?.survivorId === 'string' ? payload.survivorId : null;
-    const orderedIds =
-      survivorId && UUID_RE.test(survivorId) && objectIds.includes(survivorId)
-        ? [survivorId, ...objectIds.filter((id) => id !== survivorId)]
-        : objectIds;
-    return `/app/objects/merge?ids=${orderedIds.join(',')}&suggestionItemId=${itemId}`;
-  }
-
-  async function listTimelineImpactItems(
-    rawEventIds: string[],
-  ): Promise<Record<string, TimelineImpactItem[]>> {
-    const ids = [...new Set(rawEventIds.filter((id) => UUID_RE.test(id)))];
-    if (ids.length === 0) return {};
-    await ensureMember();
-
-    const impact = new Map<string, TimelineImpactItem[]>();
-    const suggestionVisibility = and(
-      eq(agentSuggestions.teamId, teamId),
-      or(
-        eq(agentSuggestions.visibility, 'team'),
-        and(
-          eq(agentSuggestions.visibility, 'private'),
-          eq(agentSuggestions.visibilityOwnerUserId, userId),
-        ),
-        and(
-          eq(agentSuggestions.visibility, 'specific_users'),
-          sql`${userId}::uuid = ANY(${agentSuggestions.visibilityUserIds})`,
-        ),
-      ),
-    );
-    const documentVisibility = or(
-      eq(documents.visibility, 'team'),
-      and(eq(documents.visibility, 'private'), eq(documents.ownerUserId, userId)),
-      and(
-        eq(documents.visibility, 'specific_users'),
-        sql`${userId}::uuid = ANY(${documents.visibilityUserIds})`,
-      ),
-    );
-    const calendarVisibility = or(
-      eq(calendarEvents.visibility, 'team'),
-      and(eq(calendarEvents.visibility, 'private'), eq(calendarEvents.createdByUserId, userId)),
-      and(
-        eq(calendarEvents.visibility, 'specific_users'),
-        sql`${userId}::uuid = ANY(${calendarEvents.visibilityUserIds})`,
-      ),
-    );
-    const outputVisibility = and(
-      or(
-        eq(reconciliationOutputs.visibility, 'team'),
-        and(
-          eq(reconciliationOutputs.visibility, 'private'),
-          eq(reconciliationOutputs.visibilityOwnerUserId, userId),
-        ),
-        and(
-          eq(reconciliationOutputs.visibility, 'specific_users'),
-          sql`${userId}::uuid = ANY(${reconciliationOutputs.visibilityUserIds})`,
-        ),
-      ),
-      or(
-        eq(reconciliationOutputs.visibilityFloor, 'team'),
-        and(
-          eq(reconciliationOutputs.visibilityFloor, 'private'),
-          eq(reconciliationOutputs.visibilityFloorOwnerUserId, userId),
-        ),
-        and(
-          eq(reconciliationOutputs.visibilityFloor, 'specific_users'),
-          sql`${userId}::uuid = ANY(${reconciliationOutputs.visibilityFloorUserIds})`,
-        ),
-      ),
-    );
-    const sourceRefIdList = sql.join(
-      ids.map((id) => sql`${id}`),
-      sql`, `,
-    );
-    const outputCitesRequestedRawEvent = sql`EXISTS (
-      SELECT 1
-      FROM jsonb_array_elements(${reconciliationOutputs.sourceRefs}) AS source_ref
-      WHERE source_ref ->> 'rawEventId' IN (${sourceRefIdList})
-    )`;
-
-    const [suggestionRows, documentRows, calendarRows, outputRows] = await Promise.all([
-      db
-        .select({
-          rawEventId: agentSuggestionEvidence.rawEventId,
-          suggestionId: agentSuggestions.id,
-          itemId: agentSuggestionItems.id,
-          suggestionStatus: agentSuggestions.status,
-          itemStatus: agentSuggestionItems.status,
-          targetKind: agentSuggestionItems.targetKind,
-          targetId: agentSuggestionItems.targetId,
-          resultId: agentSuggestionItems.resultId,
-          title: agentSuggestionItems.title,
-          proposedPayload: agentSuggestionItems.proposedPayload,
-          boardItemBoardId: boardItems.boardId,
-        })
-        .from(agentSuggestionEvidence)
-        .innerJoin(agentSuggestions, eq(agentSuggestionEvidence.suggestionId, agentSuggestions.id))
-        .innerJoin(agentSuggestionItems, eq(agentSuggestionItems.suggestionId, agentSuggestions.id))
-        .leftJoin(
-          boardItems,
-          and(
-            eq(boardItems.teamId, teamId),
-            or(
-              eq(boardItems.id, agentSuggestionItems.targetId),
-              eq(boardItems.id, agentSuggestionItems.resultId),
-            ),
-          ),
-        )
-        .where(
-          and(
-            eq(agentSuggestionEvidence.teamId, teamId),
-            inArray(agentSuggestionEvidence.rawEventId, ids),
-            suggestionVisibility,
-          ),
-        ),
-      db
-        .select({
-          rawEventId: documentVersions.sourceEventId,
-          documentId: documents.id,
-          documentName: documents.name,
-          documentMetadata: documents.metadata,
-          fileKind: documents.fileKind,
-          contentType: documentVersions.contentType,
-          status: documentVersions.processingStatus,
-        })
-        .from(documentVersions)
-        .innerJoin(documents, eq(documentVersions.documentId, documents.id))
-        .where(
-          and(
-            eq(documentVersions.teamId, teamId),
-            inArray(documentVersions.sourceEventId, ids),
-            isNull(documents.deletedAt),
-            documentVisibility,
-          ),
-        ),
-      db
-        .select({
-          id: calendarEvents.id,
-          title: calendarEvents.title,
-          startAt: calendarEvents.startAt,
-          scheduledRawEventId: calendarEvents.scheduledRawEventId,
-          startAtRawEventId: calendarEvents.startAtRawEventId,
-        })
-        .from(calendarEvents)
-        .where(
-          and(
-            eq(calendarEvents.teamId, teamId),
-            isNull(calendarEvents.deletedAt),
-            or(
-              inArray(calendarEvents.scheduledRawEventId, ids),
-              inArray(calendarEvents.startAtRawEventId, ids),
-            ),
-            calendarVisibility,
-          ),
-        ),
-      db
-        .select({
-          outputId: reconciliationOutputs.id,
-          targetKind: reconciliationOutputs.targetKind,
-          operation: reconciliationOutputs.operation,
-          targetId: reconciliationOutputs.targetId,
-          status: reconciliationOutputs.status,
-          payload: reconciliationOutputs.payload,
-          sourceRefs: reconciliationOutputs.sourceRefs,
-        })
-        .from(reconciliationOutputs)
-        .where(
-          and(
-            eq(reconciliationOutputs.teamId, teamId),
-            eq(reconciliationOutputs.outputKind, 'direct_write'),
-            eq(reconciliationOutputs.status, 'applied'),
-            outputVisibility,
-            outputCitesRequestedRawEvent,
-          ),
-        ),
-    ]);
-
-    for (const row of suggestionRows) {
-      const kind: TimelineImpactKind =
-        row.targetKind === 'calendar_event'
-          ? 'calendar'
-          : row.targetKind === 'board_membership' || row.targetKind === 'board_item_update'
-            ? 'board'
-            : row.targetKind === 'identity_facet' ||
-                row.targetKind === 'object_note' ||
-                row.targetKind === 'object_relationship' ||
-                row.targetKind === 'object_merge'
-              ? 'object'
-              : row.targetKind;
-      const objectMemoryTarget =
-        row.targetKind === 'identity_facet' ||
-        row.targetKind === 'object_note' ||
-        row.targetKind === 'object_relationship';
-      const targetId = objectMemoryTarget
-        ? (row.targetId ?? row.resultId)
-        : (row.resultId ?? row.targetId);
-      let href =
-        kind === 'calendar'
-          ? '/app/calendar'
-          : targetId
-            ? `/app/objects/${targetId}`
-            : '/app/approvals';
-      if (kind === 'board') {
-        const payload =
-          row.proposedPayload && typeof row.proposedPayload === 'object'
-            ? (row.proposedPayload as Record<string, unknown>)
-            : {};
-        const boardId =
-          row.boardItemBoardId ??
-          (typeof payload.boardId === 'string' && payload.boardId.length > 0
-            ? payload.boardId
-            : null);
-        const itemId = row.resultId ?? row.targetId;
-        href = boardId
-          ? `/app/boards/${boardId}${itemId ? `?item=${itemId}` : ''}`
-          : '/app/approvals';
-      }
-      if (
-        row.targetKind === 'object_merge' &&
-        (row.itemStatus === 'pending' || row.itemStatus === 'failed')
-      ) {
-        href = objectMergeSuggestionHref(row.itemId, row.proposedPayload) ?? '/app/approvals';
-      }
-      pushTimelineImpact(impact, row.rawEventId, {
-        kind,
-        label: row.title,
-        href,
-        status: row.itemStatus === 'pending' ? 'pending' : row.suggestionStatus,
-      });
-      if (row.itemStatus === 'pending') {
-        pushTimelineImpact(impact, row.rawEventId, {
-          kind: 'approval',
-          label: row.title,
-          href: '/app/approvals',
-          status: 'pending',
-        });
-      }
-    }
-
-    for (const row of documentRows) {
-      pushTimelineImpact(impact, row.rawEventId, {
-        kind: 'document',
-        label: documentPresentation({
-          name: row.documentName,
-          contentType: row.contentType,
-          metadata:
-            typeof row.documentMetadata === 'object' && row.documentMetadata !== null
-              ? (row.documentMetadata as Record<string, unknown>)
-              : {},
-          fileKind: row.fileKind,
-        }).displayTitle,
-        href: `/app/documents/${row.documentId}`,
-        status: row.status,
-      });
-    }
-
-    for (const row of calendarRows) {
-      const date = row.startAt.toISOString().slice(0, 10);
-      const href = `/app/calendar?date=${date}&view=day`;
-      pushTimelineImpact(impact, row.scheduledRawEventId, {
-        kind: 'calendar',
-        label: row.title,
-        href,
-        status: 'scheduled',
-      });
-      pushTimelineImpact(impact, row.startAtRawEventId, {
-        kind: 'calendar',
-        label: row.title,
-        href,
-        status: 'event',
-      });
-    }
-
-    for (const row of outputRows) {
-      const payload = metadataObject(row.payload);
-      const label =
-        metadataString(payload, 'canonical_name') ??
-        metadataString(payload, 'title') ??
-        metadataString(payload, 'system_event_kind') ??
-        row.targetKind;
-      const kind = directOutputImpactKind(row.targetKind, payload);
-      const href = directOutputImpactHref(row.targetKind, row.targetId, payload);
-      for (const rawEventId of sourceRefRawEventIds(row.sourceRefs)) {
-        if (!ids.includes(rawEventId)) continue;
-        pushTimelineImpact(impact, rawEventId, {
-          kind,
-          label,
-          href,
-          status: row.operation,
-        });
-      }
-    }
-
-    return Object.fromEntries(impact);
-  }
-
   const objectScope = createObjectScope(db, core);
   const conversationSurfaceScope = createConversationSurfaceScope(db, core);
   const boardScope = createBoardScope({ db, scope: core, objects: objectScope });
@@ -2101,6 +1621,11 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     objects: objectScope,
     boards: boardScope,
     calendar: calendarScope,
+    recordMaintenanceWorker: Boolean(
+      deps.recordMaintenanceWorker && deps.skipMembershipCheck && userId === NIL_UUID,
+    ),
+    systemObjects: (): ObjectScope =>
+      withTeam(db, teamId, NIL_UUID, { skipMembershipCheck: true }).objects,
     ...(deps.chatStructured ? { chatStructured: deps.chatStructured } : {}),
     ...(deps.beforeSuggestionApply ? { beforeApplyItem: deps.beforeSuggestionApply } : {}),
     acceptance:
@@ -2117,17 +1642,17 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     db,
     scope: core,
     calendar: calendarScope,
-    listEventsForMomentLookups,
-    listTeamEventsForMomentLookup,
-    getTimezone: async () => (await calendarScope.getCalendarSettings()).defaultTimezone,
+    getMomentsByPublicIds,
+    teamMomentPublicIdsExisting,
   });
 
   const guardedScope = {
     ...core,
+    guests: createGuestAccessScope(db, teamId, userId, () => ensureMember('admin')),
     timeline: {
       /** Internal recovery metadata, never a user-visible event read. */
       async getEmailIngestRecoveryState(id: string) {
-        if (!deps.emailIngestRecovery || userId !== '00000000-0000-0000-0000-000000000000') {
+        if (!deps.emailIngestRecovery || userId !== NIL_UUID) {
           throw new Error('Email ingest recovery requires the system principal');
         }
         const [row] = await db
@@ -2235,21 +1760,42 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         }
 
         const updated = await db.transaction(async (tx) => {
+          const restrictImport = existing.source === 'integration' && input.visibility !== 'team';
+          if (restrictImport) await lockBoardImports(tx, teamId);
           const updatedRows = await tx
             .update(rawEvents)
             .set({
               visibility: input.visibility,
               visibilityUserIds,
-              sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${JSON.stringify(
-                {
-                  visibility_changed_at: new Date().toISOString(),
-                },
-              )}::jsonb`,
+              // The stored points carry the old audience, so the row is no
+              // longer indexed until the re-embed lands. Dropping the marker
+              // (and a legacy visibility skip) keeps a failed re-embed in the
+              // orphan reconciler's recovery set.
+              sourceMetadata: sql`(CASE
+                WHEN COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) ->> 'embedding_skipped_reason' LIKE 'visibility=%'
+                  THEN COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'embedding_skipped_at' - 'embedding_skipped_reason'
+                ELSE COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb)
+              END - 'embedded_at') || ${JSON.stringify({
+                visibility_changed_at: new Date().toISOString(),
+              })}::jsonb || ${nextVisibilityGeneration}`,
             })
             .where(and(eq(rawEvents.id, id), eq(rawEvents.teamId, teamId)))
             .returning();
           const row = updatedRows[0];
           if (!row) return null;
+
+          if (restrictImport) {
+            await tx
+              .update(boardImportLinks)
+              .set({ state: 'paused' })
+              .where(
+                and(
+                  eq(boardImportLinks.teamId, teamId),
+                  eq(boardImportLinks.sourceEventId, id),
+                  eq(boardImportLinks.state, 'active'),
+                ),
+              );
+          }
 
           await tx.insert(auditLog).values({
             teamId,
@@ -2272,28 +1818,64 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
               source: row.source,
             },
           });
+          await invalidateTimelineSourceFacets(tx, teamId);
           return row;
         });
         if (!updated) return null;
 
-        if (existing.visibility === 'team' && updated.visibility !== 'team') {
+        // Vector payloads carry the audience. A narrowed or re-targeted audience
+        // drops the old points now so a permissive payload cannot outlive the
+        // change; the re-embed below writes points with the new audience.
+        if (updated.visibility !== 'team') {
           await deleteRawEventEmbeddingPoints(id);
+          // A job that found its points before this delete may mark the row
+          // indexed before or after it; the points are gone either way. Clear
+          // the marker and advance the generation, which the embed worker's
+          // marker write requires unchanged since its point check.
+          await db
+            .update(rawEvents)
+            .set({
+              sourceMetadata: sql`(COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'embedded_at') || ${nextVisibilityGeneration}`,
+            })
+            .where(and(eq(rawEvents.id, id), eq(rawEvents.teamId, teamId)));
+        }
+        if (!isBillingEnrichmentDeferred(updated.sourceMetadata)) {
+          await (deps.enqueueRawEventEmbed ?? enqueueRawEventEmbed)({
+            teamId,
+            rawEventId: id,
+          }).catch(() => {
+            // Postgres visibility still gates hydrated results. The update
+            // above cleared `embedded_at`, so the orphan reconciler re-embeds
+            // an admitted row; deferred rows wait for the accepted-source flush.
+          });
+          // Fact points carry the event's audience too: a narrowing deleted
+          // them above, and a widening left their restricted payloads behind.
+          const factRows = await db
+            .select({ id: factsTable.id })
+            .from(factsTable)
+            .where(and(eq(factsTable.teamId, teamId), eq(factsTable.rawEventId, id)));
+          for (const fact of factRows) {
+            await (deps.enqueueFactEmbed ?? enqueueFactEmbed)({
+              teamId,
+              rawEventId: id,
+              factId: fact.id,
+            }).catch((err: unknown) => {
+              log.warn(
+                { err, teamId, rawEventId: id, factId: fact.id },
+                'fact re-embed enqueue failed',
+              );
+            });
+          }
+        }
+        if (existing.visibility === 'team' && updated.visibility !== 'team') {
           await invalidateObjectSummariesForRawEvent(db, core, id, {
             trigger: 'raw_event_visibility_hidden',
           });
         } else if (
           existing.visibility !== 'team' &&
           updated.visibility === 'team' &&
-          !billingEnrichmentDeferred(updated.sourceMetadata)
+          !isBillingEnrichmentDeferred(updated.sourceMetadata)
         ) {
-          await (deps.enqueueRawEventEmbed ?? enqueueRawEventEmbed)({
-            teamId,
-            rawEventId: id,
-          }).catch(() => {
-            // The row is already visible in Postgres; the accepted-source flush
-            // embeds it after admission. A Redis miss on an already-admitted
-            // row is recovered by the orphan reconciler.
-          });
           await invalidateObjectSummariesForRawEvent(
             db,
             core,
@@ -2319,7 +1901,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
           sourceMetadata: unknown;
         }[],
       ) {
-        return resolveSenderContexts(events);
+        return resolveSenderContexts(db, teamId, events);
       },
 
       async currentUserIdentityContext() {
@@ -2409,11 +1991,34 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         };
       },
 
-      listImpactItems: listTimelineImpactItems,
+      async listImpactItems(rawEventIds: string[]) {
+        if (!rawEventIds.some((id) => UUID_RE.test(id))) return {};
+        await ensureMember();
+        return listTimelineImpactItems(db, { teamId, userId }, rawEventIds);
+      },
 
       listArtifactClusters: listTimelineArtifactClusters,
 
       listEvidencePackArtifactClusters,
+      async importTargets(ids: string[], sharedOnly: boolean) {
+        await ensureMember();
+        return importTargetsForEvents(
+          db,
+          { teamId, userId },
+          ids.filter((id) => UUID_RE.test(id)),
+          sharedOnly,
+        );
+      },
+      async relatedWork(ids: string[], sharedOnly: boolean, objectId?: string) {
+        await ensureMember();
+        const scope = { teamId, userId };
+        const imports = objectId ? await importedWorkEvents(db, scope, objectId, sharedOnly) : [];
+        const references = await relatedWorkReferences(db, scope, [...imports, ...ids], sharedOnly);
+        return [
+          ...imports.map((id) => ({ id, reason: 'Imported source record' })),
+          ...references.map(({ event, reason }) => ({ id: event.id, reason })),
+        ];
+      },
       resolveEvidenceObjectIds,
 
       async rankEvidencePackSupportByStoredVectors(
@@ -2460,12 +2065,22 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
 
       listEventsForMomentLookup,
 
+      listMomentsPage,
+      getMomentsByPublicIds,
+      getMomentByPublicId,
+      getMoment,
+      getMomentForEvent,
+      listMomentEvents,
+      listMomentEventIds,
+      listMomentsForEvents,
+
       listMomentPresentations: listTimelineMomentPresentations,
 
       upsertMomentPresentation: upsertTimelineMomentPresentation,
 
       listEventsPage,
       listAllEventsInWindow,
+      listEventsArrivedInWindow,
       getEvent,
 
       /**
@@ -2899,7 +2514,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
           .limit(1);
         const event = eventRows[0];
         if (!event) return null;
-        const senderMap = await resolveSenderContexts([event]);
+        const senderMap = await resolveSenderContexts(db, teamId, [event]);
         const senderInfo = senderMap.get(event.id);
         if (event.visibility !== 'team') {
           await recordScopedReadAudit(db, {
@@ -3071,7 +2686,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
                 )
                 .orderBy(desc(rawEvents.occurredAt))
             : [];
-        const senderMap = await resolveSenderContexts(eventRows);
+        const senderMap = await resolveSenderContexts(db, teamId, eventRows);
 
         const visibleEventIds = new Set(eventRows.map((e) => e.id));
         const visibleFacts = factRows.filter((f) => visibleEventIds.has(f.rawEventId));
@@ -3145,28 +2760,15 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
        */
       async embedEventQuery(query: string): Promise<number[]> {
         await ensureMember();
-        const embedFn = deps.embed ?? defaultEmbed;
-        const { vector } = await withSearchEmbeddingBilling(() => embedFn({ text: query }));
-        return vector;
+        return semanticSearch.embedQuery(query);
       },
 
       async searchEvents(input: SearchEventsInput): Promise<SearchEventResult[]> {
         await ensureMember();
         const balanced = balancedRanking(input, input.eventIds !== undefined);
         const rankingNow = input.rankingNow ?? new Date();
-        const embedFn = deps.embed ?? defaultEmbed;
-        const searchFn =
-          deps.qdrantSearch ??
-          (async (tId, uId, vector, opts) => {
-            const client = getQdrantClient();
-            return client.search(tId, uId, vector, opts);
-          });
-
-        const vector =
-          input.queryVector ??
-          (await withSearchEmbeddingBilling(
-            async () => (await embedFn({ text: input.query })).vector,
-          ));
+        const searchFn = semanticSearch.search;
+        const vector = input.queryVector ?? (await semanticSearch.embedQuery(input.query));
         if (input.source && input.senderSource && input.source !== input.senderSource) return [];
         if (input.eventIds?.length === 0) return [];
 
@@ -3188,7 +2790,15 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         if (input.sourceKind) {
           searchOpts.sourceKind = input.sourceKind;
         } else {
-          searchOpts.sourceKind = ['raw_event', 'fact', 'doc_chunk', 'meeting_chunk'];
+          // Integration events embed as `integration_event`; leaving them out
+          // hides every connected tool from default timeline search.
+          searchOpts.sourceKind = [
+            'raw_event',
+            'integration_event',
+            'fact',
+            'doc_chunk',
+            'meeting_chunk',
+          ];
           searchOpts.fileKinds = ['captured'];
         }
 
@@ -3279,7 +2889,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         // method runs, so the visibility filter can't drift across the two
         // call sites.
         const accessibleEvents = await getEventsByIdsImpl(orderedEventIds);
-        const senderMap = await resolveSenderContexts(accessibleEvents);
+        const senderMap = await resolveSenderContexts(db, teamId, accessibleEvents);
         const eventMap = new Map<string, (typeof accessibleEvents)[number]>();
         for (const ev of accessibleEvents) eventMap.set(ev.id, ev);
         const accessibleEventIds = accessibleEvents.map((event) => event.id);
@@ -3339,10 +2949,15 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
                   teamId: meetingTranscriptChunks.teamId,
                 })
                 .from(meetingTranscriptChunks)
+                // Transcript text follows the meeting's audience, not only the
+                // parent event's: revalidate it before it becomes a snippet.
+                .innerJoin(meetings, eq(meetings.id, meetingTranscriptChunks.meetingId))
                 .where(
                   and(
                     inArray(meetingTranscriptChunks.id, allMeetingChunkIds),
                     eq(meetingTranscriptChunks.teamId, teamId),
+                    eq(meetings.teamId, teamId),
+                    meetingVisibleToUser(userId),
                   ),
                 )
             : [];
@@ -3352,6 +2967,9 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         for (const eventId of orderedEventIds) {
           const ev = eventMap.get(eventId);
           if (!ev) continue;
+          if (input.source && ev.source !== input.source) continue;
+          if (input.from && ev.occurredAt < input.from) continue;
+          if (input.to && ev.occurredAt >= input.to) continue;
           const senderInfo = senderMap.get(ev.id);
           if (
             !usedSqlSenderFilter &&
@@ -3432,23 +3050,50 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         operation?: QdrantOperationContext;
         query: string;
         objectId?: string;
+        updatedAfter?: Date;
+        updatedBefore?: Date;
+        excludeArchived?: boolean;
+        useObjectUpdatedAt?: boolean;
+        onCandidateLimitReached?: () => void;
         limit?: number;
       }): Promise<SearchObjectNoteResult[]> {
         await ensureMember();
-        const embedFn = deps.embed ?? defaultEmbed;
-        const searchFn =
-          deps.qdrantSearch ??
-          (async (tId, uId, vector, opts) => {
-            const client = getQdrantClient();
-            return client.search(tId, uId, vector, opts);
-          });
-
         const limit = Math.min(Math.max(input.limit ?? 10, 1), 20);
-        const { vector } = await withSearchEmbeddingBilling(() => embedFn({ text: input.query }));
-        const hits = await searchFn(teamId, userId, vector, {
+        const objectConditions = [
+          eq(entities.teamId, teamId),
+          isNull(entities.mergedIntoId),
+          input.objectId ? eq(entities.id, input.objectId) : undefined,
+          input.excludeArchived ? isNull(entities.archivedAt) : undefined,
+          input.updatedAfter ? gte(entities.updatedAt, input.updatedAfter) : undefined,
+          input.updatedBefore ? lt(entities.updatedAt, input.updatedBefore) : undefined,
+        ];
+        let objectIds: string[] | undefined;
+        if (input.updatedAfter || input.updatedBefore) {
+          const objectLimit = 500;
+          const eligibleObjects = await db
+            .selectDistinct({ id: entities.id, updatedAt: entities.updatedAt })
+            .from(entities)
+            .innerJoin(
+              objectNotes,
+              and(
+                eq(objectNotes.entityId, entities.id),
+                eq(objectNotes.teamId, teamId),
+                isNull(objectNotes.deletedAt),
+              ),
+            )
+            .where(and(...objectConditions))
+            .orderBy(desc(entities.updatedAt), entities.id)
+            .limit(objectLimit + 1);
+          if (!eligibleObjects.length) return [];
+          if (eligibleObjects.length > objectLimit) input.onCandidateLimitReached?.();
+          objectIds = eligibleObjects.slice(0, objectLimit).map((object) => object.id);
+        }
+        const vector = await semanticSearch.embedQuery(input.query);
+        const hits = await semanticSearch.search(teamId, userId, vector, {
           limit: limit * 3,
           operation: input.operation ?? {},
           sourceKind: 'object_note',
+          ...(objectIds ? { objectIds } : {}),
         });
 
         const orderedNoteIds: string[] = [];
@@ -3471,7 +3116,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
             noteId: objectNotes.id,
             objectId: objectNotes.entityId,
             body: objectNotes.body,
-            updatedAt: objectNotes.updatedAt,
+            updatedAt: input.useObjectUpdatedAt ? entities.updatedAt : objectNotes.updatedAt,
             objectName: entities.canonicalName,
             objectType: entities.type,
           })
@@ -3481,8 +3126,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
             and(
               eq(objectNotes.teamId, teamId),
               isNull(objectNotes.deletedAt),
-              isNull(entities.mergedIntoId),
-              input.objectId ? eq(objectNotes.entityId, input.objectId) : undefined,
+              ...objectConditions,
               inArray(objectNotes.id, orderedNoteIds),
             ),
           );
@@ -3575,6 +3219,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     objects: objectScope,
     conversations: conversationSurfaceScope,
     boards: boardScope,
+    boardImports: createBoardImportScope(db, core),
     boardQualification: createBoardQualificationScope(
       db,
       core,
@@ -3586,7 +3231,6 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     engineMaintenance: createEngineMaintenanceScope(db, core),
     reconciliation: createReconciliationScope({ db, scope: core }),
     integrations: integrationScope,
-    mcp: mcpScope,
     mcpOAuth: mcpOAuthScope,
     mcpOutbound: mcpOutboundScope,
     evaluationTracing: createEvaluationTracingScope({ db, teamId, userId, ensureMember }),
@@ -3602,10 +3246,28 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
       ...(deps.websitePrincipal ? { principal: deps.websitePrincipal } : {}),
     }),
     billing: billingScope,
-    lifecycle: createTeamLifecycleScope(db, teamId, userId, deps.skipMembershipCheck === true),
+    lifecycle: createTeamLifecycleScope(db, core, {
+      system: deps.skipMembershipCheck === true,
+      integrationsFor: (tx, actorUserId): ReturnType<LifecycleIntegrationCleanup> =>
+        withTeam(tx, teamId, actorUserId, { skipMembershipCheck: true }).integrations,
+    }),
     billingOperator: createBillingOperatorScope({ db, teamId }),
     calendar: calendarScope,
     jobRecovery: jobRecoveryScope,
+    handoffs: createHandoffScope(db, teamId, userId, ensureMember),
+    updates: createUpdateScope({ db, teamId, userId, ensureMember }),
+    updatePreferences: createUpdatePreferencesScope(db, teamId, userId, ensureMember),
+    savedViews: createSavedWorkViewScope({
+      db,
+      teamId,
+      userId,
+      ensureMember,
+      objects: objectScope,
+      boards: boardScope,
+      calendar: calendarScope,
+      suggestions: suggestionScope,
+    }),
+    sourceHealth: createSourceHealthScope(db, teamId, userId, ensureMember),
     audit: auditScope,
     telegram: telegramScope,
   };

@@ -2,15 +2,13 @@ import { auditLog, ingestWebhookCredentials, ingestWebhooks } from '@timeline/db
 import { TIMELINE_EVENT_CLASSES } from '@timeline/shared/event-class';
 import * as ingestWebhookKeys from '@timeline/shared/ingest-webhooks';
 import { childLogger } from '@timeline/shared/logger';
-import { withTeam } from '@timeline/shared/team-scope';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { withRouteScope } from '@/lib/route-scope';
 import { reportCaughtError } from '@/lib/sentry-report';
 
 export const runtime = 'nodejs';
@@ -25,31 +23,9 @@ const createSchema = z.object({
 
 const log = childLogger('web:ingest-webhooks');
 
-interface AdminGateOk {
-  session: { user: { id: string } };
-  active: { teamId: string };
-}
-
-type AdminGate = { error: Response; session?: never; active?: never } | AdminGateOk;
-
-async function requireAdmin(): Promise<AdminGate> {
-  const session = await auth();
-  if (!session?.user.id)
-    return { error: NextResponse.json({ error: 'unauthorized' }, { status: 401 }) };
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return { error: NextResponse.json({ error: 'no_team' }, { status: 400 }) };
-  const scope = withTeam(db, active.teamId, session.user.id);
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    return { error: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
-  }
-  return { session, active };
-}
-
 export async function GET(): Promise<Response> {
-  const gate = await requireAdmin();
-  if ('error' in gate) return gate.error;
+  const gate = await withRouteScope({ role: 'admin' });
+  if (gate instanceof Response) return gate;
   const rows = await db
     .select({
       webhook: ingestWebhooks,
@@ -63,7 +39,7 @@ export async function GET(): Promise<Response> {
         isNull(ingestWebhookCredentials.revokedAt),
       ),
     )
-    .where(eq(ingestWebhooks.teamId, gate.active.teamId))
+    .where(eq(ingestWebhooks.teamId, gate.teamId))
     .orderBy(desc(ingestWebhooks.createdAt), desc(ingestWebhookCredentials.createdAt));
 
   const byId = new Map<
@@ -109,10 +85,10 @@ export async function GET(): Promise<Response> {
   return NextResponse.json({ webhooks: Array.from(byId.values()) });
 }
 
-// react-doctor-disable-next-line react-doctor/webhook-signature-risk -- This is the authenticated dashboard management route, not a provider webhook; requireAdmin gates it before parsing.
+// react-doctor-disable-next-line react-doctor/webhook-signature-risk -- This is the authenticated dashboard management route, not a provider webhook; withRouteScope gates it before parsing.
 export async function POST(req: Request): Promise<Response> {
-  const gate = await requireAdmin();
-  if ('error' in gate) return gate.error;
+  const gate = await withRouteScope({ role: 'admin' });
+  if (gate instanceof Response) return gate;
   const body: unknown = await req.json();
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
@@ -127,8 +103,8 @@ export async function POST(req: Request): Promise<Response> {
       const webhookRows = await tx
         .insert(ingestWebhooks)
         .values({
-          teamId: gate.active.teamId,
-          ownerUserId: gate.session.user.id,
+          teamId: gate.teamId,
+          ownerUserId: gate.userId,
           name: parsed.data.name,
           visibilityDefault: parsed.data.visibilityDefault,
           eventClass: parsed.data.eventClass,
@@ -140,9 +116,9 @@ export async function POST(req: Request): Promise<Response> {
       const credentialRows = await tx
         .insert(ingestWebhookCredentials)
         .values({
-          teamId: gate.active.teamId,
+          teamId: gate.teamId,
           webhookId: webhook.id,
-          createdByUserId: gate.session.user.id,
+          createdByUserId: gate.userId,
           keyHash: minted.hash,
           keyPrefix: minted.prefix,
         })
@@ -150,8 +126,8 @@ export async function POST(req: Request): Promise<Response> {
       const credential = credentialRows[0];
       if (!credential) throw new Error('credential_create_failed');
       await tx.insert(auditLog).values({
-        teamId: gate.active.teamId,
-        actorUserId: gate.session.user.id,
+        teamId: gate.teamId,
+        actorUserId: gate.userId,
         action: 'ingest_webhook.create',
         targetType: 'ingest_webhook',
         targetId: webhook.id,
@@ -162,13 +138,13 @@ export async function POST(req: Request): Promise<Response> {
       return { webhook, credential };
     })
     .catch((err: unknown) => {
-      log.error({ err, teamId: gate.active.teamId }, 'Failed to create ingest webhook');
+      log.error({ err, teamId: gate.teamId }, 'Failed to create ingest webhook');
       reportCaughtError(err, { surface: 'api', operation: 'create_ingest_webhook' });
       return null;
     });
   if (!created) return NextResponse.json({ error: 'create_failed' }, { status: 500 });
   trackProductEventBestEffort(
-    { kind: 'user', userId: gate.session.user.id, teamId: gate.active.teamId },
+    { kind: 'user', userId: gate.userId, teamId: gate.teamId },
     'integration_management_action_completed',
     { action: 'webhook_create', kind: 'custom_ingest_webhook' },
   );

@@ -21,7 +21,7 @@ await vi.mock(
   () => import('next/navigation'),
 );
 await vi.mock(
-  import.meta.resolve('@/lib/use-paginated-queries'),
+  import.meta.resolve('@/hooks/use-paginated-queries'),
   () => ({
     useFinishedJobsInfiniteQuery: () => ({
       data: undefined,
@@ -42,7 +42,7 @@ await vi.mock(
       refetch: vi.fn(),
     }),
   }),
-  () => import('@/lib/use-paginated-queries'),
+  () => import('@/hooks/use-paginated-queries'),
 );
 await vi.mock(
   import.meta.resolve('@timeline/shared/team-scope'),
@@ -78,7 +78,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fakes.auth.mockResolvedValue({ user: { id: 'user-1' } });
   fakes.resolveActiveTeam.mockResolvedValue({
-    active: { teamId: 'team-1', teamName: 'AuditAI' },
+    active: { teamId: 'team-1', teamName: 'CedarAI' },
   });
   fakes.requireMembership.mockResolvedValue('admin');
   fakes.getRecoverableJobQueue.mockResolvedValue({
@@ -114,13 +114,28 @@ describe('Job recovery page', () => {
   });
 
   it('tells members the queue is admins only without loading recovery jobs', async () => {
-    fakes.requireMembership.mockRejectedValue(new Error('Requires admin role'));
+    fakes.requireMembership.mockResolvedValue('member');
 
     const html = renderToStaticMarkup(await JobRecoveryPage({ searchParams: Promise.resolve({}) }));
 
     expect(html).toContain('Admins only');
     expect(html).toContain('Ask an admin to retry or dismiss failed processing.');
     expect(html).toContain('Back to Home');
+    expect(fakes.getRecoverableJobQueue).not.toHaveBeenCalled();
+  });
+
+  it('surfaces membership lookup failures instead of treating them as a member view', async () => {
+    fakes.requireMembership.mockRejectedValue(new Error('database unavailable'));
+
+    let caught: unknown;
+    try {
+      await JobRecoveryPage({ searchParams: Promise.resolve({}) });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toBe('database unavailable');
     expect(fakes.getRecoverableJobQueue).not.toHaveBeenCalled();
   });
 });

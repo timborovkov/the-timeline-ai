@@ -1,6 +1,8 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
+
+import { fakeListMomentsForEvents } from '#src/test/timeline-moments.js';
 const fakes = vi.hoisted(() => ({
   withTeam: vi.fn(),
   chatStructured: vi.fn(),
@@ -63,10 +65,13 @@ function makeEventBrief(index: number) {
 function makeScope(events: unknown[]) {
   return {
     requireMembership: vi.fn().mockResolvedValue('member'),
+    savedViews: { evaluate: vi.fn().mockResolvedValue([]) },
     timeline: {
       team: vi.fn().mockResolvedValue({ name: 'TestTeam' }),
       listAllEventsInWindow: vi.fn().mockResolvedValue(events),
-      listMomentPresentations: vi.fn().mockResolvedValue({}),
+      listMomentsForEvents: vi.fn(
+        fakeListMomentsForEvents(events as Parameters<typeof fakeListMomentsForEvents>[0]),
+      ),
     },
     suggestions: {
       getApprovalItemCounts: vi.fn().mockResolvedValue({ failed: 0, pending: 0 }),

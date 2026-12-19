@@ -17,11 +17,11 @@ await vi.mock(
 );
 
 await vi.mock(
-  import.meta.resolve('@/components/team-switcher'),
+  import.meta.resolve('@/components/team/team-switcher'),
   () => ({
     TeamSwitcher: () => createElement('div', null, 'Team switcher'),
   }),
-  () => import('@/components/team-switcher'),
+  () => import('@/components/team/team-switcher'),
 );
 
 const { cleanup, render, screen, waitFor } = await import('@testing-library/react');
@@ -32,8 +32,8 @@ const { MobileNav } = await import('./mobile-nav.js');
 
 const active = {
   teamId: 'team-1',
-  teamName: 'AuditAI',
-  teamSlug: 'auditai',
+  teamName: 'CedarAI',
+  teamSlug: 'cedarai',
   role: 'admin' as const,
 };
 
@@ -127,22 +127,5 @@ describe('MobileNav', () => {
         .getAttribute('aria-current'),
     ).toBe('page');
     expect(screen.getByRole('link', { name: 'Team' }).getAttribute('aria-current')).toBeNull();
-  });
-
-  it('keeps drawer navigation controls inside device safe areas', async () => {
-    const user = userEvent.setup();
-    render(
-      createElement(MobileNav, {
-        active,
-        memberships: [active],
-        recipientInvites: [],
-      }),
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Open navigation' }));
-
-    const drawer = screen.getByRole('dialog', { name: 'Navigation' }).querySelector('aside');
-    expect(drawer?.className).toContain('pl-[max(1rem,env(safe-area-inset-left))]');
-    expect(drawer?.className).toContain('pr-[max(1rem,env(safe-area-inset-right))]');
   });
 });

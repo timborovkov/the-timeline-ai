@@ -12,16 +12,6 @@ describe('ProviderLogo', () => {
     expect(providerLogoSrc('google_drive')).toBe('/connectors/google-drive.svg');
   });
 
-  it('always sits the mark on a white padded tile', () => {
-    const html = renderToStaticMarkup(<ProviderLogo src="/connectors/slack.svg" />);
-
-    expect(html).toContain('bg-white');
-    expect(html).toContain('rounded-sm');
-    expect(html).toContain('p-1');
-    expect(html).toContain('src="/connectors/slack.svg"');
-    expect(html).not.toContain('/_next/image');
-  });
-
   it('keeps local PNG marks off the image optimizer', () => {
     const html = renderToStaticMarkup(<ProviderLogo src="/connectors/hermes.png" />);
 

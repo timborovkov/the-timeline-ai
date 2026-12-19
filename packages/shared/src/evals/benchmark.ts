@@ -1,9 +1,24 @@
 import { createHash } from 'node:crypto';
 
-import { stableStringify } from '#src/suggestions/dedupe-key.js';
-
-import type { Client } from 'langsmith';
 import type { Example } from 'langsmith/schemas';
+
+/** Structural so bun-hoisted and leftover pnpm langsmith Client copies stay assignable. */
+interface BenchmarkClient {
+  listDatasets: (query: { datasetName: string }) => AsyncIterable<{ id: string; name: string }>;
+  createDataset: (
+    name: string,
+    extra: { description: string; metadata: Record<string, unknown> },
+  ) => Promise<{ id: string }>;
+  listExamples: (query: { datasetId: string }) => AsyncIterable<Example>;
+  createExample: (example: {
+    dataset_id: string;
+    inputs: Record<string, unknown>;
+    outputs?: Record<string, unknown>;
+    metadata?: Record<string, unknown>;
+  }) => Promise<Example>;
+}
+
+import { stableStringify } from '#src/suggestions/dedupe-key.js';
 
 export type EvalSplit = 'development' | 'held-out';
 export interface BenchmarkCase {
@@ -39,6 +54,16 @@ export function selectBenchmark<T extends BenchmarkCase>(
   };
 }
 
+const OPENROUTER_MODEL_ID = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._:-]*$/i;
+
+/** Pinned baseline first, then each distinct `--candidate`; every run compares against production. */
+export function selectModels(baseline: string, candidates: readonly string[] = []) {
+  for (const candidate of candidates)
+    if (!OPENROUTER_MODEL_ID.test(candidate))
+      throw new Error('Invalid --candidate (expected an OpenRouter id such as vendor/model)');
+  return [...new Set([baseline, ...candidates])];
+}
+
 export function validateCases(cases: BenchmarkCase[]) {
   const ids = new Set<string>();
   const families = new Map<string, EvalSplit>();
@@ -55,7 +80,7 @@ export function validateCases(cases: BenchmarkCase[]) {
 
 /** Git fixtures are authoritative; remote text is never executed. */
 export async function syncBenchmark<T extends BenchmarkCase>(
-  client: Client,
+  client: BenchmarkClient,
   suite: string,
   allCases: T[],
   corpus: T[],
@@ -92,8 +117,8 @@ export async function syncBenchmark<T extends BenchmarkCase>(
         await client.createExample({
           dataset_id: dataset.id,
           inputs: { caseId: row.id },
-          reference_outputs: reference(row),
-          metadata: { ...row, corpusHash, synthetic: true },
+          outputs: reference(row),
+          metadata: { ...(row as Record<string, unknown>), corpusHash, synthetic: true },
         }),
       );
   }

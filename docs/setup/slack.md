@@ -17,6 +17,12 @@ Slack is a first-party conversational surface like Telegram: direct text talks t
 
 Slack bot tokens are stored encrypted at rest with `SECRETS_ENCRYPTION_KEY`. Generate that key before installing Slack.
 
+Timeline currently supports Slack apps without token rotation. Expiring installation
+grants are rejected during setup because their refresh credentials cannot yet be
+maintained across source sync and conversation delivery. Slack does not allow
+rotation to be disabled once enabled: configure a separate app without rotation
+for Timeline instead. See [Slack token rotation](https://docs.slack.dev/authentication/using-token-rotation/).
+
 <span id="urls"></span>
 
 ## 2. Configure URLs
@@ -77,11 +83,13 @@ Subscribe to bot events:
 3.  Members can click **Connect identity** to link their Slack user. Linking is required for DMs and user-scoped actions; bound channels can still answer `/ask` and `@Timeline` for unlinked senders using team-visible history.
 4.  Owner/admin chooses channels/private channels from the picker and binds them.
 
-The bot must be present in a private channel before Slack will deliver history/events for it. DMs need no channel binding; they route through the linked Slack user's active team. Daily digest delivery uses the same bot token: a workspace can post the team-visible digest to a channel the bot is in, or DM every linked member. Add `im:write` so the bot can open those DMs. Configure destinations in Team settings → Preferences.
+The bot must be present in a private channel before Slack will deliver history/events for it. DMs need no channel binding; they route through the linked Slack user's active team. Updates use the same bot token. In Team settings → General → Digest destinations, enable Slack channel or personal DM delivery. Add `im:write` so the bot can open DMs. See [Updates delivery and archive](../design/app.md#home).
 
 In a DM, ordinary text and `/ask <question>` create durable agent turns. `/timeline note <text>` captures evidence, `/timeline new` resets private history, `/timeline team` lists eligible teams, `/timeline team <number>` switches and resets history, `/timeline whereami` shows the route, and `/timeline help` prints the command guide. Messages with files always ingest, including their captions.
 
-Direct turns react with `:thinking_face:` while the `conversation-agent` worker runs. Notes and file captures react with `:eyes:`. The webhook persists and enqueues the turn before returning; the worker has a 180-second deadline and posts the final answer as a normal DM. Profile refreshes and reaction delivery do not delay the webhook response after that durable enqueue. Installed workspace tokens remain encrypted in Postgres and are decrypted only when the worker reconstructs the delivery adapter. Slack AI Assistant status is optional and is not required for classic DMs or the scope list above.
+Event, slash-command and button delivery require Redis and the standard worker: the webhook queues the encrypted request before acknowledging it. Keep the worker running for capture, DM admission and interactive commands, and apply database migrations before enabling delivery. Failed event admission requests Slack redelivery. Commands and buttons have one processing attempt; interrupted or ambiguous actions need inspection before replay. Their queued reply URLs expire after 30 minutes, matching Slack's response window.
+
+Direct turns react with `:thinking_face:` while the `conversation-agent` worker runs. Notes and file captures react with `:eyes:`. The agent worker has a 180-second deadline and posts the final answer as a normal DM. Installed workspace tokens remain encrypted in Postgres and are decrypted only when needed for authorized processing. Slack AI Assistant status is optional and is not required for classic DMs or the scope list above.
 
 <span id="live-canary"></span>
 
@@ -115,7 +123,7 @@ See [native source setup](slack-source.md); this guide owns conversation/reliabi
 - **Sender** is always recorded in metadata and rendered into extraction and embeddings, whether or not that Slack user is linked to a Timeline user.
 - **Source owner** for a bound channel is the Timeline user who created the binding. Unlinked sender messages use that owner for source ownership and default visibility ownership, but they are not attributed as authored by the binding owner.
 - Linked Slack senders are authors for their own messages when they are members of the receiving Timeline team.
-- In bound channels, `/ask` and `@Timeline` can answer for unlinked Slack senders through a team-scoped bot actor. That actor sees team-visible history but not private or specific-user events. It may use enabled team-shared custom MCP tools and create new team-visible approval proposals, but cannot revise/approve proposals, use personal tools, or mutate canonical Timeline state. Enabled team-shared custom MCP tools can still cause external side effects. Linked members retain normal member-level behavior, and unlinked direct messages remain blocked.
+- In bound channels, `/ask` and `@Timeline` can answer for unlinked Slack senders through a team-scoped bot actor. That actor sees team-visible history but not private or specific-user events. It may create new team-visible approval proposals, but cannot revise/approve proposals, or mutate canonical Timeline state. Linked members retain normal member-level behavior, and unlinked direct messages remain blocked.
 - Text-bearing Slack captures enqueue extraction, embeddings, and approval-suggestion work directly. Shared URLs in the text are normalized into non-authoritative artifact evidence so timeline grouping can surface the link context without letting the link change canonical state. Emails, phone numbers, and conservative labeled addresses are recorded on `source_metadata.contacts`; accepted email/phone memory still goes through person identity facets rather than standalone artifacts. File-only messages create captured files for source evidence and route those files to extraction without inventing approval suggestions before text or transcripts exist.
 - Slack direct agent turns get a best-effort `:thinking_face:` reaction. Explicit notes and file captures get `:eyes:`. Channels never get capture acknowledgement reactions.
 - An eligible Slack DM team must be both an active Timeline membership and enabled for the current Slack workspace. Old `slack_user_teams` routing rows never expand that boundary.

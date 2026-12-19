@@ -1,10 +1,10 @@
+import type { PGlite } from '@electric-sql/pglite';
+import type { Db } from '@timeline/db';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'bun:test';
 
 import type { ResettablePGliteTestDb } from '#src/test/pglite.js';
-import type { PGlite } from '@electric-sql/pglite';
-import type { Db } from '@timeline/db';
 const queueFakes = vi.hoisted(() => ({
   enqueueCalendarEventEmbedJob: vi.fn().mockResolvedValue(undefined),
 }));
@@ -50,8 +50,7 @@ const {
 } = await import('@timeline/db');
 const { eq, sql } = await import('drizzle-orm');
 const { drizzle } = await import('drizzle-orm/pglite');
-const { buildBoardDirectWriteSourceContext, defaultBoardLanes, defaultBoardRecommendedTypes } =
-  await import('#src/boards/index.js');
+const { buildBoardDirectWriteSourceContext } = await import('#src/boards/index.js');
 const { withTeam } = await import('#src/team-scope.js');
 const { createSuggestionAcceptanceUnitOfWork } =
   await import('#src/suggestions/acceptance-transaction.js');
@@ -147,36 +146,6 @@ afterAll(async () => {
 });
 
 describe('board scope', () => {
-  it('uses generic pipeline lanes by default', () => {
-    expect(defaultBoardLanes('pipeline').map((lane) => lane.name)).toEqual([
-      'New',
-      'Qualified',
-      'Scoping',
-      'Proposal',
-      'Committed',
-      'Active',
-      'Won',
-      'Lost',
-    ]);
-  });
-
-  it('recommends CRM object types on pipeline boards', () => {
-    expect(defaultBoardRecommendedTypes('pipeline')).toEqual([
-      'company',
-      'deal',
-      'person',
-      'project',
-    ]);
-    expect(defaultBoardRecommendedTypes('task_board')).toEqual(['task', 'follow_up']);
-    expect(defaultBoardRecommendedTypes('catalog')).toEqual([
-      'project',
-      'document',
-      'vendor',
-      'other',
-    ]);
-    expect(defaultBoardRecommendedTypes('custom')).toEqual([]);
-  });
-
   it('builds direct-write source context from private board evidence visibility', async () => {
     const [raw] = await db
       .insert(rawEvents)
@@ -1609,7 +1578,7 @@ describe('board scope', () => {
     const secondEvent = await scope.timeline.createEvent({
       authorUserId: USER_OWNER,
       source: 'telegram',
-      contentText: 'Add DFK to the pilot pipeline.',
+      contentText: 'Add NVP to the pilot pipeline.',
       visibility: 'team',
     });
     const board = await scope.boards.createBoard({
@@ -1628,7 +1597,7 @@ describe('board scope', () => {
       dedupeKey: 'board-history-ambiguous-evidence',
       evidence: [
         { rawEventId: firstEvent.id, quote: 'Add Revigo' },
-        { rawEventId: secondEvent.id, quote: 'Add DFK' },
+        { rawEventId: secondEvent.id, quote: 'Add NVP' },
       ],
       items: [
         {
@@ -1669,8 +1638,8 @@ describe('board scope', () => {
         expect.objectContaining({
           rawEventId: secondEvent.id,
           source: 'telegram',
-          quote: 'Add DFK',
-          contentText: 'Add DFK to the pilot pipeline.',
+          quote: 'Add NVP',
+          contentText: 'Add NVP to the pilot pipeline.',
         }),
       ]),
     );
@@ -1689,7 +1658,7 @@ describe('board scope', () => {
     const hiddenEvent = await member.timeline.createEvent({
       authorUserId: USER_MEMBER,
       source: 'telegram',
-      contentText: 'Add DFK to the pilot pipeline.',
+      contentText: 'Add NVP to the pilot pipeline.',
       visibility: 'private',
     });
     const board = await member.boards.createBoard({
@@ -1708,7 +1677,7 @@ describe('board scope', () => {
       dedupeKey: 'board-history-visibility-skew-evidence',
       evidence: [
         { rawEventId: visibleEvent.id, quote: 'Add Revigo' },
-        { rawEventId: hiddenEvent.id, quote: 'Add DFK' },
+        { rawEventId: hiddenEvent.id, quote: 'Add NVP' },
       ],
       items: [
         {

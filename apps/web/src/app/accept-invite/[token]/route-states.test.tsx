@@ -1,7 +1,7 @@
+import type * as TimelineDb from '@timeline/db';
 import { expect, vi } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 
-import type * as TimelineDb from '@timeline/db';
 // Test environment: happy-dom
 
 const fakes = vi.hoisted(() => ({ auth: vi.fn(), invites: vi.fn(), signOut: vi.fn() }));
@@ -63,6 +63,9 @@ afterEach(() => {
 describe('AcceptInvite route states', () => {
   it('keeps a single page heading before an invited person signs in', async () => {
     fakes.auth.mockResolvedValue(null);
+    fakes.invites.mockResolvedValue([
+      { email: 'invited@example.test', role: 'member', expiresAt: new Date(Date.now() + 60_000) },
+    ]);
 
     const html = renderToStaticMarkup(
       await AcceptInvitePage({
@@ -73,6 +76,20 @@ describe('AcceptInvite route states', () => {
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain('Accept invite');
+  });
+
+  it('offers a fresh-link recovery path for an invalid invitation before sign-in', async () => {
+    fakes.auth.mockResolvedValue(null);
+    fakes.invites.mockResolvedValue([]);
+    render(
+      await AcceptInvitePage({
+        params: Promise.resolve({ token: 'unknown-token' }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+    expect(screen.getByRole('heading', { name: 'Invite invalid' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/sign-in');
+    expect(screen.queryByRole('link', { name: 'Sign up' })).toBeNull();
   });
 
   it('announces a single-heading invitation loading state outside its busy placeholder', () => {
@@ -134,6 +151,7 @@ describe('AcceptInvite route states', () => {
       }),
     );
     expect(screen.getByRole('heading', { name: 'Wrong account' })).toBeTruthy();
+    expect(screen.queryByText('invited@example.test')).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Switch account' }));
     expect(fakes.signOut).toHaveBeenCalledWith(
       undefined,
@@ -162,6 +180,28 @@ describe('AcceptInvite route states', () => {
       '/app/timeline',
     );
     expect(screen.queryByRole('link', { name: 'Decline' })).toBeNull();
+  });
+
+  it('announces checkout and keeps the invitation available to retry', async () => {
+    fakes.auth.mockResolvedValue({ user: { email: 'invited@example.test' } });
+    fakes.invites.mockResolvedValue([
+      {
+        email: 'invited@example.test',
+        role: 'member',
+        teamName: 'Example',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+    render(
+      await AcceptInvitePage({
+        params: Promise.resolve({ token: 'example-token' }),
+        searchParams: Promise.resolve({ error: 'checkout-pending' }),
+      }),
+    );
+    expect(screen.getByRole('alert').textContent).toContain('after checkout completes or expires');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Join team' }).disabled).toBe(
+      false,
+    );
   });
   it('keeps account switching retryable if sign-out fails', async () => {
     fakes.auth.mockResolvedValue({ user: { email: 'wrong@example.test' } });

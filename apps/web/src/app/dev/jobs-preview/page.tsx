@@ -1,25 +1,16 @@
+import type * as jobRecovery from '@timeline/shared/job-recovery';
+import { JOB_RECOVERY_KINDS } from '@timeline/shared/job-recovery/policy';
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-import type * as jobRecovery from '@timeline/shared/job-recovery';
-import type { Metadata } from 'next';
-
+import { JobsPreviewShell } from '@/app/dev/jobs-preview/jobs-preview-shell';
 import { JobsForbiddenView, JobsPageView } from '@/components/job-recovery/jobs-page-view';
-import { JobsPreviewShell } from '@/components/job-recovery/jobs-preview-shell';
 import { QueryProvider } from '@/components/query-provider';
 
 type JobRecoveryItem = jobRecovery.JobRecoveryItem;
-type JobRecoveryKind = jobRecovery.JobRecoveryKind;
 
 const BULK_PREVIEW_COUNT = 400;
 const BULK_OLDER_COUNT = 8776;
-const PREVIEW_KINDS: JobRecoveryKind[] = [
-  'transcription',
-  'extraction',
-  'embedding',
-  'document_processing',
-  'meeting_finalization',
-  'integration_sync',
-];
 
 export const metadata: Metadata = {
   title: 'Jobs UI preview',
@@ -45,7 +36,7 @@ function previewJob(overrides: Partial<JobRecoveryItem> = {}): JobRecoveryItem {
 
 function bulkPreviewJobs(): JobRecoveryItem[] {
   return Array.from({ length: BULK_PREVIEW_COUNT }, (_, index) => {
-    const kind = PREVIEW_KINDS[index % PREVIEW_KINDS.length] ?? 'extraction';
+    const kind = JOB_RECOVERY_KINDS[index % JOB_RECOVERY_KINDS.length] ?? 'extraction';
     const failed = index % 3 === 0;
     return previewJob({
       id: `job-${String(index + 1)}`,
@@ -70,7 +61,7 @@ export default async function JobsUiPreviewPage(props: {
     return (
       <main className="min-h-dvh bg-bg px-4 py-8 md:px-8">
         <div className="mx-auto w-full max-w-6xl">
-          <JobsForbiddenView teamName="AuditAI" />
+          <JobsForbiddenView teamName="CedarAI" />
         </div>
       </main>
     );
@@ -105,7 +96,7 @@ export default async function JobsUiPreviewPage(props: {
       <JobsPreviewShell olderCount={queue.olderCount}>
         <main className="min-h-dvh bg-bg px-4 py-8 md:px-8">
           <div className="mx-auto w-full max-w-6xl">
-            <JobsPageView teamName="AuditAI" items={queue.items} olderCount={queue.olderCount} />
+            <JobsPageView teamName="CedarAI" items={queue.items} olderCount={queue.olderCount} />
           </div>
         </main>
       </JobsPreviewShell>

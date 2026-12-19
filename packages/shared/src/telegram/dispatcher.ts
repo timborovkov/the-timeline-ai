@@ -13,6 +13,7 @@ import {
   telegramUsers,
   telegramUserTeams,
 } from '@timeline/db';
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { and, asc, desc, eq, inArray, isNull, ne, notExists, sql } from 'drizzle-orm';
 
 import { askAgent, TEAM_BOT_ACTOR_USER_ID, type AskAgentDeps } from '#src/agent/ask.js';
@@ -52,7 +53,14 @@ import {
 import { detectMeetingPlatform } from '#src/meetings/scope.js';
 import { activeWorkspaceCondition } from '#src/platform-admin/runtime.js';
 import { checkRateLimit, rateLimitKey, RATE_LIMITS } from '#src/rate-limit/index.js';
-import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
+import {
+  admitAndEnqueueRawEventEnrichment,
+  type RawEventEnrichmentDeps,
+  type EmbedEnqueueDeps,
+  type ExtractEnqueueDeps,
+  type SuggestionEnqueueDeps,
+} from '#src/raw-events/enrichment-enqueue.js';
+import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
 import { inlineSourceSnapshotMetadata } from '#src/reconciliation/source-snapshot.js';
 import { getRedisConnection } from '#src/redis/connection.js';
 import { withTeam } from '#src/team-scope.js';
@@ -135,29 +143,7 @@ export interface AudioIngestDeps {
   }): string;
 }
 
-/**
- * Extract enqueue is injected so the dispatcher can hand off to the
- * extraction worker without depending on BullMQ directly. Optional: when
- * undefined, text events still land but no facts are produced (timeline
- * shows the raw text only). The web action mirrors this shape.
- */
-export interface ExtractEnqueueDeps {
-  enqueueExtract(input: { rawEventId: string; teamId: string }): Promise<void>;
-}
-
-/**
- * Embed enqueue is injected for the same reason as ExtractEnqueueDeps.
- * Optional: when undefined, text events still land and extraction still
- * runs (extract itself enqueues per-fact embeds); only the event-body embed
- * that covers zero-fact events is skipped. The web action mirrors this shape.
- */
-export interface EmbedEnqueueDeps {
-  enqueueEmbed(input: { rawEventId: string; teamId: string }): Promise<void>;
-}
-
-export interface SuggestionEnqueueDeps {
-  enqueueSuggestion(input: { rawEventId: string; teamId: string }): Promise<void>;
-}
+export type { EmbedEnqueueDeps, ExtractEnqueueDeps, SuggestionEnqueueDeps };
 
 export interface DocumentAttachmentDeps {
   upload(input: { key: string; body: Buffer; contentType: string }): Promise<void>;
@@ -194,14 +180,31 @@ interface GroupContext extends DispatcherDeps {
   binding: { teamId: string; boundByUserId: string | null } | null;
 }
 
+class TelegramCommandOutcomeUnknown extends Error {
+  constructor(error: unknown) {
+    super('telegram_command_outcome_unknown', { cause: redactConversationError(error) });
+  }
+}
+
+async function dispatchTelegramCommand(name: string, run: () => Promise<void>): Promise<void> {
+  // Ask admission and note capture have their own durable deduplication. Other
+  // commands may already have mutated routing/history before a reply fails.
+  if (name === '/ask' || name === '/note') return run();
+  try {
+    await run();
+  } catch (error) {
+    throw new TelegramCommandOutcomeUnknown(error);
+  }
+}
+
 /**
- * Entry point: dispatch a single Telegram update. Never throws — errors are
- * logged and swallowed so Telegram does not retry the webhook indefinitely.
+ * Invalid updates are acknowledged; infrastructure failures remain retryable.
+ * Capture deduplication and the separate paid-answer claim handle redelivery.
  */
 export async function handleUpdate(
   deps: DispatcherDeps,
   rawUpdate: unknown,
-): Promise<{ ok: boolean }> {
+): Promise<{ ok: boolean; retryable?: boolean }> {
   const parsed = tgUpdateSchema.safeParse(rawUpdate);
   if (!parsed.success) return { ok: false };
   const update: TgUpdate = parsed.data;
@@ -237,7 +240,8 @@ export async function handleUpdate(
     }
   } catch (err) {
     log.error({ err: redactConversationError(err) }, 'dispatch failed');
-    return { ok: false };
+    if (err instanceof TelegramCommandOutcomeUnknown) return { ok: false };
+    return { ok: false, retryable: true };
   }
   return { ok: true };
 }
@@ -369,7 +373,7 @@ async function handleDm(ctx: DmContext, isEdit: boolean): Promise<void> {
   const text = ctx.message.text ?? ctx.message.caption ?? '';
   const command = parseCommand(text);
   if (command && !isEdit) {
-    await dispatchCommand(ctx, command);
+    await dispatchTelegramCommand(command.name, () => dispatchCommand(ctx, command));
     return;
   }
   // Explicit notes remain editable capture records. Other edited commands
@@ -1126,7 +1130,6 @@ async function runAskInner(input: RunAskInput): Promise<void> {
       },
       {
         ...input.agentDeps,
-        ...(input.trustedTeamActor ? { includeMcpTools: true } : {}),
         onToolError: input.onAgentToolError,
         onAgentError: input.onAgentError,
         sanitizeError: redactConversationError,
@@ -1341,127 +1344,13 @@ async function ackReaction(tg: TelegramApi, chatId: number, messageId: number): 
   }
 }
 
-/**
- * Hand a freshly-inserted text event off to the extraction worker. No-op
- * when no row was inserted (dedup hit) or when the dispatcher was started
- * without an `extract` dep. Failures are logged but never bubble — text is
- * already durable; missing facts can be replayed via the reextract script.
- *
- * On enqueue failure we also write `extraction_failed_at` /
- * `extraction_error` onto the row's source_metadata so the timeline UI can
- * surface "extraction unavailable" — matching the web text action and the
- * transcribe-worker handoff. Without this marker, a Redis outage at
- * Telegram ingest would leave no durable signal that extraction was
- * skipped.
- */
+/** No-op for a dedup hit; otherwise admits and enqueues enrichment, stamping enqueue failures. */
 async function enqueueAdmittedTextPipelines(
-  ctx: {
-    db: Db;
-    extract?: ExtractEnqueueDeps;
-    embed?: EmbedEnqueueDeps;
-    suggestions?: SuggestionEnqueueDeps;
-  },
+  ctx: RawEventEnrichmentDeps,
   inserted: { id: string; teamId: string; authorUserId?: string | null } | null,
 ): Promise<void> {
   if (!inserted) return;
-  const admitted = await admitAcceptedSourceEnrichment({
-    db: ctx.db,
-    teamId: inserted.teamId,
-    ...(inserted.authorUserId ? { userId: inserted.authorUserId } : {}),
-    rawEventId: inserted.id,
-  });
-  if (!admitted) return;
-  await maybeEnqueueExtract(ctx, inserted);
-  await maybeEnqueueEmbed(ctx, inserted);
-  await maybeEnqueueSuggestion(ctx, inserted);
-}
-
-async function maybeEnqueueExtract(
-  ctx: { db: Db; extract?: ExtractEnqueueDeps },
-  inserted: { id: string; teamId: string } | null,
-): Promise<void> {
-  if (!inserted || !ctx.extract) return;
-  try {
-    await ctx.extract.enqueueExtract({ rawEventId: inserted.id, teamId: inserted.teamId });
-  } catch (err) {
-    log.error({ err }, 'extract enqueue failed');
-    const failurePatch = JSON.stringify({
-      extraction_failed_at: new Date().toISOString(),
-      extraction_error: `enqueue failed: ${
-        err instanceof Error ? err.message.slice(0, 480) : 'unknown'
-      }`,
-    });
-    await ctx.db
-      .update(rawEvents)
-      .set({
-        sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${failurePatch}::jsonb`,
-      })
-      .where(eq(rawEvents.id, inserted.id))
-      .catch((markErr: unknown) => {
-        log.error({ err: markErr }, 'failed to mark extract failure');
-      });
-  }
-}
-
-/**
- * Sibling of `maybeEnqueueExtract` for embeddings. Independent enqueue:
- * a failed embed enqueue must not block extraction (and vice versa), since
- * the two workers consume independent queues and write to independent stores.
- * Same failure-marker shape as the other paths so the timeline UI can
- * distinguish "no extract" from "no embedding".
- */
-async function maybeEnqueueEmbed(
-  ctx: { db: Db; embed?: EmbedEnqueueDeps },
-  inserted: { id: string; teamId: string } | null,
-): Promise<void> {
-  if (!inserted || !ctx.embed) return;
-  try {
-    await ctx.embed.enqueueEmbed({ rawEventId: inserted.id, teamId: inserted.teamId });
-  } catch (err) {
-    log.error({ err }, 'embed enqueue failed');
-    const failurePatch = JSON.stringify({
-      embedding_failed_at: new Date().toISOString(),
-      embedding_error: `enqueue failed: ${
-        err instanceof Error ? err.message.slice(0, 480) : 'unknown'
-      }`,
-    });
-    await ctx.db
-      .update(rawEvents)
-      .set({
-        sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${failurePatch}::jsonb`,
-      })
-      .where(eq(rawEvents.id, inserted.id))
-      .catch((markErr: unknown) => {
-        log.error({ err: markErr }, 'failed to mark embed failure');
-      });
-  }
-}
-
-async function maybeEnqueueSuggestion(
-  ctx: { db: Db; suggestions?: SuggestionEnqueueDeps },
-  inserted: { id: string; teamId: string } | null,
-): Promise<void> {
-  if (!inserted || !ctx.suggestions) return;
-  try {
-    await ctx.suggestions.enqueueSuggestion({ rawEventId: inserted.id, teamId: inserted.teamId });
-  } catch (err) {
-    log.error({ err }, 'suggestion enqueue failed');
-    const failurePatch = JSON.stringify({
-      suggestions_failed_at: new Date().toISOString(),
-      suggestions_error: `enqueue failed: ${
-        err instanceof Error ? err.message.slice(0, 480) : 'unknown'
-      }`,
-    });
-    await ctx.db
-      .update(rawEvents)
-      .set({
-        sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${failurePatch}::jsonb`,
-      })
-      .where(eq(rawEvents.id, inserted.id))
-      .catch((markErr: unknown) => {
-        log.error({ err: markErr }, 'failed to mark suggestion failure');
-      });
-  }
+  await admitAndEnqueueRawEventEnrichment(ctx, inserted);
 }
 
 // ---------- Group ----------
@@ -1470,7 +1359,7 @@ async function handleGroup(ctx: GroupContext, isEdit: boolean): Promise<void> {
   const text = ctx.message.text ?? ctx.message.caption ?? '';
   const command = parseCommand(text);
   if (command && !isEdit) {
-    await dispatchGroupCommand(ctx, command);
+    await dispatchTelegramCommand(command.name, () => dispatchGroupCommand(ctx, command));
     return;
   }
   if (isEdit && command) return;
@@ -2011,7 +1900,7 @@ async function insertEvent(
 ): Promise<{
   id: string;
   teamId: string;
-  visibility: 'private' | 'team' | 'specific_users';
+  visibility: EventVisibility;
   visibilityUserIds: string[] | null;
   visibilityOwnerUserId: string | null;
 } | null> {
@@ -2127,7 +2016,7 @@ async function insertEvent(
   async function insertRawEvent(tx: DbOrTx): Promise<{
     id: string;
     teamId: string;
-    visibility: 'private' | 'team' | 'specific_users';
+    visibility: EventVisibility;
     visibilityUserIds: string[] | null;
     visibilityOwnerUserId: string | null;
   } | null> {
@@ -2249,14 +2138,12 @@ async function normalizeRawEventEvidence(
   db: Db,
   row: { id: string; teamId: string },
 ): Promise<void> {
-  try {
-    await normalizeRawEventsToEvidence({ db, teamId: row.teamId, rawEventIds: [row.id] });
-  } catch (err) {
-    log.warn(
-      { err, teamId: row.teamId, rawEventId: row.id },
-      'telegram reconciliation evidence normalization failed',
-    );
-  }
+  await normalizeRawEventsToEvidenceBestEffort({
+    db,
+    teamId: row.teamId,
+    rawEventIds: [row.id],
+    source: 'telegram',
+  });
 }
 
 async function tombstoneSupersededTelegramRevisions(
@@ -2566,7 +2453,7 @@ async function ingestTelegramDocumentAttachment(
     id: string;
     teamId: string;
     authorUserId: string | null;
-    visibility: 'private' | 'team' | 'specific_users';
+    visibility: EventVisibility;
     visibilityUserIds: string[] | null;
     visibilityOwnerUserId: string | null;
   } | null,
@@ -2910,7 +2797,7 @@ async function findEventByUpdateId(
 ): Promise<{
   id: string;
   teamId: string;
-  visibility: 'private' | 'team' | 'specific_users';
+  visibility: EventVisibility;
   visibilityUserIds: string[] | null;
   visibilityOwnerUserId: string | null;
 } | null> {

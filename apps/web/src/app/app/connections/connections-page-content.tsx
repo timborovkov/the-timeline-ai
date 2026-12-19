@@ -1,8 +1,8 @@
 import { getEnv } from '@timeline/shared/env';
 import { withTeam, type TeamScope } from '@timeline/shared/team-scope';
-import { redirect } from 'next/navigation';
-
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
 
 import {
   buildDirectoryProviders,
@@ -18,9 +18,10 @@ import { ConnectionsWorkspace } from '@/app/app/connections/connections-workspac
 import {
   loadIntegrationsPageModel,
   type IntegrationsPageModel,
-} from '@/app/app/team/integrations/integrations-page-model';
+} from '@/app/app/connections/integrations-page-model';
 import { PageHeader } from '@/components/page-header';
 import { RedirectActionToast } from '@/components/redirect-action-toast';
+import { Button } from '@/components/ui/button';
 import { resolveActiveTeam } from '@/lib/active-team';
 import { auth } from '@/lib/auth';
 import { connectionsHref, connectionsTabFromSearch } from '@/lib/connections';
@@ -167,6 +168,9 @@ export function SourcesPageView({
     inboundEmail: emailSettings,
   });
   const providers = directoryProviderList(directory);
+  const connectedProvider = model.nativeCatalog.find(
+    (provider) => provider.id === params.connected,
+  );
   const connectedCount = directory.connected.length + (directory.email.connected ? 1 : 0);
   const availableCount = directory.available.length + (directory.email.connected ? 0 : 1);
   const attentionCount = providers.filter((provider) => provider.status === 'attention').length;
@@ -182,6 +186,13 @@ export function SourcesPageView({
       <PageHeader
         variant="collection"
         title="Connections"
+        trailing={
+          isAdmin ? (
+            <Button size="sm" variant="outline" asChild>
+              <Link href="/app/connections/health">Source health</Link>
+            </Button>
+          ) : null
+        }
         subtitle="Connect the tools this team already uses."
         srLabel={`Connections · ${active.teamName} · ${String(connectedCount)} connected · ${String(attentionCount)} need attention · ${String(availableCount)} available`}
         metadata={connectionHeaderMetadata(
@@ -195,7 +206,11 @@ export function SourcesPageView({
       <RedirectActionToast
         id="integrations:oauth"
         error={params.error ? connectionErrorMessage(params.error) : null}
-        success={params.connected ? 'MCP server connected' : null}
+        success={
+          connectedProvider
+            ? `Connected ${connectedProvider.label}. Choose which sources to share with this team.`
+            : null
+        }
       />
 
       <ConnectionsWorkspace

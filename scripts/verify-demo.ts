@@ -1,6 +1,5 @@
 /* eslint-disable no-console -- demo verification CLI output */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import {
@@ -23,7 +22,6 @@ import {
   integrations,
   integrationSelections,
   legalAcceptances,
-  mcpServers,
   meetings,
   meetingTranscriptChunks,
   rawEvents,
@@ -65,8 +63,9 @@ import {
   hydrateDemoSeedClock,
   type DemoFixtureSnapshot,
 } from './demo-fixture.js';
+import { loadScriptEnvFile } from './env-file.js';
 
-loadDotEnv(resolve(process.cwd(), '.env'));
+loadScriptEnvFile(resolve(process.cwd(), '.env'), { required: false, overwrite: false });
 
 async function readDemoFixtureSnapshot(): Promise<DemoFixtureSnapshot> {
   const db = getDb();
@@ -451,7 +450,6 @@ async function readExpandedDemoCorpusSnapshot(): Promise<
     webhookCount,
     webhookRows,
     integrationRows,
-    mcpRows,
     onboardingCount,
     polarDealflowCount,
     corpusEventCount,
@@ -547,10 +545,6 @@ async function readExpandedDemoCorpusSnapshot(): Promise<
       .select({ provider: integrations.provider, enabled: integrations.enabled })
       .from(integrations)
       .where(eq(integrations.teamId, DEMO_IDS.team)),
-    db
-      .select({ enabled: mcpServers.enabled })
-      .from(mcpServers)
-      .where(eq(mcpServers.teamId, DEMO_IDS.team)),
     db
       .select({ value: count() })
       .from(teamOnboardingCompletions)
@@ -704,8 +698,6 @@ async function readExpandedDemoCorpusSnapshot(): Promise<
     disabledIntegrationProviders: integrationRows
       .filter((row) => row.enabled === false)
       .map((row) => row.provider),
-    mcpEnabled: mcpRows.some((row) => row.enabled),
-    mcpServerCount: mcpRows.length,
     corpusRawEventCount: Number(corpusEventCount[0]?.value ?? 0),
     northstarRawEventCount: Number(northstarEventCount[0]?.value ?? 0),
     corpusFactCount: Number(corpusFactCount[0]?.value ?? 0),
@@ -730,25 +722,6 @@ async function main(): Promise<void> {
     console.log('[demo:verify] empty onboarding workspace is intact');
   } finally {
     await closeDb();
-  }
-}
-
-function loadDotEnv(path: string): void {
-  if (!existsSync(path)) return;
-  const body = readFileSync(path, 'utf8');
-  for (const line of body.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(trimmed);
-    if (!match) continue;
-    const [, key, rawValue] = match;
-    if (!key || process.env[key] !== undefined) continue;
-    const value = (rawValue ?? '').trim();
-    process.env[key] =
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-        ? value.slice(1, -1)
-        : value;
   }
 }
 

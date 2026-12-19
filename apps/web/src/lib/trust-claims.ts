@@ -147,7 +147,14 @@ function projectTrustAiRoute(definition: TrustAiRouteDefinition) {
 const TRUST_AI_ROUTE_DEFINITIONS = [
   {
     job: 'Generation, extraction, summaries, classification, and agent answers',
-    roles: ['extraction', 'structuredFallback', 'agent', 'summarization', 'taskCategorization'],
+    roles: [
+      'extraction',
+      'suggestions',
+      'structuredFallback',
+      'agent',
+      'summarization',
+      'taskCategorization',
+    ],
     selection: 'Quality-first long-context text models; weaker-retention fallback is prohibited.',
   },
   {

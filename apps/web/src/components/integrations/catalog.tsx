@@ -1,28 +1,33 @@
 'use client';
 
+import type * as integrationsLib from '@timeline/shared/integrations';
 import { Plug } from 'lucide-react';
 import { useState } from 'react';
-
-import type * as integrationsLib from '@timeline/shared/integrations';
 
 import { CollectionRow } from '@/components/collections/collection-row';
 import { EmptyState } from '@/components/empty-state';
 import { InlineError } from '@/components/inline-error';
 import { GoogleDriveConnectDisclosure } from '@/components/integrations/google-drive-connect-disclosure';
+import { GranolaConnect } from '@/components/integrations/granola-connect';
 import { ProviderLogo } from '@/components/provider-logo';
 import { Button } from '@/components/ui/button';
 import { isGoogleDriveProviderId } from '@/lib/google-drive-limited-use';
 import { notifyAction } from '@/lib/notify';
 import { connectionErrorMessage } from '@/lib/ux-errors';
 
-type CatalogEntry = ReturnType<typeof integrationsLib.listAvailableProviders>[number];
+type CatalogEntry = integrationsLib.ProviderCatalogEntry;
 
 export function IntegrationsCatalog({ catalog }: { catalog: CatalogEntry[] }) {
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<{ id: string; message: string; details: string } | null>(null);
+  const [granolaOpen, setGranolaOpen] = useState(false);
   const [driveDisclosureOpen, setDriveDisclosureOpen] = useState(false);
 
   async function requestConnect(id: string) {
+    if (id === 'granola') {
+      setGranolaOpen(true);
+      return;
+    }
     if (isGoogleDriveProviderId(id)) {
       setDriveDisclosureOpen(true);
       return;
@@ -122,6 +127,7 @@ export function IntegrationsCatalog({ catalog }: { catalog: CatalogEntry[] }) {
           </details>
         ) : null}
       </div>
+      <GranolaConnect open={granolaOpen} onOpenChange={setGranolaOpen} />
       <GoogleDriveConnectDisclosure
         open={driveDisclosureOpen}
         onOpenChange={setDriveDisclosureOpen}

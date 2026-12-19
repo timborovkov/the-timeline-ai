@@ -1,16 +1,43 @@
 .canvas,
 .chrome {
-  --bg: oklch(0.955 0.015 95);
-  --surface: oklch(0.925 0.014 95);
-  --surface-2: oklch(0.895 0.014 95);
-  --border: oklch(0.8 0.018 105);
-  --border-strong: oklch(0.64 0.024 115);
-  --fg: oklch(0.16 0.012 135);
-  --fg-muted: oklch(0.38 0.018 125);
-  --fg-dim: oklch(0.48 0.018 120);
-  --signal: oklch(0.47 0.19 130);
-  --signal-fg: oklch(0.955 0.015 95);
-  --signal-soft: oklch(0.47 0.19 130 / 0.12);
+  --bg: oklch(0.966 0.013 92);
+  --surface: oklch(0.99 0.006 92);
+  --surface-2: oklch(0.94 0.015 92);
+  --border: oklch(0.875 0.018 96);
+  --border-strong: oklch(0.74 0.024 104);
+  --fg: oklch(0.2 0.02 150);
+  --fg-muted: oklch(0.4 0.02 135);
+  --fg-dim: oklch(0.5 0.018 125);
+  --signal: oklch(0.42 0.12 148);
+  --signal-fg: oklch(0.99 0.006 92);
+  --signal-soft: oklch(0.6 0.16 140 / 0.14);
+  --signal-bright: oklch(0.86 0.2 128);
+  --panel-radius: 14px;
+  --control-radius: 8px;
+  --panel-shadow:
+    0 1px 2px oklch(0.35 0.04 95 / 0.05), 0 12px 32px -16px oklch(0.35 0.04 95 / 0.14);
+}
+
+/* The shadcn aliases resolve at :root, so shared controls would keep the app
+   palette here unless they are pointed at the public tokens again. */
+.canvas,
+.chrome {
+  --background: var(--bg);
+  --foreground: var(--fg);
+  --card: var(--surface);
+  --card-foreground: var(--fg);
+  --popover: var(--surface);
+  --popover-foreground: var(--fg);
+  --primary: var(--signal);
+  --primary-foreground: var(--signal-fg);
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--fg);
+  --muted: var(--surface);
+  --muted-foreground: var(--fg-muted);
+  --accent: var(--surface-2);
+  --accent-foreground: var(--fg);
+  --input: var(--border);
+  --ring: var(--signal);
 }
 
 .canvas {
@@ -23,15 +50,170 @@
 
 :global(.dark) .canvas,
 :global(.dark) .chrome {
-  --bg: oklch(0.13 0.008 135);
-  --surface: oklch(0.165 0.009 135);
-  --surface-2: oklch(0.205 0.011 135);
-  --border: oklch(0.29 0.017 130);
-  --border-strong: oklch(0.42 0.026 130);
-  --fg: oklch(0.95 0.018 95);
-  --fg-muted: oklch(0.7 0.02 120);
-  --fg-dim: oklch(0.61 0.018 120);
-  --signal: oklch(0.9 0.2 130);
-  --signal-fg: oklch(0.13 0.008 135);
-  --signal-soft: oklch(0.9 0.2 130 / 0.13);
+  --bg: oklch(0.135 0.008 135);
+  --surface: oklch(0.172 0.009 135);
+  --surface-2: oklch(0.215 0.011 135);
+  --border: oklch(0.29 0.014 130);
+  --border-strong: oklch(0.42 0.022 130);
+  --fg: oklch(0.95 0.016 95);
+  --fg-muted: oklch(0.72 0.02 115);
+  --fg-dim: oklch(0.63 0.018 118);
+  --signal: oklch(0.88 0.2 128);
+  --signal-fg: oklch(0.135 0.008 135);
+  --signal-soft: oklch(0.88 0.2 128 / 0.14);
+  --signal-bright: oklch(0.88 0.2 128);
+  --panel-shadow: 0 1px 2px oklch(0 0 0 / 0.3), 0 12px 32px -16px oklch(0 0 0 / 0.5);
+}
+
+/* Public typography: Bricolage Grotesque for headings, Inter for text. The
+   signed-in app keeps Switzer, so the stacks are replaced only inside the
+   public canvas. */
+.canvas {
+  --font-sans:
+    'Inter Public', 'Inter Public Metric Fallback', 'Switzer Metric Fallback', ui-sans-serif,
+    system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display:
+    'Bricolage Grotesque Public', 'Bricolage Grotesque Public Metric Fallback', var(--font-sans);
+
+  font-family: var(--font-sans);
+}
+
+.canvas :is(h1, h2, h3) {
+  font-family: var(--font-display);
+}
+
+/* Bricolage narrows at display optical sizes, so page titles get their own
+   fallback scale; one scale for every size leaves them a line taller until the
+   face arrives. */
+.canvas h1 {
+  font-family:
+    'Bricolage Grotesque Public', 'Bricolage Grotesque Public Display Fallback', var(--font-sans);
+}
+
+/* Metric-matched fallbacks so text keeps its line breaks when the late faces
+   swap in, over Arial and its Linux clones like globals.css's "Switzer Metric
+   Fallback". Vertical overrides follow next/font's capsize formula; each
+   weight band's size-adjust matches rendered widths on the public pages, with
+   bold clones for headings. Each covers only its font's subset, so glyphs the
+   subset lacks, such as arrows, still come from "Switzer Metric Fallback". */
+@font-face {
+  font-family: 'Inter Public Metric Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Arimo');
+  unicode-range:
+    U+0, U+20-7E, U+A0-AC, U+AE-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-301,
+    U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E,
+    U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF;
+  font-weight: 100 449;
+  ascent-override: 91.11%;
+  descent-override: 22.69%;
+  line-gap-override: 0%;
+  size-adjust: 106.33%;
+}
+
+@font-face {
+  font-family: 'Inter Public Metric Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Arimo');
+  unicode-range:
+    U+0, U+20-7E, U+A0-AC, U+AE-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-301,
+    U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E,
+    U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF;
+  font-weight: 450 579;
+  ascent-override: 90.88%;
+  descent-override: 22.63%;
+  line-gap-override: 0%;
+  size-adjust: 106.6%;
+}
+
+@font-face {
+  font-family: 'Inter Public Metric Fallback';
+  src: local('Arial Bold'), local('Liberation Sans Bold'), local('Arimo Bold');
+  unicode-range:
+    U+0, U+20-7E, U+A0-AC, U+AE-FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-301,
+    U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E,
+    U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF;
+  font-weight: 580 900;
+  ascent-override: 95.42%;
+  descent-override: 23.76%;
+  line-gap-override: 0%;
+  size-adjust: 101.53%;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque Public Metric Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Arimo');
+  unicode-range:
+    U+20-7E, U+A0-A3, U+A5-AC, U+AE-FF, U+102, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+300-301,
+    U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E,
+    U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212;
+  font-weight: 200 549;
+  ascent-override: 89.55%;
+  descent-override: 26%;
+  line-gap-override: 0%;
+  size-adjust: 103.85%;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque Public Metric Fallback';
+  src: local('Arial Bold'), local('Liberation Sans Bold'), local('Arimo Bold');
+  unicode-range:
+    U+20-7E, U+A0-A3, U+A5-AC, U+AE-FF, U+102, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+300-301,
+    U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E,
+    U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212;
+  font-weight: 550 800;
+  ascent-override: 92.42%;
+  descent-override: 26.83%;
+  line-gap-override: 0%;
+  size-adjust: 100.63%;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque Public Display Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Arimo');
+  unicode-range:
+    U+20-7E, U+A0-A3, U+A5-AC, U+AE-FF, U+102, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+300-301,
+    U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E,
+    U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212;
+  font-weight: 200 549;
+  ascent-override: 91.71%;
+  descent-override: 26.63%;
+  line-gap-override: 0%;
+  size-adjust: 101.4%;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque Public Display Fallback';
+  src: local('Arial Bold'), local('Liberation Sans Bold'), local('Arimo Bold');
+  unicode-range:
+    U+20-7E, U+A0-A3, U+A5-AC, U+AE-FF, U+102, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+300-301,
+    U+303-304, U+308-309, U+323, U+2002, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E,
+    U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212;
+  font-weight: 550 800;
+  ascent-override: 98.16%;
+  descent-override: 28.5%;
+  line-gap-override: 0%;
+  size-adjust: 94.75%;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque Public';
+  src: url('/fonts/bricolage-grotesque/BricolageGrotesque-Variable.woff2') format('woff2');
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Inter Public';
+  src: url('/fonts/inter/Inter-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Inter Public';
+  src: url('/fonts/inter/Inter-VariableItalic.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
 }

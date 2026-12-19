@@ -1,12 +1,23 @@
+import { verifyHmacSha256Hex } from '#src/crypto/hmac.js';
 import { getEnv } from '#src/env.js';
+import {
+  ensureFreshOAuthTokens,
+  oauthTokensFromBody,
+  postOAuthTokenForm,
+  type OAuthTokenEndpoint,
+  type RefreshableOAuthTokens,
+} from '#src/integrations/oauth-tokens.js';
+import { numberValue, recordValue, stringValue } from '#src/integrations/payload-values.js';
 import { providerFetch } from '#src/integrations/request.js';
-import { defineResourceAccess } from '#src/integrations/resource-access.js';
+import {
+  defineResourceAccess,
+  type ResourceAccessContext,
+} from '#src/integrations/resource-access.js';
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
-import { attachSyncContinuation } from '#src/integrations/types.js';
-
+import { attachSyncContinuation, ProviderAuthorizationError } from '#src/integrations/types.js';
 import type {
   IntegrationEvent,
-  IntegrationProvider,
+  OAuthIntegrationProvider,
   ObjectMapping,
   OAuthCallbackInput,
   ProviderResource,
@@ -15,20 +26,18 @@ import type {
   SyncContinuation,
 } from '#src/integrations/types.js';
 
-const fetch = providerFetch('sentry');
+const fetch = providerFetch('sentry', {
+  capacityHeaders: [
+    { remaining: 'x-sentry-rate-limit-remaining', reset: 'x-sentry-rate-limit-reset' },
+  ],
+});
 
 const AUTH_URL = 'https://sentry.io/oauth/authorize/';
 const TOKEN_URL = 'https://sentry.io/oauth/token/';
 const API_BASE = 'https://sentry.io/api/0';
-const SCOPES = ['org:read', 'project:read', 'event:read', 'event:admin', 'team:read'];
+const SCOPES = ['org:read', 'project:read', 'event:read'];
 
-interface SentryTokens {
-  access_token: string;
-  refresh_token?: string;
-  token_type?: string;
-  scope?: string;
-  expires_at?: number;
-}
+type SentryTokens = RefreshableOAuthTokens;
 
 interface SentryOrg {
   id?: string;
@@ -69,6 +78,7 @@ interface SentryRelease {
 }
 
 interface SentryCursor {
+  history_since?: string;
   page?: { surface: 'issues' | 'releases'; next: string; latest: string; boundary?: string };
 
   issues_since?: string | undefined;
@@ -116,20 +126,14 @@ function buildAuthorizeUrl(input: {
   return url.toString();
 }
 
-async function postForm(
-  url: string,
-  body: Record<string, string>,
-): Promise<Record<string, unknown>> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(body).toString(),
-  });
-  const text = await res.text();
-  const parsed = parseJson(text) as Record<string, unknown>;
-  if (!res.ok) throw new Error(`Sentry ${String(res.status)}: ${text}`);
-  return parsed;
-}
+const tokenEndpoint: OAuthTokenEndpoint = {
+  provider: 'sentry',
+  fetch,
+  url: TOKEN_URL,
+  isAuthorizationFailure: (status) => status === 400 || status === 401,
+  failureMessage: (status) => `Sentry token request failed (${String(status)})`,
+  parseSuccess: (text) => parseJson(text) as Record<string, unknown>,
+};
 
 async function sentryRequest(tokens: SentryTokens, pathOrUrl: string): Promise<Response> {
   const url = pathOrUrl.startsWith('http') ? pathOrUrl : `${API_BASE}${pathOrUrl}`;
@@ -151,7 +155,10 @@ async function sentryGetPage(
 ): Promise<{ items: unknown[]; next: string | null }> {
   const res = await sentryRequest(tokens, pathOrUrl);
   const text = await res.text();
-  if (!res.ok) throw new Error(`Sentry API ${String(res.status)}: ${text}`);
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) throw new ProviderAuthorizationError('sentry');
+    throw new Error(`Sentry API request failed (${String(res.status)})`);
+  }
   return {
     items: parseJson(text) as unknown[],
     next: nextLink(res.headers.get('link')),
@@ -161,7 +168,11 @@ async function sentryGetPage(
 async function sentryGetAll<T>(tokens: SentryTokens, path: string): Promise<T[]> {
   const items: T[] = [];
   let next: string | null = path;
+  const visited = new Set<string>();
   while (next) {
+    const key = new URL(next, API_BASE + '/').href;
+    if (visited.has(key)) throw new Error('Sentry pagination cursor repeated');
+    visited.add(key);
     const page = await sentryGetPage(tokens, next);
     items.push(...(page.items as T[]));
     next = page.next;
@@ -186,16 +197,6 @@ function parseJson(text: string): unknown {
   return JSON.parse(text) as unknown;
 }
 
-function stringValue(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() ? value : null;
-}
-
-function recordValue(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function nestedRecord(
   record: Record<string, unknown> | null,
   key: string,
@@ -211,40 +212,16 @@ function firstString(values: unknown[]): string | null {
   return null;
 }
 
-function numberValue(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return null;
-}
-
 function dateValue(value: unknown, fallback = new Date()): Date {
   const raw = typeof value === 'string' || typeof value === 'number' ? new Date(value) : fallback;
   return Number.isNaN(raw.getTime()) ? fallback : raw;
 }
 
-function tokenExpiry(body: Record<string, unknown>): number | null {
-  const expiresIn = numberValue(body.expires_in);
-  return expiresIn ? Date.now() + expiresIn * 1000 : null;
-}
-
 function tokenFromBody(body: Record<string, unknown>, previous?: SentryTokens): SentryTokens {
-  const access = stringValue(body.access_token) ?? stringValue(body.token);
-  if (!access) throw new Error('Sentry token exchange returned no access_token');
-  const refreshToken =
-    stringValue(body.refresh_token) ?? stringValue(body.refreshToken) ?? previous?.refresh_token;
-  const tokenType = stringValue(body.token_type) ?? previous?.token_type;
-  const scope = stringValue(body.scope) ?? previous?.scope;
-  const expiresAt = tokenExpiry(body);
-  return {
-    access_token: access,
-    ...(refreshToken ? { refresh_token: refreshToken } : {}),
-    ...(tokenType ? { token_type: tokenType } : {}),
-    ...(scope ? { scope } : {}),
-    ...(expiresAt ? { expires_at: expiresAt } : {}),
-  };
+  return oauthTokensFromBody(body, previous, {
+    label: 'Sentry',
+    accessTokenKeys: ['access_token', 'token'],
+  });
 }
 
 async function refreshAccessToken(tokens: SentryTokens): Promise<SentryTokens> {
@@ -256,7 +233,7 @@ async function refreshAccessToken(tokens: SentryTokens): Promise<SentryTokens> {
   ) {
     return tokens;
   }
-  const body = await postForm(TOKEN_URL, {
+  const body = await postOAuthTokenForm(tokenEndpoint, {
     grant_type: 'refresh_token',
     refresh_token: tokens.refresh_token,
     client_id: env.SENTRY_INTEGRATION_CLIENT_ID,
@@ -265,24 +242,17 @@ async function refreshAccessToken(tokens: SentryTokens): Promise<SentryTokens> {
   return tokenFromBody(body, tokens);
 }
 
-async function ensureAccessToken(
+function ensureAccessToken(
   tokens: SentryTokens,
-  ctx?: { persistTokens(tokens: Record<string, unknown>): Promise<void> },
+  ctx?: ResourceAccessContext,
 ): Promise<SentryTokens> {
-  const shouldRefresh =
-    Boolean(tokens.refresh_token) &&
-    (!tokens.expires_at || tokens.expires_at <= Date.now() + 60_000);
-  if (!shouldRefresh) return tokens;
-  const refreshed = await refreshAccessToken(tokens);
-  if (
-    ctx &&
-    (refreshed.access_token !== tokens.access_token ||
-      refreshed.refresh_token !== tokens.refresh_token ||
-      refreshed.expires_at !== tokens.expires_at)
-  ) {
-    await ctx.persistTokens(refreshed as unknown as Record<string, unknown>);
-  }
-  return refreshed;
+  return ensureFreshOAuthTokens(tokens, ctx, {
+    needsRefresh: (current) =>
+      Boolean(current.refresh_token) &&
+      (!current.expires_at || current.expires_at <= Date.now() + 60_000),
+    refresh: refreshAccessToken,
+    withoutPersistence: 'refresh',
+  });
 }
 
 function priorityFromLevel(level?: string): ObjectMapping['priority'] | null {
@@ -762,9 +732,24 @@ async function syncProject(
       if (state.page?.surface === 'releases' && surface === 'issues') continue;
       const boundary =
         state.page?.boundary ?? (surface === 'issues' ? state.issues_since : state.releases_since);
+      const issuesQuery = new URLSearchParams({
+        project: projectSlug,
+        query: boundary ? `lastSeen:>${new Date(Date.parse(boundary) - 1000).toISOString()}` : '',
+      });
+      // Restart legacy issue continuations on the supported endpoint. Cursor
+      // values are endpoint-specific; deduplication makes replay safe.
+      const savedNext = state.page?.next;
+      const legacyIssuesPage =
+        surface === 'issues' &&
+        savedNext &&
+        [`${base}/issues/`, `/api/0${base}/issues/`].includes(
+          new URL(savedNext, API_BASE + '/').pathname,
+        );
       let next: string | null =
-        state.page?.next ??
-        `${base}/${surface}/${surface === 'issues' ? `?query=${encodeURIComponent(boundary ? `lastSeen:>${new Date(Date.parse(boundary) - 1000).toISOString()}` : '')}` : ''}`;
+        (legacyIssuesPage ? undefined : savedNext) ??
+        (surface === 'issues'
+          ? `/organizations/${encodeURIComponent(orgSlug)}/issues/?${issuesQuery.toString()}`
+          : `${base}/releases/`);
       let latest = state.page?.latest ?? boundary ?? '';
       for (let pageNumber = 0; next && pageNumber < 10; pageNumber++) {
         state.page = { surface, next, latest, ...(boundary ? { boundary } : {}) };
@@ -854,28 +839,43 @@ async function selectedProjects(
 }
 
 async function syncSentryResources(
-  { tokens, selections, ctx }: Parameters<IntegrationProvider['backfill']>[0],
+  { tokens, selections, ctx }: Parameters<OAuthIntegrationProvider['backfill']>[0],
   full: boolean,
 ) {
   const sentryTokens = await ensureAccessToken(tokens as SentryTokens, ctx);
   const projects = await selectedProjects(sentryTokens, selections, ctx);
   const continuations: SyncContinuation[] = [];
+  const root = ctx;
   for (const project of projects) {
+    const ctx = root.forSource?.('sentry.project', project) ?? root;
     const [orgSlug, projectSlug] = project.split('/');
     if (!orgSlug || !projectSlug) continue;
     const cursor = (await ctx.loadCursor(`sentry.project:${project}`)) as SentryCursor;
-    if (full && !cursor.page) {
-      delete cursor.issues_since;
-      delete cursor.releases_since;
+    const changed = Boolean(ctx.historySince && ctx.historySince !== cursor.history_since);
+    if (changed && ctx.historySince) {
+      delete cursor.page;
+      cursor.history_since = ctx.historySince;
+    }
+    if (changed || (full && !cursor.page)) {
+      cursor.issues_since = ctx.historySince;
+      cursor.releases_since = ctx.historySince;
     }
     continuations.push(...(await syncProject(sentryTokens, orgSlug, projectSlug, cursor, ctx)));
   }
   return continuations.length ? { continuations } : undefined;
 }
 
-export const sentryProvider: IntegrationProvider = {
+/** `Sentry-Hook-Signature`: hex HMAC-SHA256 of the raw body with the integration client secret. */
+export function verifySentryWebhookSignature(
+  body: string,
+  signature: string | null,
+  secret: string,
+): boolean {
+  return verifyHmacSha256Hex(secret, body, signature);
+}
+
+export const sentryProvider: OAuthIntegrationProvider = {
   id: 'sentry',
-  displayLabel: 'Sentry',
   syncSelectionPolicy: {
     recovery: 'per_resource',
     resolveTarget(selections, target) {
@@ -918,7 +918,7 @@ export const sentryProvider: IntegrationProvider = {
         'SENTRY_INTEGRATION_CLIENT_ID / SENTRY_INTEGRATION_CLIENT_SECRET not configured',
       );
     }
-    const body = await postForm(TOKEN_URL, {
+    const body = await postOAuthTokenForm(tokenEndpoint, {
       grant_type: 'authorization_code',
       client_id: env.SENTRY_INTEGRATION_CLIENT_ID,
       client_secret: env.SENTRY_INTEGRATION_CLIENT_SECRET,

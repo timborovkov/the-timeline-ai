@@ -4,11 +4,13 @@ import {
   DIAGNOSTIC_PAGE_SIZE,
 } from '@timeline/shared/diagnostics/contract';
 import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 
 import { DiagnosticReportForm, DeleteDiagnosticReport } from '@/components/diagnostic-report-form';
+import { OffsetPageNav } from '@/components/offset-pagination';
 import { PageHeader } from '@/components/page-header';
-import { resolveScope } from '@/lib/action-scope';
+import { RegionalDate } from '@/components/regional-date';
+import { requirePageScope, scopeHasRole } from '@/lib/action-scope';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Conversation reports' };
@@ -74,44 +76,35 @@ export default async function DiagnosticReportsPage({
           {reports.slice(0, DIAGNOSTIC_PAGE_SIZE).map((report) => (
             <li key={report.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
               <p className="text-sm">
-                Shared {report.createdAt.toISOString().replace('T', ' ').replace('Z', ' UTC')} ·
-                expires {report.expiresAt.toLocaleDateString('en-GB', { timeZone: 'UTC' })}
+                Shared <RegionalDate value={report.createdAt} variant="datetime" /> · expires{' '}
+                <RegionalDate value={report.expiresAt} />
               </p>
               <DeleteDiagnosticReport teamId={r.teamId} reportId={report.id} />
             </li>
           ))}
         </ul>
-        <nav aria-label="Report pages" className="flex gap-4 text-sm">
-          {page > 1 && (
-            <Link className="underline" href={`/app/diagnostics?page=${page - 1}`}>
-              Newer reports
-            </Link>
-          )}
-          {reports.length > DIAGNOSTIC_PAGE_SIZE && (
-            <Link className="underline" href={`/app/diagnostics?page=${page + 1}`}>
-              Older reports
-            </Link>
-          )}
-        </nav>
+        <OffsetPageNav
+          label="Report pages"
+          page={page}
+          hasNext={reports.length > DIAGNOSTIC_PAGE_SIZE}
+          href={(target) => `/app/diagnostics?page=${target}`}
+          previousLabel="Newer reports"
+          nextLabel="Older reports"
+        />
       </section>
     </div>
   );
 }
 
 async function loadDiagnosticPage(searchParams: Promise<{ session?: string; page?: string }>) {
-  const r = await resolveScope();
-  if (!r.ok) redirect('/app');
-  const settings = await r.scope.diagnostics.settings();
+  const r = await requirePageScope();
   const params = await searchParams;
   const page = diagnosticPage(params.page);
-  const reports = await r.scope.diagnostics.list(page);
-  let canConfigure = false;
-  try {
-    await r.scope.requireMembership('admin');
-    canConfigure = true;
-  } catch {
-    /* Member view. */
-  }
+  const [settings, reports, canConfigure] = await Promise.all([
+    r.scope.diagnostics.settings(),
+    r.scope.diagnostics.list(page),
+    scopeHasRole(r.scope, 'admin'),
+  ]);
   const { session } = params;
   const loaded = session && settings.enabled ? await r.scope.objects.getChatSession(session) : null;
   if (session && settings.enabled && !loaded) notFound();

@@ -1,6 +1,13 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalDependencies": ["**/.env.*"],
+  "globalDependencies": [
+    "**/.env.*",
+    "bunfig.toml",
+    "eslint.config.js",
+    "tsconfig.base.json",
+    "bun.lock",
+    ".bun-version"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -11,10 +18,23 @@
       "persistent": true
     },
     "lint": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../../bunfig.toml",
+        "../../eslint.config.js",
+        "../../tsconfig.base.json",
+        "tsconfig*.json"
+      ]
     },
     "typecheck": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../../bunfig.toml",
+        "../../tsconfig.base.json",
+        "tsconfig*.json"
+      ]
     },
     "test": {
       "dependsOn": ["^build"]

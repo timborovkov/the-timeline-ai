@@ -1,15 +1,10 @@
 import { users } from '@timeline/db';
 import { getEnv } from '@timeline/shared/env';
-import { OBJECT_TYPES } from '@timeline/shared/objects/types';
-import { withTeam } from '@timeline/shared/team-scope';
 import { inArray } from 'drizzle-orm';
 import { Plus, Shapes } from 'lucide-react';
-import Link from 'next/link';
-import { redirect } from 'next/navigation';
-import { z } from 'zod';
-
-import type * as objects from '@timeline/shared/objects/types';
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import { z } from 'zod';
 
 import { EmptyState } from '@/components/empty-state';
 import { ObjectCleanupList } from '@/components/objects/object-cleanup-list';
@@ -17,13 +12,13 @@ import { ObjectCleanupSuggestions } from '@/components/objects/object-cleanup-su
 import { ObjectIndexPeek } from '@/components/objects/object-index-peek';
 import { ObjectListViewport } from '@/components/objects/object-list-viewport';
 import { PageHeader } from '@/components/page-header';
+import { SaveViewButton } from '@/components/saved-views/save-view-button';
 import { TaskCategoryFilterRefresh } from '@/components/tasks/task-category-filter-refresh';
 import { WorkFilterBar } from '@/components/work-filter-bar';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
+import { requirePageScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
-import { OBJECTS_SECTION_PREVIEW_SIZE, loadObjectRowsPage } from '@/lib/object-page';
+import { loadObjectRowsPage, objectIndexFilterFromWorkFilters } from '@/lib/object-page';
 import { OBJECT_TYPE_LABELS } from '@/lib/object-type-labels';
 import { loadProjectFilterRows } from '@/lib/project-filter-options';
 import { serializeSuggestionBundle } from '@/lib/suggestions';
@@ -40,13 +35,6 @@ export const metadata: Metadata = {
   title: 'Objects',
   description: 'Browse tracked timeline objects.',
 };
-
-type ObjectCountFilter = Omit<objects.ObjectListFilter, 'cursor' | 'limit' | 'offset'>;
-
-interface ObjectListScope {
-  listObjects(filter: objects.ObjectListFilter): Promise<objects.ObjectRow[]>;
-  countObjects(filter: ObjectCountFilter): Promise<number>;
-}
 
 function objectIdsForMergeSuggestion(item: { proposedPayload: unknown }): string[] {
   if (!item.proposedPayload || typeof item.proposedPayload !== 'object') return [];
@@ -69,7 +57,8 @@ export default async function ObjectsIndexPage({
     selectedObjectPinned,
     selectedPrimaryProject,
     userId,
-    objectWindow,
+    objectPage,
+    totalCount,
     singleType,
     filters,
     inventoryTotal,
@@ -83,7 +72,6 @@ export default async function ObjectsIndexPage({
     activeFilters,
     objectPinState,
     params,
-    hasTypeFilter,
     filterParams,
   } = await loadObjectsIndexPage({ searchParams });
   return (
@@ -96,9 +84,10 @@ export default async function ObjectsIndexPage({
         className="w-full shrink-0 px-4 md:px-8"
         variant="collection"
         title="Objects"
+        trailing={<SaveViewButton collection="objects" filters={filterParams} />}
         subtitle="Projects, people, decisions, and other durable team context."
         metadata={[
-          { label: 'Total', value: objectWindow.totalCount, mono: true },
+          { label: 'Total', value: totalCount, mono: true },
           ...(singleType
             ? [{ label: 'Type', value: OBJECT_TYPE_LABELS[singleType] ?? singleType }]
             : []),
@@ -110,8 +99,8 @@ export default async function ObjectsIndexPage({
         basePath="/app/objects"
         filters={filters}
         active={hasActiveWorkFilters(filters)}
-        resultCount={objectWindow.totalCount}
-        totalCount={inventoryTotal ?? objectWindow.totalCount}
+        resultCount={totalCount}
+        totalCount={inventoryTotal ?? totalCount}
         hiddenParams={filterBarHiddenParams}
         members={memberOptions}
         projects={projects.map((project) => ({ id: project.id, label: project.canonicalName }))}
@@ -154,9 +143,8 @@ export default async function ObjectsIndexPage({
                 selectedObjectId={selectedObjectDetail?.id}
                 typeLabels={OBJECT_TYPE_LABELS}
                 returnTo={objectsIndexReturnTo(params)}
-                nextCursor={hasTypeFilter ? objectWindow.nextCursor : null}
-                filterParams={hasTypeFilter ? filterParams : undefined}
-                sectionMoreHrefs={objectWindow.sectionMoreHrefs}
+                nextCursor={objectPage.nextCursor}
+                filterParams={filterParams}
               />
             )}
           </div>
@@ -200,73 +188,6 @@ function ObjectsEmptyState({ activeFilters }: { activeFilters: boolean }) {
     />
   );
 }
-async function loadTypedObjectPage(
-  objectScope: ObjectListScope,
-  {
-    filter,
-  }: {
-    filter: objects.ObjectListFilter;
-  },
-): Promise<{
-  rows: objects.ObjectRow[];
-  hasNextPage: boolean;
-  nextCursor: string | null;
-  totalCount: number;
-  sectionMoreHrefs?: Record<string, string>;
-}> {
-  const [page, totalCount] = await Promise.all([
-    loadObjectRowsPage(objectScope, null, filter),
-    objectScope.countObjects(filter),
-  ]);
-  return {
-    rows: page.rows,
-    hasNextPage: Boolean(page.nextCursor),
-    nextCursor: page.nextCursor,
-    totalCount,
-  };
-}
-
-async function loadObjectSectionPreviews(
-  objectScope: ObjectListScope,
-  {
-    filter,
-    filterParams,
-  }: { filter: objects.ObjectListFilter; filterParams: Record<string, string> },
-): Promise<{
-  rows: objects.ObjectRow[];
-  hasNextPage: boolean;
-  nextCursor: string | null;
-  totalCount: number;
-  sectionMoreHrefs: Record<string, string>;
-}> {
-  const previews = await Promise.all(
-    OBJECT_TYPES.map(async (typeKey) => {
-      const typedFilter = { ...filter, type: typeKey };
-      const [sectionRows, totalCount] = await Promise.all([
-        objectScope.listObjects({
-          ...typedFilter,
-          limit: OBJECTS_SECTION_PREVIEW_SIZE + 1,
-        }),
-        objectScope.countObjects(typedFilter),
-      ]);
-      return [typeKey, sectionRows, totalCount] as const;
-    }),
-  );
-  const sectionMoreHrefs: Record<string, string> = {};
-  const rows: objects.ObjectRow[] = [];
-  let totalCount = 0;
-  for (const [typeKey, sectionRows, sectionTotal] of previews) {
-    totalCount += sectionTotal;
-    rows.push(...sectionRows.slice(0, OBJECTS_SECTION_PREVIEW_SIZE));
-    if (sectionRows.length > OBJECTS_SECTION_PREVIEW_SIZE) {
-      sectionMoreHrefs[typeKey] = objectsPageHref({
-        filters: { ...filterParams, type: typeKey },
-      });
-    }
-  }
-  return { rows, hasNextPage: false, nextCursor: null, totalCount, sectionMoreHrefs };
-}
-
 function objectsIndexReturnTo(params: Record<string, string | string[] | undefined>): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -282,23 +203,12 @@ function objectsIndexReturnTo(params: Record<string, string | string[] | undefin
   return qs ? `/app/objects?${qs}` : '/app/objects';
 }
 
-function objectsPageHref(params: { filters?: Record<string, string> }): string {
-  const query = new URLSearchParams(params.filters ?? {});
-  const qs = query.toString();
-  return qs ? `/app/objects?${qs}` : '/app/objects';
-}
-
 async function loadObjectsIndexPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { session, active, scope } = await requirePageScope();
   const now = new Date();
   const calendarSettings = await scope.calendar.getCalendarSettings();
   const filterTime = { now, timezone: calendarSettings.defaultTimezone };
@@ -319,43 +229,25 @@ async function loadObjectsIndexPage({
         )
       : null;
   const filterParams = workFilterHiddenParams(params, WORK_FILTER_PARAM_KEYS);
-  const contextualTaskFilter = Boolean(filters.category || filters.project);
-  const objectFilter = {
-    ...objectListFilterFromWorkFilters(filters, filterTime),
-    ...(contextualTaskFilter && !filters.type ? { type: 'task' as const } : {}),
-    archived: false,
-  } satisfies objects.ObjectListFilter;
-
-  const selectedTypes = filters.type
-    ? filters.type.split(',').filter(Boolean)
-    : contextualTaskFilter
-      ? ['task']
-      : [];
-  const singleType = selectedTypes.length === 1 ? selectedTypes[0] : undefined;
-  const hasTypeFilter = selectedTypes.length > 0;
+  const objectFilter = objectIndexFilterFromWorkFilters(filters, filterTime);
+  const singleType = typeof objectFilter.type === 'string' ? objectFilter.type : undefined;
   const filterBarHiddenParams = filters.type ? { type: filters.type } : undefined;
   const activeFilters = hasActiveWorkFilters(filters);
-  const unfilteredObjectFilter = {
-    ...objectListFilterFromWorkFilters(
-      parseWorkFilters({}, { taskCategoriesEnabled: getEnv().TASK_CATEGORY_UI_ENABLED }),
-      filterTime,
-    ),
-    archived: false,
-  } satisfies objects.ObjectListFilter;
+  const unfilteredObjectFilter = objectIndexFilterFromWorkFilters(parseWorkFilters({}), filterTime);
 
-  const [projects, objectWindow, inventoryTotal, suggestionBundles, members] = await Promise.all([
-    loadProjectFilterRows({
-      listObjects: (filter) => scope.objects.listObjects(filter),
-      selected: filters.project,
-      includeArchivedSelected: true,
-    }),
-    hasTypeFilter
-      ? loadTypedObjectPage(scope.objects, { filter: objectFilter })
-      : loadObjectSectionPreviews(scope.objects, { filter: objectFilter, filterParams }),
-    activeFilters ? scope.objects.countObjects(unfilteredObjectFilter) : Promise.resolve(null),
-    scope.suggestions.listPendingSuggestions(),
-    scope.timeline.listMembers(),
-  ]);
+  const [projects, objectPage, totalCount, inventoryTotal, suggestionBundles, members] =
+    await Promise.all([
+      loadProjectFilterRows({
+        listObjects: (filter) => scope.objects.listObjects(filter),
+        selected: filters.project,
+        includeArchivedSelected: true,
+      }),
+      loadObjectRowsPage(scope.objects, null, objectFilter),
+      scope.objects.countObjects(objectFilter),
+      activeFilters ? scope.objects.countObjects(unfilteredObjectFilter) : Promise.resolve(null),
+      scope.suggestions.listPendingSuggestions(),
+      scope.timeline.listMembers(),
+    ]);
   const memberIds = members.map((member) => member.userId);
   const memberRows =
     memberIds.length > 0
@@ -383,7 +275,7 @@ async function loadObjectsIndexPage({
     selectedObjectDetail?.type === 'task'
       ? ((await scope.objects.listPrimaryProjectsForTasks([selectedObjectDetail.id]))[0] ?? null)
       : null;
-  const rows = objectWindow.rows;
+  const rows = objectPage.rows;
   const objectPinState = await scope.pins.isPinnedMany(
     rows.map((row) => ({ kind: 'object' as const, key: row.id })),
   );
@@ -429,7 +321,8 @@ async function loadObjectsIndexPage({
     selectedObjectPinned,
     selectedPrimaryProject,
     userId: session.user.id,
-    objectWindow,
+    objectPage,
+    totalCount,
     singleType,
     filters,
     active,
@@ -445,7 +338,6 @@ async function loadObjectsIndexPage({
     activeFilters,
     objectPinState,
     params,
-    hasTypeFilter,
     filterParams,
   };
 }

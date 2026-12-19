@@ -14,7 +14,8 @@ A calendar suggestion needs a concrete timed range or an all-day date span. If t
 
 ## Workspace timezone
 
-Each team has a workspace timezone stored in `team_calendar_settings.default_timezone`. Admins configure it from Team settings, and new teams initialize it from the creator's browser timezone when available with `Europe/Helsinki` as the product fallback. Existing teams that still carried the old implicit `UTC` default were backfilled to `Europe/Helsinki`. Timeline grouping and timestamps, calendar views, event defaults, saved meeting schedules, daily digests, and workspace-relative chat dates use this timezone unless a specific calendar event supplies its own `calendar_events.timezone`.
+Each team has a workspace timezone stored in `team_calendar_settings.default_timezone`. Admins configure it from Team settings, and new teams initialize it from the creator's browser timezone when available with `Europe/Helsinki` as the product fallback. Existing teams that still carried the old implicit `UTC` default were backfilled to `Europe/Helsinki`. Timeline grouping, calendar grid placement, event defaults, saved meeting schedules, daily digests, and workspace-relative chat dates use this timezone, with event-local calendar dates following `calendar_events.timezone`. Global search uses the workspace timezone for date bounds and links timed events to their workspace-local day. [App display preferences](design/app.md#work-and-settings) control how personal timestamps are presented.
+Date-only filters and links for all-day events use the day labels shown in Calendar.
 
 <span id="agent-suggestions"></span>
 
@@ -37,7 +38,7 @@ Calendar approval cards may show resolution hints when a proposed create resembl
 
 ## Due dates
 
-Task and follow-up due dates are mirrored to the team calendar as free due-date events. Timeline uses the assignee first, then the owner, as the responsible person for the inbox notification and calendar title. Suggested tasks do not notify anyone or appear on the calendar until a human accepts them.
+Task and follow-up due dates are mirrored to the team calendar as free due-date events. Timeline uses the assignee first, then the owner, as the responsible person for the inbox notification and calendar title. Proposal-only dates do not notify anyone or appear on the calendar. The calendar mirrors accepted canonical dates, including changes applied through authorized workspace automation.
 
 Board item due dates use the board-local responsible person instead of the underlying object's owner or assignee. When that person is set, the in-app inbox receives a board-specific due-date notification, and the calendar event description includes the board name and responsible person so teammates can see who owns the deadline.
 
@@ -67,11 +68,53 @@ Each member can create a read-only calendar subscription URL for their Timeline 
 
 Subscription feeds include team events, the subscriber's private event details, authorized specific-user events, and other members' private events only as redacted busy blocks. Materialized recurring occurrences export as individual feed events, so external calendar apps see the concrete schedule in the current materialization window. Tentative holds export as tentative iCalendar events instead of confirmed meetings.
 
+## Google Calendar import
+
+A member can connect Google Calendar and select one calendar for the active
+workspace. The read-only connection uses Google's Calendar List and Events
+scopes. The importer sees the event details. Teammates see the existing
+redacted busy blocks. Imported events open read-only in Calendar; chat and
+approval proposals reject update or cancel mutations against them, and the
+source calendar remains the place to change those events. They use the same
+private visibility rules in outbound subscriptions.
+
+Calendar shows the selected calendar, the last successful sync, and connection
+recovery. Google push notifications wake durable worker sync, which applies
+cancellations and rebuilds its rolling import window when a cursor expires or a
+week passes. Daily reconciliation recovers missed notifications. Timeline creates
+and renews notification channels automatically; channel identity, resource and
+secret are checked before an import is marked due. Disconnect or selection changes
+invalidate the local channel immediately and attempt provider cleanup; an
+unreachable old channel expires at Google.
+Changing calendars or disconnecting tombstones the old mirrors and removes
+their pending reminders.
+
+Enable Google Calendar API in the configured Google OAuth project and
+register `/api/calendar/google` on the app origin as a redirect URI. Use a public
+HTTPS `AUTH_URL` reachable at `/api/webhooks/google-calendar`; apply migrations and
+run the standard worker before enabling import. No per-calendar webhook entry is
+needed in Google Cloud Console: Timeline calls `events.watch` after selection. Verify
+the scopes and callback using a test account before enabling them for external
+users. See [Google OAuth readiness](research/google-oauth-readiness.md).
+
+## Reminders
+
+Each member can turn on an in-app reminder for an upcoming event whose
+details they can read. Events start with reminders off, including imported
+events. Organizers can block reminders for everyone on an event or a
+recurring series. Members can still clear their own preference while blocked.
+
+The calendar worker checks access, event start time and the organizer's block
+before delivery. The inbox records one reminder per member and scheduled
+occurrence. A rescheduled occurrence with a new start time can deliver again.
+Reminder notifications contain a link and a generic label to protect details
+if event access changes.
+
 <span id="manual-editing"></span>
 
 ## Manual editing
 
-The calendar UI offers common recurrence presets, with raw RRULE input inside Advanced repeat rule. All-day forms ask for the first and last included days; the UI converts the last day to an exclusive end boundary when saving. Event deletion requires confirmation naming the event and selected recurrence scope; cancellation leaves it unchanged. Event details show recurrence and tentative status, and editing a recurring occurrence asks whether the change applies to this event, this and all future events, or the whole series.
+The calendar UI offers common recurrence presets, with raw RRULE input under the Custom rule option. All-day forms ask for the first and last included days; the UI converts the last day to an exclusive end boundary when saving. Event deletion requires confirmation naming the event and selected recurrence scope; cancellation leaves it unchanged. Event details show recurrence and tentative status, and editing a recurring occurrence asks whether the change applies to this event, this and all future events, or the whole series.
 
 The page leads with the calendar grid, then shows an infinite-scrolling event list. The list starts on upcoming events from today, supports past and all-event scopes, and searches event title, description, location, or redacted busy blocks through the team-scoped calendar query. These scopes cover the rolling list window of two years before and after today, so `eventScope=all` means all events in that window rather than the full historical archive. Past and future buckets are separated by event start time, while the all-event scope includes any event intersecting the rolling window. The list state is shareable through `eventScope=past|all` and `eventQ` URL parameters.
 

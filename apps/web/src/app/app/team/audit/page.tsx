@@ -1,19 +1,18 @@
-import { withTeam } from '@timeline/shared/team-scope';
 import { ClipboardList } from 'lucide-react';
-import Link from 'next/link';
-import { redirect } from 'next/navigation';
-
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 
 import { Breadcrumb } from '@/components/breadcrumb';
 import { EmptyState } from '@/components/empty-state';
 import { IndexStrip } from '@/components/index-strip';
+import { AuditPagination } from '@/components/offset-pagination';
+import { RegionalNumber } from '@/components/regional-number';
+import { RegionalTimezone } from '@/components/regional-timezone';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { TechnicalDetails } from '@/components/technical-details';
 import { Badge } from '@/components/ui/badge';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope, scopeHasRole } from '@/lib/action-scope';
+import { offsetPageWindow, splitOffsetPage } from '@/lib/offset-page';
 import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
@@ -22,6 +21,8 @@ export const metadata: Metadata = {
 };
 
 export const dynamic = 'force-dynamic';
+
+const AUDIT_PAGE_SIZE = 200;
 
 const auditActionAbbreviations: Record<string, string> = {
   api: 'API',
@@ -70,7 +71,11 @@ const auditMetadataFields = [
   ['expires_at', 'Expires at'],
 ] as const;
 
-function auditActionLabel(action: string): string {
+function auditActionLabel(action: string, targetType: string): string {
+  if (targetType === 'mcp_outbound_key') {
+    if (action === 'mcp.connect') return 'Timeline MCP key created';
+    if (action === 'mcp.disconnect') return 'Timeline MCP key revoked';
+  }
   if (auditActionLabels[action]) return auditActionLabels[action];
   return action
     .split(/[._:-]+/)
@@ -82,8 +87,8 @@ function auditActionLabel(action: string): string {
     .join(' ');
 }
 
-function auditSummary(action: string, metadata: Record<string, unknown>) {
-  const label = auditActionLabel(action);
+function auditSummary(action: string, targetType: string, metadata: Record<string, unknown>) {
+  const label = auditActionLabel(action, targetType);
   const outcome = typeof metadata.outcome === 'string' ? metadata.outcome : null;
 
   switch (outcome) {
@@ -113,76 +118,43 @@ function auditMetadataDetails(metadata: Record<string, unknown>) {
 
 export default async function TrustAuditPage({
   searchParams,
-}: { searchParams?: Promise<{ page?: string }> } = {}) {
+}: {
+  searchParams?: Promise<{ page?: string }>;
+}) {
   const params = (await searchParams) ?? {};
-  const requestedPage = Number(params.page ?? 1);
-  const page =
-    Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 1_000_000
-      ? requestedPage
-      : 1;
-  const offset = (page - 1) * 200;
-  const session = await auth();
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const { page, offset, limit } = offsetPageWindow(params.page, AUDIT_PAGE_SIZE);
+  const { active, scope } = await requirePageScope();
+  if (!(await scopeHasRole(scope, 'admin'))) redirect('/app/team');
 
-  const scope = withTeam(db, active.teamId, session.user.id);
-  let canViewAudit = true;
-  try {
-    await scope.requireMembership('admin');
-  } catch {
-    canViewAudit = false;
-  }
-  if (!canViewAudit) redirect('/app/team');
-
-  const [pageRows, calendarSettings] = await Promise.all([
-    scope.audit.list(201, offset),
-    scope.calendar.getCalendarSettings(),
-  ]);
-  const rows = pageRows.slice(0, 200);
-  const hasMore = pageRows.length > 200;
-  const timezone = calendarSettings.defaultTimezone;
+  const pageRows = await scope.audit.list(limit, offset);
+  const { rows, hasMore } = splitOffsetPage(pageRows, AUDIT_PAGE_SIZE);
 
   return (
     <div className="space-y-8">
       <Breadcrumb items={[{ label: 'Team', href: '/app/team' }, { label: 'Trust audit' }]} />
       <IndexStrip
-        srLabel={`Trust audit · ${String(rows.length)} rows · times in ${timezone}`}
+        srLabel={`Trust audit · ${String(rows.length)} rows · timestamps use your display time zone`}
         segments={[
           { value: 'TRUST AUDIT' },
           { label: 'team', value: active.teamName, signal: true },
-          { label: 'rows', value: rows.length },
+          { label: 'rows', value: <RegionalNumber value={rows.length} /> },
           {
             label: 'time zone',
-            value: <span className="normal-case tracking-normal">{timezone}</span>,
+            value: (
+              <span className="normal-case tracking-normal">
+                <RegionalTimezone />
+              </span>
+            ),
           },
         ]}
       />
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-        <p className="text-fg-muted">
-          Page {page} ·{' '}
-          {rows.length ? `Entries ${offset + 1}–${offset + rows.length}` : 'No entries'} · Up to 200
-          per page, newest first
-        </p>
-        <nav aria-label="Audit pagination" className="flex gap-4">
-          {page > 1 ? (
-            <Link
-              className="inline-flex min-h-11 items-center underline"
-              href={`/app/team/audit?page=${page - 1}`}
-            >
-              Newer entries
-            </Link>
-          ) : null}
-          {hasMore ? (
-            <Link
-              className="inline-flex min-h-11 items-center underline"
-              href={`/app/team/audit?page=${page + 1}`}
-            >
-              Older entries
-            </Link>
-          ) : null}
-        </nav>
-      </div>
+      <AuditPagination
+        pathname="/app/team/audit"
+        page={page}
+        pageSize={AUDIT_PAGE_SIZE}
+        rowCount={rows.length}
+        hasMore={hasMore}
+      />
       <section aria-labelledby="trust-audit-entries">
         <h2 id="trust-audit-entries" className="sr-only">
           Audit entries
@@ -200,7 +172,7 @@ export default async function TrustAuditPage({
             {rows.map((row) => {
               const summary = row.redacted
                 ? { label: 'Restricted activity', outcome: null, danger: false }
-                : auditSummary(row.action, row.metadata);
+                : auditSummary(row.action, row.targetType, row.metadata);
               const metadataDetails = row.redacted ? [] : auditMetadataDetails(row.metadata);
               const technicalItems = row.redacted
                 ? [{ label: 'Audit ID', value: row.id, copyValue: row.id }]

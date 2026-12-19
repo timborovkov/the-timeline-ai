@@ -126,7 +126,7 @@ describe('GET /api/integrations/[provider]/callback', () => {
 
     expect(response.status).toBe(307);
     expect(response.headers.get('location')).toBe(
-      `${PUBLIC_ORIGIN}/app/me/connections?connected=github&providerConnectionId=${CONNECTION_ID}`,
+      `${PUBLIC_ORIGIN}/app/connections/sources?connected=github#github-accounts`,
     );
     expect(fakes.handleOAuthCallback).toHaveBeenCalledWith({
       code: 'auth-code',
@@ -149,6 +149,18 @@ describe('GET /api/integrations/[provider]/callback', () => {
       'integration_management_action_completed',
       { action: 'connect', kind: 'native', provider: 'github' },
     );
+  });
+
+  it('preserves the specific recovery reason for an incomplete HubSpot grant', async () => {
+    fakes.handleOAuthCallback.mockRejectedValueOnce(new Error('hubspot_missing_read_scopes'));
+    const response = await GET(
+      request(`?code=test&state=${encodeURIComponent(signState('hubspot'))}`),
+      { params: Promise.resolve({ provider: 'hubspot' }) },
+    );
+    expect(new URL(response.headers.get('location') ?? '').searchParams.get('error')).toBe(
+      'hubspot_missing_read_scopes',
+    );
+    expect(fakes.upsertProviderConnection).not.toHaveBeenCalled();
   });
 
   it('redirects provider errors to the canonical app origin', async () => {

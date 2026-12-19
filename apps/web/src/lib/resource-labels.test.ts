@@ -1,14 +1,12 @@
+import { nativeProviderLabel as providerLabel } from '@timeline/shared/integrations/provider-labels';
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import {
   groupResourcesByKind,
-  providerLabel,
-  resourceDisplayName,
   resourceKindLabel,
   shareDisplayName,
   type ProviderResourceLike,
-  type ResourceShareLike,
 } from '@/lib/resource-labels';
 describe('resource labels', () => {
   it('maps provider ids to human names', () => {
@@ -18,6 +16,7 @@ describe('resource labels', () => {
     expect(providerLabel('monday')).toBe('Monday.com');
     expect(providerLabel('slack')).toBe('Slack');
     expect(providerLabel('sentry')).toBe('Sentry');
+    expect(providerLabel('hubspot')).toBe('HubSpot');
     expect(providerLabel('unknown')).toBe('unknown');
   });
 
@@ -36,15 +35,6 @@ describe('resource labels', () => {
 
   it('falls back to a cleaned-up kind for unknown values', () => {
     expect(resourceKindLabel('custom.thing')).toBe('custom thing');
-  });
-
-  it('prefers the label for display, falls back to externalId', () => {
-    expect(resourceDisplayName({ kind: 'github.repo', externalId: 'acme/app', label: 'App' })).toBe(
-      'App',
-    );
-    expect(resourceDisplayName({ kind: 'github.repo', externalId: 'acme/app', label: '' })).toBe(
-      'acme/app',
-    );
   });
 
   it('prefers externalLabel for shares, falls back to externalId', () => {
@@ -80,14 +70,5 @@ describe('resource labels', () => {
 
   it('handles empty resource lists', () => {
     expect(groupResourcesByKind([])).toEqual([]);
-  });
-
-  it('ResourceShareLike type is usable', () => {
-    const share: ResourceShareLike = {
-      resourceKind: 'linear.team',
-      externalId: 'eng',
-      externalLabel: 'Engineering',
-    };
-    expect(shareDisplayName(share)).toBe('Engineering');
   });
 });

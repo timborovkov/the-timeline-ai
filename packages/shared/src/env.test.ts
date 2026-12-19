@@ -1,18 +1,17 @@
 import { expect } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 
-import { getEnv, isAllowedDocumentExtractProcessEnvKey, resetEnvForTests } from '#src/env.js';
-import { buildOpenRouterPrivacyAttestationToken } from '#src/llm/privacy-attestation.js';
+import {
+  allowsMissingFirecrawlApiKey,
+  appUrl,
+  getEnv,
+  isAllowedDocumentExtractProcessEnvKey,
+  isFirecrawlConfigured,
+  resetEnvForTests,
+} from '#src/env.js';
 const ENV_BACKUP = { ...process.env };
 const TEST_OPENROUTER_API_KEY = 'sk-or-test';
 const TEST_OPENROUTER_GUARDRAIL_ID = 'guardrail-test-production';
-
-function testOpenRouterAttestation(
-  apiKey = TEST_OPENROUTER_API_KEY,
-  guardrailId = TEST_OPENROUTER_GUARDRAIL_ID,
-): string {
-  return buildOpenRouterPrivacyAttestationToken({ apiKey, guardrailId });
-}
 
 function setBaseEnv(overrides: Record<string, string | undefined> = {}): void {
   const next: Record<string, string | undefined> = {
@@ -42,7 +41,6 @@ function setExtractProductionEnv(overrides: Record<string, string | undefined> =
     DAYTONA_API_KEY: 'dtn_test',
     OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
     OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-    OPENROUTER_PRIVACY_POLICY_ATTESTATION: testOpenRouterAttestation(),
     S3_ENDPOINT: 'http://localhost:9000',
     S3_REGION: 'us-east-1',
     S3_ACCESS_KEY_ID: 'key',
@@ -78,17 +76,15 @@ describe('getEnv', () => {
     const env = getEnv();
     expect(env.OPENROUTER_API_KEY).toBeUndefined();
     expect(env.OPENROUTER_GUARDRAIL_ID).toBeUndefined();
-    expect(env.OPENROUTER_PRIVACY_POLICY_ATTESTATION).toBeUndefined();
     expect(env.TIMELINE_DEPLOYMENT_MODE).toBe('hosted');
     expect(env.LEGAL_PUBLICATION_READY).toBe(false);
   });
 
-  it('requires a guardrail id and generated model/privacy attestation in hosted production', () => {
+  it('requires a guardrail id in hosted production when an OpenRouter key is set', () => {
     setBaseEnv({
       NODE_ENV: 'production',
       OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
       OPENROUTER_GUARDRAIL_ID: undefined,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: undefined,
     });
     expect(() => getEnv()).toThrow(/OPENROUTER_GUARDRAIL_ID/);
 
@@ -96,45 +92,8 @@ describe('getEnv', () => {
       NODE_ENV: 'production',
       OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
       OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: undefined,
     });
-    expect(() => getEnv()).toThrow(/OPENROUTER_PRIVACY_POLICY_ATTESTATION/);
-
-    setBaseEnv({
-      NODE_ENV: 'production',
-      OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
-      OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: '2026-08-21.1',
-    });
-    expect(() => getEnv()).toThrow(/must be regenerated/u);
-
-    const attestation = testOpenRouterAttestation();
-    setBaseEnv({
-      NODE_ENV: 'production',
-      OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
-      OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: attestation,
-    });
-    expect(getEnv().OPENROUTER_PRIVACY_POLICY_ATTESTATION).toBe(attestation);
-  });
-
-  it('invalidates the production attestation on key rotation or guardrail change', () => {
-    const staleAttestation = testOpenRouterAttestation();
-    setBaseEnv({
-      NODE_ENV: 'production',
-      OPENROUTER_API_KEY: `${TEST_OPENROUTER_API_KEY}-rotated`,
-      OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: staleAttestation,
-    });
-    expect(() => getEnv()).toThrow(/must be regenerated/u);
-
-    setBaseEnv({
-      NODE_ENV: 'production',
-      OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
-      OPENROUTER_GUARDRAIL_ID: `${TEST_OPENROUTER_GUARDRAIL_ID}-replacement`,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: staleAttestation,
-    });
-    expect(() => getEnv()).toThrow(/must be regenerated/u);
+    expect(getEnv().OPENROUTER_GUARDRAIL_ID).toBe(TEST_OPENROUTER_GUARDRAIL_ID);
   });
 
   it('allows only the official OpenRouter API boundary in hosted production', () => {
@@ -142,7 +101,6 @@ describe('getEnv', () => {
       NODE_ENV: 'production',
       OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
       OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: testOpenRouterAttestation(),
       OPENROUTER_BASE_URL: 'https://proxy.example.test/api/v1',
     });
     expect(() => getEnv()).toThrow(/OPENROUTER_BASE_URL/);
@@ -151,7 +109,6 @@ describe('getEnv', () => {
       NODE_ENV: 'production',
       OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
       OPENROUTER_GUARDRAIL_ID: TEST_OPENROUTER_GUARDRAIL_ID,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: testOpenRouterAttestation(),
       OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1/',
     });
     expect(getEnv().OPENROUTER_BASE_URL).toBe('https://openrouter.ai/api/v1/');
@@ -163,7 +120,6 @@ describe('getEnv', () => {
       TIMELINE_DEPLOYMENT_MODE: 'self-managed',
       OPENROUTER_API_KEY: TEST_OPENROUTER_API_KEY,
       OPENROUTER_GUARDRAIL_ID: undefined,
-      OPENROUTER_PRIVACY_POLICY_ATTESTATION: undefined,
       OPENROUTER_BASE_URL: 'https://operator-inference.example.test/v1',
     });
 
@@ -417,6 +373,7 @@ describe('getEnv', () => {
       SLACK_CLIENT_ID: '',
       MONDAY_CLIENT_ID: '',
       FIRECRAWL_API_KEY: '',
+      FIRECRAWL_API_ORIGIN: '',
     });
 
     expect(getEnv().GITHUB_APP_ID).toBeUndefined();
@@ -424,6 +381,90 @@ describe('getEnv', () => {
     expect(getEnv().SLACK_CLIENT_ID).toBeUndefined();
     expect(getEnv().MONDAY_CLIENT_ID).toBeUndefined();
     expect(getEnv().FIRECRAWL_API_KEY).toBeUndefined();
+    expect(getEnv().FIRECRAWL_API_ORIGIN).toBe('https://api.firecrawl.dev');
+  });
+
+  it('defaults FIRECRAWL_API_ORIGIN to Firecrawl Cloud and accepts loopback overrides outside production', () => {
+    setBaseEnv({ NODE_ENV: 'development', FIRECRAWL_API_ORIGIN: undefined });
+    expect(getEnv().FIRECRAWL_API_ORIGIN).toBe('https://api.firecrawl.dev');
+
+    setBaseEnv({ NODE_ENV: 'test', FIRECRAWL_API_ORIGIN: 'http://localhost:3002/' });
+    expect(getEnv().FIRECRAWL_API_ORIGIN).toBe('http://localhost:3002');
+
+    setBaseEnv({ NODE_ENV: 'development', FIRECRAWL_API_ORIGIN: 'http://127.0.0.1:3002' });
+    expect(getEnv().FIRECRAWL_API_ORIGIN).toBe('http://127.0.0.1:3002');
+
+    setBaseEnv({ NODE_ENV: 'development', FIRECRAWL_API_ORIGIN: 'http://[::1]:3002' });
+    expect(getEnv().FIRECRAWL_API_ORIGIN).toBe('http://[::1]:3002');
+
+    setBaseEnv({
+      NODE_ENV: 'development',
+      FIRECRAWL_API_ORIGIN: 'https://firecrawl.example.test',
+    });
+    expect(getEnv().FIRECRAWL_API_ORIGIN).toBe('https://firecrawl.example.test');
+  });
+
+  it('rejects non-loopback http FIRECRAWL_API_ORIGIN outside production', () => {
+    setBaseEnv({ NODE_ENV: 'development', FIRECRAWL_API_ORIGIN: 'http://example.com' });
+    expect(() => getEnv()).toThrow(/FIRECRAWL_API_ORIGIN/);
+
+    setBaseEnv({ NODE_ENV: 'test', FIRECRAWL_API_ORIGIN: 'http://10.0.0.5:3002' });
+    expect(() => getEnv()).toThrow(/FIRECRAWL_API_ORIGIN/);
+  });
+
+  it('rejects FIRECRAWL_API_ORIGIN overrides in production unless pinned to Firecrawl Cloud', () => {
+    setBaseEnv({
+      NODE_ENV: 'production',
+      FIRECRAWL_API_ORIGIN: 'http://localhost:3002',
+    });
+    expect(() => getEnv()).toThrow(/FIRECRAWL_API_ORIGIN must be https:\/\/api\.firecrawl\.dev/);
+
+    setBaseEnv({
+      NODE_ENV: 'production',
+      FIRECRAWL_API_ORIGIN: 'https://evil.example/v2',
+    });
+    expect(() => getEnv()).toThrow(/FIRECRAWL_API_ORIGIN/);
+
+    setBaseEnv({
+      NODE_ENV: 'production',
+      FIRECRAWL_API_ORIGIN: 'https://api.firecrawl.dev',
+    });
+    expect(getEnv().FIRECRAWL_API_ORIGIN).toBe('https://api.firecrawl.dev');
+  });
+
+  it('makes FIRECRAWL_API_KEY optional only for loopback Firecrawl Local outside production', () => {
+    expect(
+      allowsMissingFirecrawlApiKey({
+        NODE_ENV: 'development',
+        FIRECRAWL_API_ORIGIN: 'http://localhost:3002',
+      }),
+    ).toBe(true);
+    expect(
+      allowsMissingFirecrawlApiKey({
+        NODE_ENV: 'production',
+        FIRECRAWL_API_ORIGIN: 'http://localhost:3002',
+      }),
+    ).toBe(false);
+    expect(
+      allowsMissingFirecrawlApiKey({
+        NODE_ENV: 'development',
+        FIRECRAWL_API_ORIGIN: undefined,
+      }),
+    ).toBe(false);
+
+    setBaseEnv({
+      NODE_ENV: 'test',
+      FIRECRAWL_API_ORIGIN: 'http://127.0.0.1:3002',
+      FIRECRAWL_API_KEY: undefined,
+    });
+    expect(isFirecrawlConfigured()).toBe(true);
+
+    setBaseEnv({
+      NODE_ENV: 'test',
+      FIRECRAWL_API_ORIGIN: undefined,
+      FIRECRAWL_API_KEY: undefined,
+    });
+    expect(isFirecrawlConfigured()).toBe(false);
   });
 
   it('defaults LangSmith tracing off with an environment-specific project', () => {
@@ -763,9 +804,6 @@ describe('isAllowedDocumentExtractProcessEnvKey', () => {
     expect(isAllowedDocumentExtractProcessEnvKey('DAYTONA_SNAPSHOT_ENSURE')).toBe(true);
     expect(isAllowedDocumentExtractProcessEnvKey('S3_SECRET_ACCESS_KEY')).toBe(true);
     expect(isAllowedDocumentExtractProcessEnvKey('OPENROUTER_GUARDRAIL_ID')).toBe(true);
-    expect(isAllowedDocumentExtractProcessEnvKey('OPENROUTER_PRIVACY_POLICY_ATTESTATION')).toBe(
-      true,
-    );
     expect(isAllowedDocumentExtractProcessEnvKey('TIMELINE_DEPLOYMENT_MODE')).toBe(true);
     expect(isAllowedDocumentExtractProcessEnvKey('LEGAL_PUBLICATION_READY')).toBe(true);
     expect(isAllowedDocumentExtractProcessEnvKey('RAILWAY_ENVIRONMENT')).toBe(true);
@@ -789,5 +827,31 @@ describe('isAllowedDocumentExtractProcessEnvKey', () => {
     expect(isAllowedDocumentExtractProcessEnvKey('AUTH_SECRET')).toBe(false);
     expect(isAllowedDocumentExtractProcessEnvKey('RAILPACK_FUTURE_SECRET')).toBe(false);
     expect(isAllowedDocumentExtractProcessEnvKey('BUN_FUTURE_SECRET')).toBe(false);
+  });
+});
+
+describe('appUrl', () => {
+  it('joins paths onto AUTH_URL without doubled slashes', () => {
+    setBaseEnv({ AUTH_URL: 'https://app.example.test/', NEXTAUTH_URL: undefined });
+    expect(appUrl('/app/usage')).toBe('https://app.example.test/app/usage');
+    expect(appUrl()).toBe('https://app.example.test');
+  });
+
+  it('accepts the NEXTAUTH_URL alias', () => {
+    setBaseEnv({ AUTH_URL: undefined, NEXTAUTH_URL: 'https://legacy.example.test' });
+    expect(appUrl('/x')).toBe('https://legacy.example.test/x');
+  });
+
+  it('uses the development default outside production and the hosted origin in production', () => {
+    setBaseEnv({ AUTH_URL: undefined, NEXTAUTH_URL: undefined, NODE_ENV: 'development' });
+    expect(appUrl('/x')).toBe('http://localhost:3000/x');
+    setExtractProductionEnv();
+    expect(appUrl('/x')).toBe('https://thetimeline.cc/x');
+    setExtractProductionEnv({
+      WORKER_MODE: undefined,
+      AUTH_SECRET: 'a'.repeat(32),
+      AUTH_URL: 'http://localhost:3000',
+    });
+    expect(appUrl('/x')).toBe('http://localhost:3000/x');
   });
 });

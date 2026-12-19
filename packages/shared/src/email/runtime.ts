@@ -1,5 +1,13 @@
+import type { Db } from '@timeline/db';
+
+import type {
+  DispatcherDeps,
+  EmailAttachmentDeps,
+  EmailDocumentDeps,
+} from '#src/email/dispatcher.js';
 import { getEnv } from '#src/env.js';
 import * as queue from '#src/queue/index.js';
+import { queueEnrichmentDeps } from '#src/raw-events/enrichment-enqueue.js';
 import {
   getAttachmentsBucket,
   getAudioBucket,
@@ -7,16 +15,6 @@ import {
   getS3Client,
   putObject,
 } from '#src/s3/index.js';
-
-import type {
-  DispatcherDeps,
-  EmailAttachmentDeps,
-  ExtractEnqueueDeps,
-  EmbedEnqueueDeps,
-  SuggestionEnqueueDeps,
-  EmailDocumentDeps,
-} from '#src/email/dispatcher.js';
-import type { Db } from '@timeline/db';
 
 export function inboundDispatcherDeps(db: Db): DispatcherDeps {
   const env = getEnv();
@@ -58,30 +56,6 @@ export function inboundDispatcherDeps(db: Db): DispatcherDeps {
       }
     : undefined;
 
-  const extractDeps: ExtractEnqueueDeps | undefined = env.REDIS_URL
-    ? {
-        async enqueueExtract(input) {
-          await queue.enqueueExtractJob(input);
-        },
-      }
-    : undefined;
-
-  const embedDeps: EmbedEnqueueDeps | undefined = env.REDIS_URL
-    ? {
-        async enqueueEmbed(input) {
-          await queue.enqueueEmbedJob(input);
-        },
-      }
-    : undefined;
-
-  const suggestionDeps: SuggestionEnqueueDeps | undefined = env.REDIS_URL
-    ? {
-        async enqueueSuggestion(input) {
-          await queue.enqueueSuggestionJob(input);
-        },
-      }
-    : undefined;
-
   const documentDeps: EmailDocumentDeps | undefined =
     attachmentsReady && env.S3_BUCKET_DOCUMENTS && env.REDIS_URL
       ? {
@@ -104,9 +78,7 @@ export function inboundDispatcherDeps(db: Db): DispatcherDeps {
     ...(env.INBOUND_EMAIL_DOMAIN ? { inboundDomain: env.INBOUND_EMAIL_DOMAIN } : {}),
     ...(attachmentsDeps ? { attachments: attachmentsDeps } : {}),
     ...(documentDeps ? { documents: documentDeps } : {}),
-    ...(extractDeps ? { extract: extractDeps } : {}),
-    ...(embedDeps ? { embed: embedDeps } : {}),
-    ...(suggestionDeps ? { suggestions: suggestionDeps } : {}),
+    ...queueEnrichmentDeps(),
   };
 }
 function safeForKey(input: string): string {

@@ -11,10 +11,12 @@ import {
   queue,
   withTeam,
 } from '@timeline/shared';
+import { NIL_UUID } from '@timeline/shared/identifiers';
 import { cleanupDriveExtract } from '@timeline/shared/integrations/drive-extract-lifecycle';
 import * as extractProtocol from '@timeline/shared/integrations/drive-extract-protocol';
+import { childLogger } from '@timeline/shared/logger';
 
-const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
+const log = childLogger('worker:drive-extract');
 
 interface DriveTransientExtractIO {
   getDocumentsBucket: () => string;
@@ -293,7 +295,11 @@ export async function readDriveTransientExtract(input: {
           input.fileId,
           publishedDriveExtractCursor({ ...cursor, enqueuedAt: now.toISOString() }),
         );
-      } catch {
+      } catch (err) {
+        log.warn(
+          { err, teamId: input.teamId, integrationId: input.integrationId },
+          'drive transient extract job publish failed',
+        );
         await saveDriveExtractCursor(input.integrations, input.integrationId, input.fileId, {
           ...cursor,
           jobPublished: false,
@@ -360,7 +366,7 @@ export async function sweepOrphanDriveTransientExtracts(input: {
   let cleared = 0;
   for (const teamId of teamIds) {
     if (remaining <= 0) break;
-    const scope = withTeam(input.db, teamId, ZERO_UUID, { skipMembershipCheck: true });
+    const scope = withTeam(input.db, teamId, NIL_UUID, { skipMembershipCheck: true });
     const orphans = await scope.integrations.listDriveExtractCursors({
       orphanOnly: true,
       now,

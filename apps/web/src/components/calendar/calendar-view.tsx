@@ -1,13 +1,28 @@
 'use client';
 
 import { Temporal } from '@js-temporal/polyfill';
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
+import type {
+  CalendarRecurrenceEditMode,
+  CalendarShowAs,
+} from '@timeline/shared/calendar/contract';
 import {
-  assertValidTimezone,
+  timezoneOrUtc,
   isoWeekYear,
   localDateSpanToUtcRange,
   startOfIsoWeek,
 } from '@timeline/shared/time';
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -21,9 +36,6 @@ import {
   useState,
   useTransition,
 } from 'react';
-
-import type { CalendarEvent } from '@/components/calendar/calendar-overlay';
-import type { SaveState } from '@/lib/utils';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 
 import {
@@ -32,6 +44,8 @@ import {
   updateCalendarEventAction,
 } from '@/app/actions/calendar';
 import { loadCalendarEventListPageAction } from '@/app/actions/collection-pages';
+import { CalendarEventDisclosure } from '@/components/calendar/calendar-event-disclosure';
+import type { CalendarEvent } from '@/components/calendar/calendar-overlay';
 import {
   EMPTY_CALENDAR_OVERLAY,
   applyCalendarPageOverlay,
@@ -39,6 +53,7 @@ import {
   calendarOverlayReducer,
   mergeCalendarEvents,
 } from '@/components/calendar/calendar-overlay';
+import { EventReminders } from '@/components/calendar/event-reminders';
 import { ChatViewContextBinder } from '@/components/chat/chat-view-context';
 import { CollectionRow } from '@/components/collections/collection-row';
 import { CollectionStatus } from '@/components/collections/collection-status';
@@ -52,6 +67,7 @@ import { useAppDialog } from '@/components/ui/app-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -63,9 +79,12 @@ import { ItemActionGroup } from '@/components/ui/item-actions';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
+import { useRegionalFormat } from '@/components/workspace-timezone-context';
+import { useSaveIndicator } from '@/hooks/use-save-indicator';
 import { chatViewLabel } from '@/lib/chat-view';
-import { formatCollectionCount } from '@/lib/collection-count';
+import { formatDisplayDateParts } from '@/lib/display-dates';
 import { notifyAction } from '@/lib/notify';
+import { formatDisplayNumber } from '@/lib/regional-format';
 import { statusLabel } from '@/lib/status-labels';
 
 type CalendarViewMode = 'month' | 'week' | 'day';
@@ -78,7 +97,7 @@ interface CalendarViewProps {
   eventListQuery?: string;
   eventListScope?: 'future' | 'past' | 'all';
   timezone: string;
-  defaultVisibility?: 'team' | 'private' | 'specific_users';
+  defaultVisibility?: EventVisibility;
   defaultVisibilityUserIds?: string[] | null;
   members?: { id: string; label: string }[];
   focusEventId?: string | null;
@@ -90,11 +109,11 @@ interface Draft {
   title: string;
   description: string;
   location: string;
-  visibility: 'team' | 'private' | 'specific_users';
+  visibility: EventVisibility;
   visibilityUserIds: string[];
-  showAs: 'busy' | 'free' | 'tentative';
+  showAs: CalendarShowAs;
   rrule: string;
-  recurrenceEditMode: 'single' | 'series' | 'this_and_future';
+  recurrenceEditMode: CalendarRecurrenceEditMode;
   allDay: boolean;
   timezone: string;
   startDate: string;
@@ -112,6 +131,7 @@ const RECURRENCE_PRESETS = [
 ] as const;
 
 function recurrencePresetValue(rrule: string): string {
+  if (!rrule.trim()) return '';
   const normalized = rrule
     .trim()
     .split(/\r?\n/)
@@ -127,20 +147,10 @@ interface CalendarUiState {
   open: boolean;
   error: string | null;
   surfaceError: string | null;
-  saveState: SaveState;
 }
 
 type CalendarUiAction = Partial<CalendarUiState> | ((state: CalendarUiState) => CalendarUiState);
 
-const WEEKDAYS = [
-  { short: 'Mon', label: 'Monday' },
-  { short: 'Tue', label: 'Tuesday' },
-  { short: 'Wed', label: 'Wednesday' },
-  { short: 'Thu', label: 'Thursday' },
-  { short: 'Fri', label: 'Friday' },
-  { short: 'Sat', label: 'Saturday' },
-  { short: 'Sun', label: 'Sunday' },
-] as const;
 const TITLE_REQUIRED_ERROR = 'Enter a title for this event.';
 type EventListScope = 'future' | 'past' | 'all';
 interface EventListParams {
@@ -179,7 +189,6 @@ function initCalendarUiState({
     open: false,
     error: null,
     surfaceError: null,
-    saveState: 'idle',
   };
 }
 
@@ -240,42 +249,34 @@ function weekGrid(anchor: Temporal.PlainDate): Temporal.PlainDate[] {
   return Array.from({ length: 7 }, (_, i) => start.add({ days: i }));
 }
 
-function titleFor(mode: CalendarViewMode, anchor: Temporal.PlainDate): string {
+function titleFor(mode: CalendarViewMode, anchor: Temporal.PlainDate, locale: string): string {
   if (mode === 'day') {
-    return anchor.toLocaleString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+    return anchor.toLocaleString(locale, { month: 'long', day: 'numeric', year: 'numeric' });
   }
-  if (mode === 'week') return `Week ${String(anchor.weekOfYear)}, ${String(isoWeekYear(anchor))}`;
-  return anchor.toLocaleString(undefined, { month: 'long', year: 'numeric' });
+  if (mode === 'week')
+    return `Week ${formatDisplayNumber(anchor.weekOfYear ?? 0, locale)}, ${String(isoWeekYear(anchor))}`;
+  return anchor.toLocaleString(locale, { month: 'long', year: 'numeric' });
 }
 
-function formatTime(event: CalendarEvent, timezone: string): string {
-  const start = Temporal.Instant.from(event.startAt).toZonedDateTimeISO(timezone);
-  return start.toLocaleString(undefined, { hour: '2-digit', minute: '2-digit' });
-}
-
-function formatEventDateTime(value: string, timezone: string): string {
-  return Temporal.Instant.from(value).toZonedDateTimeISO(timezone).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function formatEventRange(event: CalendarEvent, timezone: string): string {
+function formatEventRange(
+  event: CalendarEvent,
+  region: ReturnType<typeof useRegionalFormat>,
+): string {
+  const { locale } = region;
   if (event.allDay) {
     const start = Temporal.Instant.from(event.startAt)
-      .toZonedDateTimeISO(assertValidTimezone(event.timezone))
+      .toZonedDateTimeISO(timezoneOrUtc(event.timezone))
       .toPlainDate();
     const end = Temporal.Instant.from(event.endAt)
-      .toZonedDateTimeISO(assertValidTimezone(event.timezone))
+      .toZonedDateTimeISO(timezoneOrUtc(event.timezone))
       .toPlainDate()
       .subtract({ days: 1 });
     return Temporal.PlainDate.compare(start, end) === 0
-      ? start.toLocaleString(undefined, { month: 'short', day: 'numeric' })
-      : `${start.toLocaleString(undefined, { month: 'short', day: 'numeric' })} - ${end.toLocaleString(undefined, { month: 'short', day: 'numeric' })}`;
+      ? start.toLocaleString(locale, { month: 'short', day: 'numeric' })
+      : `${start.toLocaleString(locale, { month: 'short', day: 'numeric' })} - ${end.toLocaleString(locale, { month: 'short', day: 'numeric' })}`;
   }
-  return `${formatEventDateTime(event.startAt, timezone)} - ${formatEventDateTime(event.endAt, timezone)}`;
+  const parts = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } as const;
+  return `${formatDisplayDateParts(event.startAt, region, parts)} - ${formatDisplayDateParts(event.endAt, region, parts)}`;
 }
 
 function eventTouchesDate(
@@ -283,7 +284,7 @@ function eventTouchesDate(
   date: Temporal.PlainDate,
   timezone: string,
 ): boolean {
-  const displayTimezone = event.allDay ? assertValidTimezone(event.timezone) : timezone;
+  const displayTimezone = event.allDay ? timezoneOrUtc(event.timezone) : timezone;
   const startInstant = Temporal.Instant.from(event.startAt);
   const endInstant = Temporal.Instant.from(event.endAt);
   if (Temporal.Instant.compare(endInstant, startInstant) <= 0) return false;
@@ -310,7 +311,7 @@ function blankDraft(
     rrule: '',
     recurrenceEditMode: 'series',
     allDay: true,
-    timezone: assertValidTimezone(timezone),
+    timezone: timezoneOrUtc(timezone),
     startDate: isoDate(anchor),
     endDate: isoDate(anchor),
     startDateTime: `${isoDate(anchor)}T09:00`,
@@ -319,7 +320,7 @@ function blankDraft(
 }
 
 function draftFromEvent(event: CalendarEvent, timezone: string): Draft {
-  const displayTimezone = event.allDay ? assertValidTimezone(event.timezone) : timezone;
+  const displayTimezone = event.allDay ? timezoneOrUtc(event.timezone) : timezone;
   const start = eventLocalStart(event, displayTimezone);
   const end = eventLocalEnd(event, displayTimezone);
   return {
@@ -393,13 +394,13 @@ function useCalendarViewModel({
     calendarOverlayReducer,
     EMPTY_CALENDAR_OVERLAY,
   );
-  const [{ editing, draft, open, error, surfaceError, saveState }, dispatchCalendarUi] = useReducer(
+  const [{ editing, draft, open, error, surfaceError }, dispatchCalendarUi] = useReducer(
     calendarUiReducer,
     { anchor, timezone, defaultVisibility, defaultVisibilityUserIds },
     initCalendarUiState,
   );
   const [pending, startTransition] = useTransition();
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { saveState, markSaving, markSettled } = useSaveIndicator();
   const titleInputRef = useRef<HTMLInputElement>(null);
   const dialogContextRef = useRef(0);
   const openedFocusRef = useRef<string | null>(null);
@@ -440,12 +441,6 @@ function useCalendarViewModel({
   useLayoutEffect(() => {
     eventListParamsRef.current = eventListDisplayParams;
   }, [eventListDisplayParams]);
-
-  useEffect(() => {
-    return () => {
-      if (savedTimer.current) clearTimeout(savedTimer.current);
-    };
-  }, []);
 
   useEffect(() => {
     const signature = calendarEventsSignature([...events, ...eventListEvents]);
@@ -647,8 +642,8 @@ function useCalendarViewModel({
         linkedObjects: editing?.linkedObjects ?? [],
       };
       dispatchCalendarUi({ surfaceError: null });
-      if (savedTimer.current) clearTimeout(savedTimer.current);
-      dispatchCalendarUi({ saveState: 'saving', open: false });
+      markSaving();
+      dispatchCalendarUi({ open: false });
       dispatchEventOverlay({ type: 'upsert', event: optimisticEvent });
       const result = await notifyAction({
         id: editing ? `calendar:${editing.id}` : 'calendar:create',
@@ -679,7 +674,7 @@ function useCalendarViewModel({
                     timezone: originalEvent.timezone,
                     allDay: originalEvent.allDay,
                     location: originalEvent.location ?? undefined,
-                    visibility: originalEvent.visibility as 'team' | 'private' | 'specific_users',
+                    visibility: originalEvent.visibility as EventVisibility,
                     showAs: originalEvent.showAs,
                     rrule: originalEvent.rrule,
                     recurrenceEditMode: draft.recurrenceEditMode,
@@ -699,7 +694,7 @@ function useCalendarViewModel({
         } else {
           dispatchEventOverlay({ type: 'discard', id: optimisticId });
         }
-        dispatchCalendarUi({ saveState: 'idle' });
+        markSettled(false);
         if (dialogContextRef.current === saveDialogContext) {
           dispatchCalendarUi({ open: true });
         }
@@ -714,11 +709,8 @@ function useCalendarViewModel({
           event: { ...optimisticEvent, id: savedId },
         });
       }
-      dispatchCalendarUi({ saveState: 'saved' });
+      markSettled(true);
       router.refresh();
-      savedTimer.current = setTimeout(() => {
-        dispatchCalendarUi({ saveState: 'idle' });
-      }, 1600);
     });
   }
 
@@ -801,6 +793,7 @@ function useCalendarViewModel({
 }
 
 function CalendarViewLayout({ model }: { model: ReturnType<typeof useCalendarViewModel> }) {
+  const { locale } = useRegionalFormat();
   const focusedEvent =
     model.open && model.editing && !model.editing.redacted
       ? model.editing
@@ -830,7 +823,7 @@ function CalendarViewLayout({ model }: { model: ReturnType<typeof useCalendarVie
         mode={model.safeMode}
         anchor={model.anchor}
         timezone={model.timezone}
-        title={titleFor(model.safeMode, model.anchor)}
+        title={titleFor(model.safeMode, model.anchor, locale)}
         today={model.currentToday}
         onPush={model.push}
         onMove={model.move}
@@ -857,7 +850,6 @@ function CalendarViewLayout({ model }: { model: ReturnType<typeof useCalendarVie
         events={model.displayEventListEvents}
         total={model.eventListTotal}
         nextOffset={model.eventListNextOffset}
-        timezone={model.timezone}
         query={model.eventListQuery}
         scope={model.eventListScope}
         onQueryChange={(query) => {
@@ -880,7 +872,6 @@ function CalendarViewLayout({ model }: { model: ReturnType<typeof useCalendarVie
         draft={model.draft}
         error={model.error}
         pending={model.pending}
-        timezone={model.timezone}
         titleInputRef={model.titleInputRef}
         members={model.members}
         onOpenChange={(nextOpen) => {
@@ -903,7 +894,6 @@ interface CalendarEventListProps {
   events: CalendarEvent[];
   total: number;
   nextOffset: number | null;
-  timezone: string;
   query: string;
   scope: 'future' | 'past' | 'all';
   onQueryChange: (query: string) => void;
@@ -918,7 +908,6 @@ function CalendarEventList({
   events,
   total,
   nextOffset,
-  timezone,
   query,
   scope,
   onQueryChange,
@@ -931,11 +920,8 @@ function CalendarEventList({
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const committedSearchRef = useRef(query);
   const hasActiveFilters = Boolean(query) || scope !== 'future';
-  const eventCountLabel = formatCollectionCount({
-    matching: total,
-    total,
-    filtered: false,
-  });
+  const { locale } = useRegionalFormat();
+  const eventCountLabel = formatDisplayNumber(total, locale);
 
   useEffect(() => {
     if (query === committedSearchRef.current) return;
@@ -1031,7 +1017,6 @@ function CalendarEventList({
         key={JSON.stringify([scope, query, total, nextOffset, events])}
         events={events}
         nextOffset={nextOffset}
-        timezone={timezone}
         query={query}
         scope={scope}
         hasActiveFilters={hasActiveFilters}
@@ -1046,7 +1031,6 @@ function CalendarEventList({
 interface CalendarEventListPagesProps {
   events: CalendarEvent[];
   nextOffset: number | null;
-  timezone: string;
   query: string;
   scope: 'future' | 'past' | 'all';
   hasActiveFilters: boolean;
@@ -1059,7 +1043,6 @@ interface CalendarEventListPagesProps {
 function CalendarEventListPages({
   events,
   nextOffset,
-  timezone,
   query,
   scope,
   hasActiveFilters,
@@ -1067,6 +1050,7 @@ function CalendarEventListPages({
   onClearFilters,
   onEdit,
 }: CalendarEventListPagesProps) {
+  const region = useRegionalFormat();
   const [extraEvents, setExtraEvents] = useState<CalendarEvent[]>([]);
   const [extraOffset, setExtraOffset] = useState<number | null>(null);
   const [paged, setPaged] = useState(false);
@@ -1106,7 +1090,7 @@ function CalendarEventListPages({
                 </CollectionRow.Context>
                 <CollectionRow.Metadata>
                   <>
-                    <span className="text-xs text-fg-dim">{formatEventRange(event, timezone)}</span>
+                    <span className="text-xs text-fg-dim">{formatEventRange(event, region)}</span>
                     <CollectionStatus value={event.showAs} label={statusLabel(event.showAs)} />
                     <span className="text-xs text-fg-dim">{statusLabel(event.visibility)}</span>
                   </>
@@ -1300,7 +1284,8 @@ function CalendarBody({
   onEdit: (event: CalendarEvent) => void;
   onOpenDay: (day: Temporal.PlainDate) => void;
 }) {
-  const calendarLabel = `Calendar for ${titleFor(mode, anchor)}`;
+  const { locale } = useRegionalFormat();
+  const calendarLabel = `Calendar for ${titleFor(mode, anchor, locale)}`;
   if (mode === 'day') {
     return (
       <section className="rounded-sm border bg-background" aria-label={calendarLabel}>
@@ -1328,13 +1313,13 @@ function CalendarBody({
         <span aria-hidden="true">Wk</span>
         <span className="sr-only">Week number</span>
       </div>
-      {WEEKDAYS.map((day) => (
+      {visibleDays.slice(0, 7).map((day) => (
         <div
-          key={day.short}
+          key={day.toString()}
           className={`min-w-0 bg-muted/40 p-1 text-center text-xs font-medium text-muted-foreground sm:p-2 ${mode === 'week' ? 'hidden sm:block' : ''}`}
         >
-          <abbr title={day.label} className="no-underline">
-            {day.short}
+          <abbr title={day.toLocaleString(locale, { weekday: 'long' })} className="no-underline">
+            {day.toLocaleString(locale, { weekday: 'short' })}
           </abbr>
         </div>
       ))}
@@ -1404,7 +1389,6 @@ function CalendarEventDialog({
   draft,
   error,
   pending,
-  timezone,
   titleInputRef,
   members,
   onOpenChange,
@@ -1417,7 +1401,6 @@ function CalendarEventDialog({
   draft: Draft;
   error: string | null;
   pending: boolean;
-  timezone: string;
   titleInputRef: RefObject<HTMLInputElement | null>;
   members: NonNullable<CalendarViewProps['members']>;
   onOpenChange: (open: boolean) => void;
@@ -1425,67 +1408,137 @@ function CalendarEventDialog({
   onSave: () => void;
   onRemove: () => void;
 }) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  if (editing?.readOnly) {
+    return (
+      <ImportedCalendarEventDialog
+        event={editing}
+        draft={draft}
+        open={open}
+        onOpenChange={onOpenChange}
+      />
+    );
+  }
   const titleError = error === TITLE_REQUIRED_ERROR ? error : null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader className="flex-row items-start justify-between gap-2 pr-8 text-left">
-          <div className="min-w-0 space-y-2">
-            <DialogTitle>{editing ? 'Edit event' : 'New event'}</DialogTitle>
-            <DialogDescription>
-              Times are saved in {timezone}. For all-day events, choose the first and last included
-              days.
-            </DialogDescription>
-          </div>
-          {editing && !editing.redacted ? (
+      <DialogContent
+        showCloseButton={false}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          headingRef.current?.focus({ preventScroll: true });
+        }}
+        className="flex max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[calc(100dvh-3rem)] sm:max-w-xl sm:p-0"
+      >
+        <DialogHeader className="shrink-0 flex-row items-center gap-2 border-b border-border py-3 ps-4 pe-3 text-start sm:ps-6 sm:pe-4">
+          <span className="grid size-9 shrink-0 place-items-center rounded-md bg-signal-soft text-signal">
+            <CalendarDays aria-hidden="true" className="size-[18px]" />
+          </span>
+          <DialogTitle ref={headingRef} tabIndex={-1} className="flex-1 leading-tight outline-none">
+            {editing ? 'Edit event' : 'New event'}
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            Set the title, schedule and event details.
+          </DialogDescription>
+          {editing && !editing.redacted && (
             <PinButton
               target={{ kind: 'calendar_event', key: editing.id }}
               initialPinned={editing.pinned}
             />
-          ) : null}
+          )}
+          <DialogClose asChild>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-11 shrink-0"
+              aria-label="Close"
+            >
+              <X aria-hidden="true" className="size-4" />
+            </Button>
+          </DialogClose>
         </DialogHeader>
-        <div className="grid gap-4">
+        <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
           <CalendarDraftFields
             draft={draft}
             members={members}
-            titleErrorId={titleError ? 'calendar-title-error' : undefined}
+            editing={editing}
+            titleError={titleError}
             titleInputRef={titleInputRef}
             onDraftChange={onDraftChange}
           />
-          {error ? (
-            <p
-              id={titleError ? 'calendar-title-error' : undefined}
-              role="alert"
-              className="text-sm text-destructive"
-            >
+        </div>
+        <DialogFooter className="shrink-0 flex-row flex-wrap items-center justify-between gap-1.5 border-t border-border bg-background px-4 py-3 sm:justify-between sm:px-6">
+          {error && !titleError && (
+            <p role="alert" className="basis-full pb-1.5 text-sm text-destructive">
               {error}
             </p>
-          ) : null}
-          {editing && !editing.redacted ? (
-            <CalendarLinkedObjectList objects={editing.linkedObjects} />
-          ) : null}
-        </div>
-        <DialogFooter className="gap-2 sm:justify-between">
-          <div>
-            {editing ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={onRemove}
-                disabled={pending}
-              >
-                <Trash2 className="mr-1 size-4" />
-                Delete
+          )}
+          {editing && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="-ms-2.5 min-h-11 text-destructive hover:text-destructive"
+              onClick={onRemove}
+              disabled={pending}
+            >
+              <Trash2 aria-hidden="true" className="size-4" />
+              Delete
+            </Button>
+          )}
+          <div className="ms-auto flex items-center gap-2">
+            <DialogClose asChild>
+              <Button size="sm" variant="outline" className="min-h-11" disabled={pending}>
+                Cancel
               </Button>
-            ) : null}
+            </DialogClose>
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-11 min-w-20"
+              onClick={onSave}
+              disabled={pending}
+            >
+              {pending ? 'Saving…' : 'Save'}
+            </Button>
           </div>
-          <Button type="button" size="sm" onClick={onSave} disabled={pending}>
-            <Check className="mr-1 size-4" />
-            {pending ? 'Saving…' : 'Save'}
-          </Button>
         </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ImportedCalendarEventDialog({
+  event,
+  draft,
+  open,
+  onOpenChange,
+}: {
+  event: CalendarEvent;
+  draft: Draft;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{event.title}</DialogTitle>
+          <DialogDescription>Imported from Google Calendar</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2 text-sm">
+          <p>
+            {draft.allDay ? draft.startDate : draft.startDateTime} –{' '}
+            {draft.allDay ? draft.endDate : draft.endDateTime} · {draft.timezone}
+          </p>
+          {event.location ? <p>{event.location}</p> : null}
+          {event.description ? <p className="whitespace-pre-wrap">{event.description}</p> : null}
+        </div>
+        <div className="overflow-hidden rounded-lg border border-border">
+          <EventReminders key={event.id} eventId={event.id} />
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -1494,23 +1547,30 @@ function CalendarEventDialog({
 function CalendarDraftFields({
   draft,
   members,
-  titleErrorId,
+  editing,
+  titleError,
   titleInputRef,
   onDraftChange,
 }: {
   draft: Draft;
   members: NonNullable<CalendarViewProps['members']>;
-  titleErrorId?: string;
+  editing: CalendarEvent | null;
+  titleError: string | null;
   titleInputRef: RefObject<HTMLInputElement | null>;
   onDraftChange: Dispatch<SetStateAction<Draft>>;
 }) {
+  const titleErrorId = titleError ? 'calendar-title-error' : undefined;
+  const editableEvent = editing?.redacted ? null : editing;
+
   return (
     <>
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <Label htmlFor="calendar-title">Title</Label>
         <Input
           id="calendar-title"
           ref={titleInputRef}
+          className="h-11 font-medium md:text-base"
+          placeholder="Event name"
           value={draft.title}
           aria-describedby={titleErrorId}
           aria-invalid={Boolean(titleErrorId)}
@@ -1519,22 +1579,82 @@ function CalendarDraftFields({
           }}
           maxLength={200}
         />
+        {titleError && (
+          <p id={titleErrorId} role="alert" className="text-sm text-destructive">
+            {titleError}
+          </p>
+        )}
       </div>
-      <CalendarDraftOptions draft={draft} members={members} onDraftChange={onDraftChange} />
-      <CalendarDraftTimes draft={draft} onDraftChange={onDraftChange} />
-      <CalendarDraftRecurrence draft={draft} onDraftChange={onDraftChange} />
-      <div className="space-y-2">
+      <section aria-label="Schedule" className="space-y-3 rounded-lg bg-surface-2 p-3.5 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <div>
+            <h3 className="text-sm font-semibold text-fg">Schedule</h3>
+            <p className="text-xs text-fg-muted">{draft.timezone.replaceAll('_', ' ')}</p>
+          </div>
+          <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={draft.allDay}
+              onChange={(e) => {
+                onDraftChange((d) => ({ ...d, allDay: e.target.checked }));
+              }}
+            />
+            All day
+          </label>
+        </div>
+        <CalendarDraftTimes draft={draft} onDraftChange={onDraftChange} />
+        <CalendarDraftRecurrence
+          draft={draft}
+          key={editing?.id ?? 'new-event'}
+          showEditScope={Boolean(editing?.recurringParentId)}
+          onDraftChange={onDraftChange}
+        />
+      </section>
+      <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+        <CalendarEventDisclosure
+          icon={FileText}
+          label="Location and description"
+          value={draft.location}
+        >
+          <CalendarDraftNotes draft={draft} onDraftChange={onDraftChange} />
+        </CalendarEventDisclosure>
+        <CalendarEventDisclosure
+          icon={SlidersHorizontal}
+          label="Event settings"
+          value={`${statusLabel(draft.visibility)} · ${statusLabel(draft.showAs)}`}
+        >
+          <CalendarDraftOptions draft={draft} members={members} onDraftChange={onDraftChange} />
+        </CalendarEventDisclosure>
+        {editableEvent && <EventReminders key={editableEvent.id} eventId={editableEvent.id} />}
+      </div>
+      {editableEvent && <CalendarLinkedObjectList objects={editableEvent.linkedObjects} />}
+    </>
+  );
+}
+
+function CalendarDraftNotes({
+  draft,
+  onDraftChange,
+}: {
+  draft: Draft;
+  onDraftChange: Dispatch<SetStateAction<Draft>>;
+}) {
+  return (
+    <>
+      <div className="space-y-1.5">
         <Label htmlFor="calendar-location">Location</Label>
         <Input
           id="calendar-location"
           value={draft.location}
+          placeholder="Place or meeting link"
           onChange={(e) => {
             onDraftChange((d) => ({ ...d, location: e.target.value }));
           }}
           maxLength={500}
         />
       </div>
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <Label htmlFor="calendar-description">Description</Label>
         <Textarea
           id="calendar-description"
@@ -1562,17 +1682,7 @@ function CalendarDraftOptions({
   const selectedMemberIds = new Set(draft.visibilityUserIds);
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="flex min-h-9 items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={draft.allDay}
-            onChange={(e) => {
-              onDraftChange((d) => ({ ...d, allDay: e.target.checked }));
-            }}
-          />
-          All day
-        </label>
+      <div className="grid gap-3 min-[390px]:grid-cols-2">
         <div className="space-y-1">
           <Label htmlFor="calendar-visibility">Visibility</Label>
           <NativeSelect
@@ -1629,24 +1739,27 @@ function CalendarDraftOptions({
 
 function CalendarDraftRecurrence({
   draft,
+  showEditScope,
   onDraftChange,
 }: {
   draft: Draft;
+  showEditScope: boolean;
   onDraftChange: Dispatch<SetStateAction<Draft>>;
 }) {
-  const [advancedOpen, setAdvancedOpen] = useState(recurrencePresetValue(draft.rrule) === 'custom');
+  const [customSelected, setCustomSelected] = useState(false);
+  const repeat = customSelected ? 'custom' : recurrencePresetValue(draft.rrule);
+
   return (
-    <div className="grid gap-4 sm:grid-cols-[12rem_1fr_12rem]">
-      <div className="space-y-2">
+    <div className="grid gap-3 min-[500px]:grid-cols-2">
+      <div className={showEditScope ? 'space-y-1.5' : 'space-y-1.5 min-[500px]:col-span-2'}>
         <Label htmlFor="calendar-recurrence-preset">Repeats</Label>
         <NativeSelect
           id="calendar-recurrence-preset"
-          value={recurrencePresetValue(draft.rrule)}
+          value={repeat}
           onChange={(e) => {
-            if (e.target.value === 'custom') {
-              setAdvancedOpen(true);
-              return;
-            }
+            const custom = e.target.value === 'custom';
+            setCustomSelected(custom);
+            if (custom) return;
             const preset = RECURRENCE_PRESETS.find((item) => item.value === e.target.value);
             if (!preset) return;
             onDraftChange((d) => ({ ...d, rrule: preset.rrule }));
@@ -1657,45 +1770,44 @@ function CalendarDraftRecurrence({
               {preset.label}
             </option>
           ))}
-          <option value="custom">Custom</option>
+          <option value="custom">Custom rule</option>
         </NativeSelect>
       </div>
-      <details
-        className="space-y-2"
-        open={advancedOpen}
-        onToggle={(event) => {
-          setAdvancedOpen(event.currentTarget.open);
-        }}
-      >
-        <summary className="min-h-9 cursor-pointer text-sm">Advanced repeat rule</summary>
-        <Label htmlFor="calendar-rrule">Recurrence rule (RRULE)</Label>
-        <Input
-          id="calendar-rrule"
-          placeholder="FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"
-          value={draft.rrule}
-          onChange={(e) => {
-            onDraftChange((d) => ({ ...d, rrule: e.target.value }));
-          }}
-          maxLength={2000}
-        />
-      </details>
-      <div className="space-y-2">
-        <Label htmlFor="calendar-recurrence-edit">Edit scope</Label>
-        <NativeSelect
-          id="calendar-recurrence-edit"
-          value={draft.recurrenceEditMode}
-          onChange={(e) => {
-            onDraftChange((d) => ({
-              ...d,
-              recurrenceEditMode: e.target.value as Draft['recurrenceEditMode'],
-            }));
-          }}
-        >
-          <option value="single">This event</option>
-          <option value="this_and_future">This and future</option>
-          <option value="series">Series</option>
-        </NativeSelect>
-      </div>
+      {showEditScope && (
+        <div className="space-y-1.5">
+          <Label htmlFor="calendar-recurrence-edit">Edit scope</Label>
+          <NativeSelect
+            id="calendar-recurrence-edit"
+            value={draft.recurrenceEditMode}
+            onChange={(e) => {
+              onDraftChange((d) => ({
+                ...d,
+                recurrenceEditMode: e.target.value as Draft['recurrenceEditMode'],
+              }));
+            }}
+          >
+            <option value="single">This event</option>
+            <option value="this_and_future">This and future</option>
+            <option value="series">Entire series</option>
+          </NativeSelect>
+        </div>
+      )}
+      {repeat === 'custom' && (
+        <div className="space-y-1.5 min-[500px]:col-span-2">
+          <Label htmlFor="calendar-rrule">Recurrence rule (RRULE)</Label>
+          <Input
+            id="calendar-rrule"
+            className="font-mono md:text-xs"
+            placeholder="FREQ=WEEKLY;BYDAY=MO,WE,FR"
+            value={draft.rrule}
+            onChange={(e) => {
+              setCustomSelected(true);
+              onDraftChange((d) => ({ ...d, rrule: e.target.value }));
+            }}
+            maxLength={2000}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -1709,8 +1821,8 @@ function CalendarDraftTimes({
 }) {
   if (draft.allDay) {
     return (
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
+      <div className="grid gap-3 min-[500px]:grid-cols-2">
+        <div className="space-y-1.5">
           <Label htmlFor="calendar-start-date">Start date</Label>
           <Input
             id="calendar-start-date"
@@ -1721,7 +1833,7 @@ function CalendarDraftTimes({
             }}
           />
         </div>
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <Label htmlFor="calendar-end-date">Last day (included)</Label>
           <Input
             id="calendar-end-date"
@@ -1736,8 +1848,8 @@ function CalendarDraftTimes({
     );
   }
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <div className="space-y-2">
+    <div className="grid gap-3 min-[500px]:grid-cols-2">
+      <div className="space-y-1.5">
         <Label htmlFor="calendar-start-time">Start</Label>
         <Input
           id="calendar-start-time"
@@ -1748,7 +1860,7 @@ function CalendarDraftTimes({
           }}
         />
       </div>
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <Label htmlFor="calendar-end-time">End</Label>
         <Input
           id="calendar-end-time"
@@ -1786,9 +1898,10 @@ function DayCell({
   onEdit: (event: CalendarEvent) => void;
   onOpenDay: (day: Temporal.PlainDate) => void;
 }) {
+  const { locale } = useRegionalFormat();
   const muted = mode === 'month' && day.month !== anchor.month;
   const isToday = Temporal.PlainDate.compare(day, today) === 0;
-  const dayLabel = day.toLocaleString(undefined, {
+  const dayLabel = day.toLocaleString(locale, {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
@@ -1873,7 +1986,11 @@ function DayCell({
                 )}
                 {event.allDay ? null : (
                   <span className="shrink-0 font-mono text-[10px] tabular-nums text-fg-dim">
-                    {formatTime(event, timezone)}
+                    {formatDisplayDateParts(
+                      event.startAt,
+                      { locale, timezone },
+                      { hour: '2-digit', minute: '2-digit' },
+                    )}
                   </span>
                 )}
                 <span className="order-first line-clamp-2 w-full min-w-0 font-medium">{title}</span>
@@ -1898,13 +2015,15 @@ function DayCell({
 }
 
 function CalendarDateLabel({ day, mode }: { day: Temporal.PlainDate; mode: CalendarViewMode }) {
-  if (mode !== 'week') return day.day;
+  const { locale } = useRegionalFormat();
+  const dayNumber = formatDisplayNumber(day.day, locale);
+  if (mode !== 'week') return dayNumber;
   return (
     <>
       <span className="sm:hidden">
-        {day.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
+        {day.toLocaleString(locale, { weekday: 'short', month: 'short', day: 'numeric' })}
       </span>
-      <span className="hidden sm:inline">{day.day}</span>
+      <span className="hidden sm:inline">{dayNumber}</span>
     </>
   );
 }

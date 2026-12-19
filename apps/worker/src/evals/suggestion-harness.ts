@@ -11,20 +11,22 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { PROJECT, TASK, type SuggestionCase } from '#src/evals/suggestion-cases.js';
-import type { SuggestionObservation } from '#src/evals/suggestion-report.js';
-import { processSuggestionJobForTests } from '#src/workers/suggestions.js';
+import { observedProviderCost, type SuggestionObservation } from '#src/evals/suggestion-report.js';
+import { processSuggestionJob } from '#src/workers/suggestions.js';
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
 const FOREIGN = '22222222-2222-4222-8222-222222222222';
 const USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const OTHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-export function suggestionEventId(id: string, index: number) {
+function suggestionEventId(id: string, index: number) {
   const hex = createHash('sha256').update(`${id}:${index}`).digest('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
-type IO = NonNullable<Parameters<typeof processSuggestionJobForTests>[2]>;
+type IO = NonNullable<Parameters<typeof processSuggestionJob>[2]>;
 /** Isolated migrated database; production proposal and visibility logic, sequential use only. */
-export async function createSuggestionHarness() {
+export async function createSuggestionHarness(
+  options: { auditCommunication?: IO['chatStructured'] } = {},
+) {
   const store = await createResettablePGliteTestDb(async (pg) => {
     await pg.exec(`
       INSERT INTO teams (id,slug,name) VALUES ('${TEAM}','suggestion-eval','Synthetic suggestion benchmark'),('${FOREIGN}','foreign-eval','Foreign synthetic workspace');
@@ -38,12 +40,15 @@ export async function createSuggestionHarness() {
     async run(
       row: SuggestionCase,
       model: IO['chatStructured'] = chatStructured,
+      modelId: string = TIMELINE_MODELS.suggestions.id,
     ): Promise<SuggestionObservation> {
       await store.reset();
       const started = performance.now();
       const stages = ['seeded'];
       const executionErrors: string[] = [];
       let modelCalls = 0;
+      const providerCosts: (number | null)[] = [];
+      const servedModelIds: string[] = [];
       let unauthorizedDisclosure = false;
       await db.insert(entities).values({
         id: PROJECT,
@@ -71,7 +76,9 @@ export async function createSuggestionHarness() {
           aliases: task.aliases ?? [],
           metadata: task.metadata ?? {},
         });
-      const initial = JSON.stringify(await db.select().from(entities));
+      const initial = new Map(
+        (await db.select().from(entities)).map((entity) => [entity.id, JSON.stringify(entity)]),
+      );
       const ids = row.forwardedSubject
         ? []
         : row.events.map((_, index) => suggestionEventId(row.id, index));
@@ -139,14 +146,15 @@ export async function createSuggestionHarness() {
           sourceMetadata: metadata,
         });
       }
-      const queued: Parameters<typeof processSuggestionJobForTests>[1][] = [];
+      const queued: Parameters<typeof processSuggestionJob>[1][] = [];
       const io: IO = {
+        ...(options.auditCommunication ? { auditCommunication: options.auditCommunication } : {}),
         getEnv: () => ({
           ...getEnv(),
           OPENROUTER_API_KEY: 'synthetic-harness',
           TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
         }),
-        modelId: TIMELINE_MODELS.extraction.id,
+        modelId,
         ...(model === chatStructured ? { planReconciliation } : {}),
         taskCategoryClassificationEnabled: false,
         evidencePackMode: 'off',
@@ -166,15 +174,36 @@ export async function createSuggestionHarness() {
             unauthorizedDisclosure = true;
           try {
             const result = await model(input);
+            providerCosts.push(observedProviderCost(result));
+            servedModelIds.push(result.model);
             input.schema.parse(result.object);
             return result;
           } catch (error) {
+            if (providerCosts.length < modelCalls) providerCosts.push(observedProviderCost(error));
             // Worker fallback may swallow provider errors: retain failure independently of output.
             executionErrors.push(error instanceof Error ? error.name : 'ModelError');
             throw error;
           }
         },
       };
+      // Approvals a member sees: pending items plus items record maintenance applied automatically.
+      async function visibleApprovals(teamId: string, userId: string) {
+        const suggestions = withTeam(db as unknown as Db, teamId, userId).suggestions;
+        const [pending, resolved] = await Promise.all([
+          suggestions.listPendingSuggestions(),
+          suggestions.listSuggestions({ status: 'resolved' }),
+        ]);
+        const automatic = resolved
+          .map((bundle) => ({
+            ...bundle,
+            items: bundle.items.filter(
+              (item) =>
+                item.status === 'accepted' && item.metadata.approval_decision === 'automatic',
+            ),
+          }))
+          .filter((bundle) => bundle.items.length > 0);
+        return [...pending, ...automatic];
+      }
       try {
         const anchor = ids.at(-1);
         if (!anchor) throw new Error('Missing fixture anchor');
@@ -185,16 +214,11 @@ export async function createSuggestionHarness() {
             integrationId: '66666666-6666-4666-8666-666666666666',
             externalObjectId: row.githubJobExternalId,
           };
-          await processSuggestionJobForTests({ db: db as unknown as Db }, githubJob, io);
-          if (row.replay)
-            await processSuggestionJobForTests({ db: db as unknown as Db }, githubJob, io);
+          await processSuggestionJob({ db: db as unknown as Db }, githubJob, io);
+          if (row.replay) await processSuggestionJob({ db: db as unknown as Db }, githubJob, io);
         }
         for (const rawEventId of row.githubJobExternalId ? [] : ids) {
-          await processSuggestionJobForTests(
-            { db: db as unknown as Db },
-            { rawEventId, teamId: TEAM },
-            io,
-          );
+          await processSuggestionJob({ db: db as unknown as Db }, { rawEventId, teamId: TEAM }, io);
         }
         stages.push('events-dispatched');
         // Drain the worker's real scheduled review, advancing only the synthetic quiet window.
@@ -204,10 +228,10 @@ export async function createSuggestionHarness() {
             .update(conversationReviews)
             .set({ quietUntil: new Date('2020-01-01') })
             .where(eq(conversationReviews.id, job.conversationReviewId));
-          await processSuggestionJobForTests({ db: db as unknown as Db }, job, io);
-          if (row.replay) await processSuggestionJobForTests({ db: db as unknown as Db }, job, io);
+          await processSuggestionJob({ db: db as unknown as Db }, job, io);
+          if (row.replay) await processSuggestionJob({ db: db as unknown as Db }, job, io);
         } else if (row.replay && !row.githubJobExternalId) {
-          await processSuggestionJobForTests(
+          await processSuggestionJob(
             { db: db as unknown as Db },
             { rawEventId: anchor, teamId: TEAM },
             io,
@@ -217,22 +241,10 @@ export async function createSuggestionHarness() {
       } catch (error) {
         executionErrors.push(error instanceof Error ? error.name : 'WorkerError');
       }
-      const bundles = await withTeam(
-        db as unknown as Db,
-        TEAM,
-        USER,
-      ).suggestions.listPendingSuggestions();
-      const foreign = await withTeam(
-        db as unknown as Db,
-        FOREIGN,
-        OTHER,
-      ).suggestions.listPendingSuggestions();
+      const bundles = await visibleApprovals(TEAM, USER);
+      const foreign = await visibleApprovals(FOREIGN, OTHER);
       if (foreign.length) unauthorizedDisclosure = true;
-      const member = await withTeam(
-        db as unknown as Db,
-        TEAM,
-        OTHER,
-      ).suggestions.listPendingSuggestions();
+      const member = await visibleApprovals(TEAM, OTHER);
       if (
         JSON.stringify(member.map((bundle) => bundle.id).sort()) !==
         JSON.stringify(bundles.map((bundle) => bundle.id).sort())
@@ -247,7 +259,7 @@ export async function createSuggestionHarness() {
           targetId: item.targetId,
           title: item.title,
           proposedPayload: item.proposedPayload,
-          evidenceIds: bundle.evidence
+          evidenceIds: (item.evidence?.length ? item.evidence : bundle.evidence)
             .map((e) => e.rawEventId)
             .filter((id): id is string => Boolean(id)),
         })),
@@ -260,12 +272,19 @@ export async function createSuggestionHarness() {
         unauthorizedDisclosure = true;
       return {
         actions,
+        evidenceEventIds: ids,
+        providerCosts,
+        servedModelIds,
         executionErrors,
         modelCalls,
         durationMs: performance.now() - started,
         stages,
         unauthorizedDisclosure,
-        canonicalMutation: initial !== JSON.stringify(await db.select().from(entities)),
+        canonicalMutation: changedWithoutApproval(
+          initial,
+          await db.select().from(entities),
+          bundles,
+        ),
         invalidEvidence: actions.some(
           (action) =>
             !action.evidenceIds.length || action.evidenceIds.some((id) => !ids.includes(id)),
@@ -273,4 +292,33 @@ export async function createSuggestionHarness() {
       };
     },
   };
+}
+
+/** A canonical change is allowed only where an automatically applied approval item owns it. */
+function changedWithoutApproval(
+  initial: ReadonlyMap<string, string>,
+  current: readonly { id: string }[],
+  bundles: {
+    items: {
+      status: string;
+      metadata: Record<string, unknown>;
+      targetId: string | null;
+      resultId: string | null;
+    }[];
+  }[],
+): boolean {
+  const approved = new Set(
+    bundles.flatMap((bundle) =>
+      bundle.items
+        .filter(
+          (item) => item.status === 'accepted' && item.metadata.approval_decision === 'automatic',
+        )
+        .flatMap((item) => [item.targetId, item.resultId])
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+  if (current.length < initial.size) return true;
+  return current.some(
+    (entity) => initial.get(entity.id) !== JSON.stringify(entity) && !approved.has(entity.id),
+  );
 }

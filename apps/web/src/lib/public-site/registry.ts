@@ -6,7 +6,6 @@ import type {
   PublicIsoDate,
   PublicLlmsSection,
 } from '@/lib/public-site/types';
-
 import {
   NATIVE_INGESTION_PROVIDERS,
   PUBLIC_DOCUMENT_KINDS,
@@ -66,6 +65,11 @@ export function createPublicDocumentRegistry(
   return Object.freeze({
     all: () => all,
     get: (canonicalPath: PublicCanonicalPath) => byPath.get(canonicalPath),
+    require: (canonicalPath: PublicCanonicalPath) => {
+      const document = byPath.get(canonicalPath);
+      if (!document) throw new Error(`Missing public document: ${canonicalPath}`);
+      return document;
+    },
     forSitemap: () => sitemap,
     forLlms: (section: PublicLlmsSection) => llms.get(section) ?? [],
   });
@@ -120,8 +124,8 @@ function validateDocument(document: PublicDocument, sourceId: string): void {
   validateCanonicalPath(document.canonicalPath, context);
   validateSingleLine(document.title, 'title', context);
   validateSingleLine(document.description, 'description', context);
-  validateDate(document.dates.modified, 'modified date', context);
-  validateDate(document.dates.reviewed, 'reviewed date', context);
+  validatePublicDate(document.dates.modified, 'modified date', context);
+  validatePublicDate(document.dates.reviewed, 'reviewed date', context);
 
   if (document.dates.reviewed < document.dates.modified) {
     throw new Error(`Public document reviewed date precedes its modified date: ${context}`);
@@ -163,12 +167,12 @@ function validateDocument(document: PublicDocument, sourceId: string): void {
   }
   if (
     document.kind === 'connector' &&
-    !['native-ingestion', 'mcp-access', 'planned'].includes(document.capability.kind)
+    !['native-ingestion', 'planned'].includes(document.capability.kind)
   ) {
     throw new Error(`Connector public document must declare a connector capability: ${context}`);
   }
   if (
-    (document.capability.kind === 'mcp-access' || document.capability.kind === 'planned') &&
+    document.capability.kind === 'planned' &&
     document.capability.provider !== undefined &&
     !document.capability.provider.trim()
   ) {
@@ -213,7 +217,7 @@ function validateDocument(document: PublicDocument, sourceId: string): void {
       });
     }
     if (input.type === 'tech-article' && input.published) {
-      validateDate(input.published, 'published date', context);
+      validatePublicDate(input.published, 'published date', context);
     }
   }
 }
@@ -267,10 +271,12 @@ function validateCanonicalPath(canonicalPath: string, context: string): void {
   }
 }
 
-function validateDate(value: PublicIsoDate, field: string, context: string): void {
+export function validatePublicDate(value: PublicIsoDate, field: string, context: string): void {
+  const date = new Date(`${value}T00:00:00.000Z`);
   if (
     !ISO_DATE.test(value) ||
-    new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) !== value
+    Number.isNaN(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== value
   ) {
     throw new Error(`Invalid public document ${field} in ${context}: ${value}`);
   }

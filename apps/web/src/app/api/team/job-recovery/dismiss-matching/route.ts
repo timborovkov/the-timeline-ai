@@ -1,26 +1,13 @@
-import { withTeam } from '@timeline/shared/team-scope';
+import { JOB_RECOVERY_KINDS } from '@timeline/shared/job-recovery/policy';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import type * as jobRecovery from '@timeline/shared/job-recovery';
-
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
 import { bulkRecoveryAuditRecord, recordRecoveryAuditBestEffort } from '@/lib/job-recovery-audit';
 import { publicApiErrorResponse } from '@/lib/public-error';
-
-const JOB_KINDS = [
-  'transcription',
-  'extraction',
-  'embedding',
-  'document_processing',
-  'meeting_finalization',
-  'integration_sync',
-] as const satisfies readonly jobRecovery.JobRecoveryKind[];
+import { withRouteScope } from '@/lib/route-scope';
 
 const schema = z.object({
-  kind: z.enum(JOB_KINDS).optional(),
+  kind: z.enum(JOB_RECOVERY_KINDS).optional(),
   window: z.enum(['recent', 'older']),
 });
 
@@ -28,12 +15,9 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request): Promise<Response> {
-  const session = await auth();
-  if (!session?.user.id) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return NextResponse.json({ error: 'no_team' }, { status: 400 });
-
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const got = await withRouteScope();
+  if (got instanceof Response) return got;
+  const { scope } = got;
   try {
     await scope.requireMembership('admin');
   } catch {

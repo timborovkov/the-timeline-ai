@@ -13,15 +13,14 @@ queue. The empty Boards explanation and Create board action stay together.
 
 ### Home
 
-Home leads with the active workspace’s actual name as its heading and a Capture action, beside a compact Ask
-composer on wide screens. Prompt suggestions use compact bordered buttons. Attention
-and recent activity form the primary column; three pinned shortcuts and workspace
-utilities support them in the secondary column. Email capture stays visible with copy and settings actions. Processing issues use a
+Home leads with the active workspace’s actual name as its heading and a Capture action at the end of that row.
+A full-width Ask field follows as the page’s main control; prompt suggestions are quiet filled pills beneath it. The Workspace brief leads the
+primary column, followed by work attention and recent activity. Three pinned shortcuts and workspace
+utilities support them in the secondary column, each on one `--surface` step without rules. The brief is a bordered `--bg` panel with an unfilled header; evidence links are compact pills. Email capture stays visible with copy and settings actions. Processing issues use a
 stacked notice with explicit review actions; job counts remain admin-only. Healthy
-processing adds no notice.
+processing adds no notice. Capture and Ask can be used while secondary panels and source guidance load.
 Compact activity titles wrap above time and source on mobile. Recent activity excludes future events and shows at most
-four moments; the full timeline remains one click away. The latest digest follows
-activity with a bounded summary preview and an expandable full body.
+four moments, with a link to the full timeline.
 
 The team setup checklist is Home onboarding. For a member who
 has not hidden it, the list sits open directly under Ask with the same small
@@ -37,12 +36,24 @@ ask, meetings, trust memory, stay in the loop) rather than enumerating every
 work surface.
 
 Setup actions stay disabled until saving finishes, and failed saves retain the current
-step with an inline retryable error. Email capture can wait in the background while
-the member continues to Home.
+step with an inline retryable error. First-run processing displays the start time
+and completed steps. Home shows the latest status while the user works and links
+to that exact attempt. The same link opens the cited record when ready. If an
+attempt is replaced or the active workspace changes, the link offers recovery
+through the current setup.
 
-The source chooser presents Document, Email, and Website as three mutually
-exclusive choices with one active form. Document is the initial choice. Skip is
-a separate footer action, not a fourth source. Switching forms preserves entered
+The source chooser presents configured connectors ahead of Document, Email, and
+Website as mutually exclusive choices with one active form. Slack appears when
+OAuth credentials are complete; Telegram appears only when both
+`TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` are set (the webhook route
+rejects traffic without the secret). Document remains the initial choice when no
+marketing source intent is present. A `/sign-up?source=`
+intent is stashed by the auth proxy as a signed cookie (RSC cannot set cookies),
+carried on the signup callback URL, and for an available connector leads with that
+tab and continues straight into its connect/waiting flow. Returning via Choose
+another way replaces the URL without `?source=` so refresh does not re-auto-start. After connect, the processing shell waits for the first
+evidence from that source and then opens the first-value record screen. Skip is
+a separate footer action, not another source. Switching forms preserves entered
 values, remains disabled during saving, and respects reduced-motion preferences.
 
 New teams start in a focused setup shell for Welcome and Start with one source
@@ -50,7 +61,8 @@ New teams start in a focused setup shell for Welcome and Start with one source
 guided Ask, Approvals, and Go live use the real app chrome with a slim Getting
 started strip (Capture, Ask, Approve, Go live). Fresh guided Ask includes the visible
 starter capture in its context; guided Approvals scopes rows and counts to that
-capture, including pagination. First-record suggestions use the same proposal and
+capture, including pagination. It explains that eligible changes apply automatically and leaves
+pending changes available for review. First-record suggestions use the same proposal and
 supporting-evidence visibility checks as the approval queue. Empty first-record and
 guided Approvals views offer Check for suggestions so asynchronously generated
 proposals can be discovered without reloading the page. Home never shows that strip.
@@ -74,32 +86,47 @@ Free teams see the specific verification or grant issue with its resolution acti
 Home’s **Your work** section shows non-zero pending approvals, overdue work,
 open tasks, and open objects, using singular labels for one item. Overdue work
 links to the work queue; tasks and objects link to their respective indexes.
-“You’re caught up” replaces an empty work summary. Recent activity and the digest follow in the primary column. A supporting column
+“You’re caught up” replaces an empty work summary. Recent activity follows in the primary column. A supporting column
 holds three personal pins, team inbound email (`#team-email`), agent connection onboarding, and
-**Connections & processing** issues. Actual billing restrictions remain prominent;
-upgrade nudges and optional Pay as you go promotion come last in the supporting column. These columns stack on
+**Connections & processing** issues. Actual billing restrictions remain prominent:
+a workspace whose AI usage is paused says so in a banner above both columns,
+names what stopped (briefs, digest emails, new AI processing) and offers one
+action — upgrade or billing for admins, usage for members. Upgrade nudges come
+last in the supporting column and yield to that banner. These columns stack on
 smaller screens. No synthetic records or empty metric cards fill spare space.
 
-The latest digest shows a short summary preview; its full body stays folded until opened.
-Its summary and section bodies are
-readable prose, not inventories of pull requests or IDs. The generator bans
-pull-request numbers, commit hashes, CI run IDs, ticket keys, and object
-UUIDs: it scrubs them from the briefing packet, retries a draft that still
-lists them, and discards that draft if the rewrite fails. Narrative sections
-use Highlights, Status, Completed, In progress, Decisions, Risks, and
-Follow-ups; Status is the current state of work, not a product-specific label.
-Empty sections and empty task, object, or calendar groups are omitted. The
-header shows the digest date; the covering time range stays footer metadata.
-Activity is a compact count strip using the same mono lime numbers as Home
-Attention, and is hidden when every count is zero. Task, object, and
-calendar blocks are ordinary linked lists: newly created or completed tasks,
-new non-task objects, calendar events that fell in the digest window, and
-upcoming events. Titles use the same underlined Home treatment in the app and
-the same lime underlined links as other mail. Repeating calendar series
-collapse to one upcoming entry. Titles open the object or the specific calendar
-event on the dashboard. Work → Digests lists generated days as collapsed rows
-so a teammate can open a specific day. Quiet windows stay skipped and are not
-emailed; upcoming calendar alone does not make an inactive team look busy.
+The **Workspace brief** refreshes daily in the workspace timezone and covers the
+previous 72 hours. It leads with up to three distinct developments in linked
+timeline activity. The narrower upcoming column shows approaching task dates
+and meetings when present. The columns stack on smaller screens. If a generated
+brief is unavailable, Home shows the latest linked activity from the same
+window. Work that needs attention still appears under **Your work**.
+
+**Work → Updates** lists delivery schedules. New members inherit the workspace
+default automatically. Members can edit, pause or reset their inherited
+schedule and add separate personal email or linked DM schedules. Admins can
+change the workspace default. Daily check-in and Weekly recap offer starting
+settings. Each schedule has a send time in the workspace timezone, daily or
+weekly frequency, included sections, adjustable windows of up to 14 days, and a
+choice between **Quick scan** and **More context**. The default can include new
+matches from followed saved views. **Update history** shows delivery dates and
+channels, with a link to open each record. Previous daily digests remain
+readable at their original URLs.
+
+Existing configured profiles retain their cadence, scope, emphasis, and delivery
+preferences. Their previous schedule stays editable, including Home-only
+delivery, preview, and retrying failed scheduling. Archived briefings retain
+their original coverage window and offer an Ask follow-up with visible sources.
+Home flags source attention or an AI budget hold when it affects the brief.
+
+Update stories use one short headline and optional context with links to
+supporting timeline moments. Tasks, calendar events and saved views link to
+their records. Empty sections are omitted. Email uses grouped rows and chat
+uses short linked lists by default for preset schedules. Members and workspace admins can choose
+to send only an authenticated archive link. Previously saved delivery preferences are preserved.
+Delivery requires verified email or a connected chat enabled in the workspace.
+The brief and personal deliveries require current visibility for supporting evidence. A quiet personal update is skipped when none of its
+selected sections has content.
 
 Pinned work is one personal, mixed collection. It may contain canonical
 objects (including tasks, projects, deals, people, and object-type documents),
@@ -128,15 +155,31 @@ rest of the archive.
 Timeline is the strongest archive expression. Chrome is a sticky
 `CollectionToolbar` under the 48px shell header. The row includes **Search
 timeline**, a Filters trigger (source, origin, author, impact, and dates),
-and **Moments** / **All events** as the view control. Source presets occupy a separate horizontally scrollable row beneath the toolbar. Search
+and **Moments** / **All events** as the view control. Switching mode is
+instant and the URL updates in place without a page navigation. Links, Back and
+Forward restore the view their URL names. A mode opened for the first time shows
+the feed skeleton until its first page arrives. A mode left
+for more than five minutes reloads from its first page when it returns. Source presets occupy a separate horizontally scrollable row beneath the toolbar. Search
 submits on Enter and opens global search with the current source and date
 filters. Moments group related activity and give rows
 different visual weight. All events is a uniform compact log of every captured
 source event. The labels and the row density should make the difference
 obvious without a lecture. Timeline has no inventory chip; Moments versus All
-events is the page mode. Repeated system notices for the same operation and integration status pulses for the same record/action collapse within a minute when their content, source actor, connection, and access scope match. Stable source metadata determines identity; delivery IDs and processing timestamps do not. Unknown system operations stay separate. Generic webhook moments require the same webhook and matching payload text instead of grouping all payloads in a time window. GitHub workflow lifecycle updates group by run identity and connection; separate runs remain separate even on the same day. Calendar notice grouping follows the [calendar contract](../calendar.md#manual-editing).
+events is the page mode. Repeated system notices for the same operation and integration status pulses for the same record/action collapse within a minute when their content, source actor, connection, and access scope match. Stable source metadata determines identity; delivery IDs and processing timestamps do not. Unknown system operations stay separate. Generic webhook moments require the same webhook and matching payload text instead of grouping all payloads in a time window. Chat messages in one Telegram chat or Slack channel form a session that ends after a ten-minute gap, two hours, or 50 messages; a Slack message that starts a thread joins that thread's moment for the day. Slack threads, email threads, GitHub pull requests and issues, and other providers' items (such as Linear issues with their comments, or Drive files) roll up per thread or item per workspace day. Commits roll up per repository and branch per day. A completed CI run linked to a pull request joins that pull request's moment; unlinked runs roll up per repository per day. Events with a narrower audience than the team form their own moments and never join, retitle, or recount a moment others see. Calendar notice grouping follows the [calendar contract](../calendar.md#manual-editing).
 
 Grouping preserves the source events in the inspector and All events. Saved moment links and pins retain legacy aliases, including pin-state checks and pin/unpin controls; an older broad group that now splits resolves to a matching current moment. Exact current IDs take precedence over aliases, and separately displayed calendar occurrences and notices keep independent pins. Notice lookups scan the bounded minute for the exact group before applying the evidence limit, so unrelated traffic cannot hide a valid pin.
+
+Moments are stored, so the page reads ready-made rows and loads a moment's
+events only when it is opened. A row shows its deterministic title until its
+generated headline arrives; conversations become eligible once they have two
+messages or one long message, and CI and commit rollups keep deterministic
+titles. A generated headline is dropped when its moment loses or changes an
+event, and a row whose event was just edited, withdrawn or deleted is held
+back until it is regrouped. A multi-event row expands in place to list its events oldest first, with
+a chevron; each child opens the inspector at that event, Escape collapses the
+list and returns focus to the row, and a quiet note says when only the newest
+200 events are listed. A separate Inspect action opens the whole moment in the
+inspector; a single-event row opens the inspector directly.
 
 Each Moments row is a Linear-style collection row: time, one source icon, a
 title of up to two lines, and at most one muted source/actor/context line.
@@ -146,11 +189,16 @@ separate competing headings. Stories and records share that same skeleton;
 pulses stay one muted line. Impact on the row is omitted; the inspector shows
 workspace consequences, structured facts, a matching `[ev:…]` citation chip per
 source evidence item, and a collapsed Original source
-disclosure. Attached files link to Documents. Sticky date bands and row boundaries extend to the main-pane edges while their
-content stays bounded. The date offset follows the measured toolbar height,
-including wrapped controls and expanded filters. Infinite scroll retains
-virtualized rows. The default view ends at the current instant so
-materialized calendar occurrences do not displace recent work. Upcoming context
+disclosure. Attached files link to Documents. A date band separates each
+workspace day in Moments and All events. Today and Yesterday use the current
+date in the workspace timezone. Row times use the display timezone and include
+the local date when it differs from the date band. Date bands and row boundaries
+extend to the main-pane edges while their content stays bounded. Each date band sticks below
+the measured toolbar until the next day reaches it, including when controls
+wrap or filters expand. Clearing the active filter chip updates the timeline
+in place. Infinite scroll retains virtualized rows. The default view ends at
+the current instant so materialized calendar occurrences do not displace recent
+work. Upcoming context
 is an explicit seven-day view; the Calendar surface owns the complete future
 schedule. Compact Home moments are a denser scan of the same formatter: time,
 source, and title only, linking into this surface. Timeline pin and overflow
@@ -172,7 +220,7 @@ text; inline citations are mono lime superscripts, not raw chips. Tool
 execution details are collapsed. Status badges distinguish running, approval needed, denied, completed, failed, interrupted, and unavailable historical results; only active calls spin. Approval previews show effective defaults and before/after values, including lane kinds and removal consequences. Only the latest assistant turn offers actionable approval controls. Ask object
 bindings always have a human label and read **About {name}**, not Pin. Prompts
 handed off from Home are stored
-briefly in team-scoped session storage and never in the URL.
+briefly in team-scoped session storage and never in the URL. Successful saves are silent. If the write fails, the open chat keeps the answer available for a save-only retry. An unresolved saved-session turn pauses new prompts and tool approvals until the history is saved or the user leaves the conversation.
 
 The desktop session list stays dense: last-activity age under each title in
 mono 11px, a centered 60% hairline between rows, and archive revealed on row
@@ -184,6 +232,12 @@ The Ask heading stays on one row. When a conversation is selected, its title
 sits beside the heading as truncated muted text. The mobile session summary
 uses that same resolved title, including deep-linked chats outside the recent
 list. Session counts do not appear in the header.
+
+The desktop transcript scrolls up to the Ask header rule. Report an issue sits below the composer for a completed conversation. When available, Save handoff shares that right-aligned row and muted text style.
+
+The full Ask composer grows with the draft to a viewport-aware limit, then
+scrolls internally. Enter sends, Shift+Enter adds a line break, and
+composition keystrokes stay with the input method.
 
 A context-aware floating Ask sits on every authenticated page except Home and
 the full Ask route. It is a quiet icon button in the bottom-right corner, with
@@ -205,16 +259,18 @@ compact plain-text presentation, normally one short paragraph or three to five
 bullets. Telegram, Slack, and future external chat providers never expose
 Timeline citation syntax, raw-event IDs, or generic source footers. Explicit
 requests for more detail may expand within the provider-safe reply limit.
+Slack command acknowledgements report acceptance only after durable admission.
+If receipt is uncertain, an ephemeral message asks the user to check for a reply
+before trying again, since the original command may still run.
 Outbound MCP agent calls use a third compact profile: citations remain inline
 for machine verification, while the response also exposes parsed artifact
 references and proposal IDs. Key creation keeps agent access visibly default-off
-and warns about model usage, enabled team MCP tools and their possible external
-side effects, and human-reviewed proposals.
+and warns about model usage and human-reviewed proposals.
 
 ### Work and settings
 
-Work pages share one shell-owned subnavigation directly below the top bar, outside the page scroller. Overview, Objects, Tasks, Boards, Calendar, Digests, and Approvals keep the same tab position and horizontal gutters across route changes, loading, errors, and nested creation views. Page headers sit below the tabs. Tasks exposes a compact New task toolbar action, returning to Tasks after creation. Work pages lead with the task at hand, not a grid of
-links. Work → Digests is the day-by-day archive of those briefings. Work overview
+Work pages share one shell-owned subnavigation directly below the top bar, outside the page scroller. Overview, Objects, Tasks, Boards, Calendar, Updates, and Approvals keep the same tab position and horizontal gutters across route changes, loading, errors, and nested creation views. Page headers sit below the tabs. Tasks exposes a compact New task toolbar action, returning to Tasks after creation. Work pages lead with the task at hand, not a grid of
+links. Work → Updates opens schedules and their delivery history. Work overview
 leads with the work queue, with mixed personal pins (same rows as Home) and team boards in the supporting column. Tasks default to the grouped list; the list table
 is full-bleed inside the work canvas, without extra page gutters around the rows.
 Kanban/List view controls sit on the CollectionToolbar row with search and
@@ -227,9 +283,15 @@ preloaded window so a pipeline is not limited to recent tasks. Loading placehold
 the requested view: Tasks default to list, boards default to kanban, and
 list/kanban each have a matching skeleton. Timeline loading uses the same
 toolbar row without a page header or inventory chip, then Linear feed rows.
+The shared app fallback announces workspace loading. Route-specific skeletons,
+including Documents, announce their own destinations.
 Collection pages load as flat rows, not boxed card grids. Objects New object and
 Boards Create board use the same compact toolbar/header action as Add item, not a
-filled primary chip. Kanban cards stay compact: a wrapping title plus one
+filled primary chip. Tasks and Objects preload up to 1,000 matching rows and
+fetch smaller batches as users scroll. Active records precede closed history,
+with most recently updated records first within each set. The Objects directory
+groups active and closed records by type and shows all active groups first.
+Kanban cards stay compact: a wrapping title plus one
 metadata row, with no redundant type label. Curated boards use the same
 full-bleed work canvas in kanban and grouped list — no boxed inner
 container around the collection. Board kanban cards stay compact: a wrapping
@@ -253,9 +315,28 @@ stay vertically centered with the row. Do not style board lanes as badges. Team
 settings render one URL-selected section at a time. Field validation stays on
 the edited form; pending, success, and server failures use the shared action
 toast. Member, object, source, and artifact labels never fall back to UUIDs.
-Team → General keeps identity as a form (rename for admins) plus two readonly
-copyable support fields — team id and slug — with spacing between sections
-and no nested cards. General also contains work style, messaging, digest destinations and timezone; there is no separate Preferences tab. Old Preferences links resolve to General. Evaluation tracing and conversation report sharing appear as descriptive navigation rows under Quality and support within General, never above the page header.
+Team → General is the default Team settings section and keeps identity as a
+form (rename for admins) plus two readonly copyable support fields — team id
+and slug — with spacing between sections and no nested cards. Renaming updates
+the display name only; slug and inbound email stay put. General also contains
+work style, messaging, digest destinations, team timezone and personal display
+preferences. Members can choose a display locale and time zone for their
+account in this browser, or use browser defaults. Saved choices apply on the
+first page after sign-in. Where no choice is saved, the first render uses the
+browser's requested language and the workspace timezone. It follows the
+browser language and timezone once the page is interactive. Calendar grid
+placement, due-date status and date filters still follow their workspace or
+event time contracts. Billing periods retain their UTC boundaries. The
+[cookie notice](../../apps/web/src/app/cookies/page.tsx) owns display preference
+storage and reset details. Old Preferences links resolve to General.
+Evaluation tracing and conversation report sharing appear as descriptive navigation rows under
+Quality and support within General, never above the page header. Solo signup
+defers workspace creation until first-run Welcome: the chosen name mints the
+slug and inbound email then (prefill `${name}'s team`). Invite-only signup
+never creates an owned team — joiners land in the inviting team, and a later
+owned workspace uses the normal create-team path. When a team already exists
+(for example after create-team), Welcome may still rename through the shared
+path without changing addressing.
 
 Team → Members is a collection: compact header, `CollectionRow` members with
 visible role and quiet actions, not a padded card list. Member and invitation actions stack below
@@ -263,10 +344,8 @@ identity in containers narrower than 32rem, preserving readable text at 200% siz
 An email used as a member or removed-member title is not repeated as secondary
 context. Inviter labels use the trimmed name, then email, then an unknown-member
 fallback. Member, invitation, and removed-member lists independently render 50
-rows per page with Previous/Next controls and a formatted range. Ranges use a
-stable English server/hydration format, then adopt the browser language and follow
-language changes; these controls
-disappear for 50 or fewer rows. Deliberate Previous/Next navigation scrolls the
+rows per page with Previous/Next controls and a formatted range. Ranges use the
+app display locale. These controls disappear for 50 or fewer rows. Deliberate Previous/Next navigation scrolls the
 new page into view below the shell header and focuses its named list, so the
 next Tab reaches the new rows. Automatic membership updates do not move focus. The Team accessible summary uses singular
 “member” for a single-member workspace. Role changes save on
@@ -279,7 +358,23 @@ invite, Start export). Select and checkbox preferences may save immediately.
 Connections is a flagship settings directory with Sources, Agent tools, and
 Developer as real routes (`/app/connections/sources`,
 `/app/connections/agent-tools`, `/app/connections/developer`) — the same
-hairline tab chrome as Meetings. `/app/connections` redirects to Sources.
+hairline tab chrome as Meetings. The three labels wrap when needed. Switching
+tabs updates the URL and uses the data already loaded in the directory, preserving
+each tab’s search and supporting Back and Forward. Both `/app/connections` and
+the former `/app/me/connections` provider directory lead to Sources. A successful
+provider sign-in opens Your accounts in that provider’s sheet so the member can
+choose what to share. Agent tools links every member to Connected agents for AI
+app permissions.
+Granola's Connect actions open the API-key form directly, including the directory
+row and Your accounts section. After saving a key, the member chooses folders to
+share and an administrator activates team capture.
+Granola accounts needing attention open their details so the owner can replace
+the key on the existing connection; the directory does not create another account
+as a reconnect shortcut.
+Connections and Team integrations show the number of issues needing attention in a content-width danger badge. Recovery guidance wraps beside or below it. Degraded webhook subscriptions use a neutral badge.
+Connection setup failures return to Sources with recovery copy. Unsupported Slack
+token rotation points the administrator to a separate compatible app; it must not
+be shown as a successful connection.
 Inbound Email sits in its own quiet Inbox section at the top of Sources because
 it is Timeline’s team inbox, not a third-party provider. Telegram, Slack, and
 the remaining providers follow as `CollectionGroup` + `CollectionRow` (white
@@ -288,7 +383,7 @@ attention, or Not connected — and one primary action). They are not bordered
 `p-4` cards. Documents uploads and meeting notetakers stay on their own sidebar
 pages, not on Connections. Clicking a source row opens a details sheet with
 that provider’s accounts, resource picker (repos, projects, channels, folders),
-default team visibility, team-sync activation, matching MCP server, recent
+default team visibility, team-sync activation, recent
 activity, and disconnect. Telegram setup (bot link tokens, group bindings,
 linked users) and inbound Email (team address and list-style allowed senders)
 live in those sheets. A Drive folder picker replaces the generic checkbox list
@@ -297,9 +392,8 @@ Save sharing control, short user-facing copy (no webhook or API jargon), a
 full-width search field, and a single checkbox list without nested cards or
 orphan checkboxes. Provider logos stay on white tiles. Available providers sit below as a Connect /
 Set up list. A quiet search on the tab chrome filters the open section. Agent
-tools holds compact rows for Agent MCP servers and Connect your agent;
-local-only and unroutable catalog entries such as Figma sit in Coming soon with
-no Connect action. Developer holds ingest webhooks, integration audit, and job
+tools holds compact rows for Timeline MCP and Connected agents. Unimplemented
+providers are absent from the connection directory. Developer holds ingest webhooks, integration audit, and job
 recovery.
 Connect your agent leads with the shared AgentSetupCard and generic
 llms.txt setup prompt. A closed Client-specific setup disclosure contains the client picker: official vendor
@@ -313,7 +407,7 @@ expanded dump. Sheets close with Escape and trap focus. There is no separate
 Integrations row, and no provider is listed twice. Status uses
 `CollectionStatus` or readable sentence-case text, not uppercase chips. Provider
 logos always sit on a white padded rounded tile. Fragment links such as
-`/app/connections/sources#email`, `/app/connections/agent-tools#agent-mcp`, and
+`/app/connections/sources#email`, `/app/connections/agent-tools#timeline-mcp`, and
 `/app/connections/developer#webhooks` open the matching tab and sheet. Legacy
 `/app/sources` (including hashes), `/app/team/integrations`, and
 `/app/team/telegram` redirect to the matching Connections route and sheet.
@@ -327,10 +421,14 @@ explains the next step without duplicating the header action. The Saved tab
 lists saved meeting links only; captures stay on Captures. Saved meeting edit
 is one closed **Edit details** disclosure that opens the editor, never a nested
 second “Edit saved meeting” control. Join, archive, and skip are tooltiped icon
-buttons. Capture times use relative age with a timestamp tooltip. Meeting
+buttons. Captures group under In progress, then Upcoming (soonest first), then
+month bands; the tabs and bands replace a visible section heading. Each capture row
+leads with a weekday and day tile and shows its start time; in-progress and upcoming
+rows add relative age. Completed is the expected outcome and carries no status label.
+The capture status filter applies on change without an Apply button. Meeting
 mutations use the shared toast contract.
 
-Board list metadata is secondary to its purpose text: dates say “Updated”, counts stay quiet, and a template label is not repeated when it already supplies the row context. Object rows show assigned priorities; unset priorities stay inline only for schedulable work. The Tasks approvals summary reserves room for floating chat so its Open control remains reachable.
+Board list metadata is secondary to its purpose text: dates say “Updated”, counts stay quiet, and a template label is not repeated when it already supplies the row context. Object rows show assigned priorities; unset priorities stay inline only for schedulable work. Task and object rows end with their age as a `RelativeTimestamp`: closed work says when it closed (“Done 3 days ago”) when the status history records it, and everything else says “Updated”. People and company rows omit their default open/active status. The Tasks approvals summary reserves room for floating chat so its Open control remains reachable.
 
 ### Object creation
 
@@ -345,12 +443,15 @@ date. Selected or editing events keep a quiet ring. Chips use `text-[11px]`
 and tight padding so names remain readable in a seven-column grid. Week
 numbers belong on the week column, not inside every month cell.
 
-The Edit event dialog stays a calendar-event editor. When the event is linked
-to workspace objects, those objects appear as quiet title links under
-**Linked objects**, never as a large Open button. Object Calendar sections
-link the other way to the focused calendar event. Subscription create/last-used
-times use relative age with a timestamp tooltip. Event dialog selects use
-`NativeSelect`.
+The event editor puts the title and schedule first. The schedule groups the
+timezone, all-day control, start and end, and repeat settings. The custom rule
+field appears when Custom rule is selected. Edit scope appears on recurring
+occurrences. Location and description, event settings, and reminders open from
+compact disclosure rows. The form scrolls inside the dialog and keeps its
+header and Save, Cancel, and Delete actions in view. Linked objects appear as
+quiet title links. Object Calendar sections link back to the focused event.
+Subscription create and last-used times use relative age with a timestamp
+tooltip. Event dialog selects use `NativeSelect`.
 
 Job recovery is an admin-only queue, not a processing inventory.
 Members who open `/app/team/jobs` see an Admins-only empty state. Home
@@ -446,8 +547,9 @@ instruction to unarchive the task first.
 
 Task list selection opens a right-hand peek on the same route (`?task=`); Objects
 rows use `?object=` and preserve list filters. All task, object, and board previews use the same fixed modal Sheet at every viewport, with focus containment, Escape dismissal, scroll preservation, and focus restoration. They never shrink the underlying list. Both task and object previews retain
-discussion and type-appropriate editable properties. The quiet Open task / Open object
-link at the top goes to `/app/objects/[id]` with `returnTo`
+discussion and type-appropriate editable properties. Due-date editors use the
+workspace calendar day. Applying the same day preserves a timed deadline. The
+quiet Open task / Open object link goes to `/app/objects/[id]` with `returnTo`
 so Back restores the originating list. In-list selection links use
 `scroll={false}` so opening a peek does not jump the page.
 
@@ -457,6 +559,7 @@ Priority, Assignee, Due date, Project, and Category. The fields remain editable
 when empty; task collection rows omit unset project, assignee, date, priority, and
 category placeholders. Categories use sentence case at 12px, and priority uses a
 flag rather than the failure icon. Terminal work never shows an overdue warning.
+Team settings let admins require review before evidence replaces a manually set record value and separately opt in to explicit archive requests or exact provider-identity merges. Resolved approval rows identify automatically applied changes. A supported task edit offers Undo in its approval preview. The task detail has an editable Planned date alongside Due. It displays the calendar day in the viewer’s preferred locale without an overdue warning.
 If accepted creation evidence exists,
 lead with that “why this exists” excerpt. Discussion (activity and comments)
 always follows as unboxed rows, including the borderless composer so a
@@ -472,8 +575,12 @@ also keep overflow Add task. The main column uses separated sections with readab
 A generated Summary leads when available; its current-state claims remain in a
 closed disclosure with citations intact. Origin and source context is folded
 below a generated summary to avoid competing lead paragraphs, and stays visible
-when no summary exists. Connected work, evidence, facts, and discussion follow. Connected work omits empty child-task groups on leaf tasks, but keeps a Tasks group on generic objects even
-when empty, with `Open N · Done M` totals (not the truncated preview lengths),
+when no summary exists. Connected work, evidence, facts, and discussion follow.
+Connected calendar rows display timed events in the viewer’s region and preserve
+the calendar day of all-day events. Calendar links open the event’s day in the
+grid. Connected work omits empty child-task groups on leaf tasks, but keeps a
+Tasks group on generic objects even when empty, with `Open N · Done M` totals
+(not the truncated preview lengths),
 always-visible Recent history (quiet
 `No completed tasks yet` when Done is 0), assignee
 chips (including mobile), inline status, and an add-task field pre-linked to
@@ -584,7 +691,8 @@ follows the shared [due-date vocabulary](components.md#due-dates).
 ### Administrator dashboards
 
 Jobs and Reconciliation list rows show status, a human label, and relative time.
-IDs, raw enum keys, and provider errors stay in the row hover title. Copy access
+Timestamp tooltips use the viewer’s display locale and time zone. IDs, raw
+enum keys, and provider errors stay in the row hover title. Copy access
 for reconciliation JSON payloads lives in the row overflow menu. Audit and
 Integration Audit still keep UUIDs, refs, and JSON closed inside
 `TechnicalDetails`. Job recovery pages the 7-day snapshot and finished archive
@@ -606,29 +714,31 @@ Foundations: [design system](../../design.md). Shared behavior: [component contr
 
 ### Billing benefits and recorded charges
 
-Usage and Billing share the same typed billing summary. Usage presents plan, members,
-and recorded charges in a compact summary, followed by responsive meter cards.
-Each allowance card shows usage against its allowance and the remaining amount;
-positive meter charges stay visible. Detailed recorded charges live in a closed
-Billing details disclosure. Included credit and applicable spend caps remain
-visible outside that disclosure. Billing settings use the same allowance cards, with separate neutral surfaces for
-plan controls, recorded charges, and membership. Plan controls wrap on narrow screens. Free/PAYG show each
-calendar-month allowance with used, included and remaining units, plus the UTC
-reset date. Team/Business instead show pooled included credit, used and remaining
-amounts, and the subscription-period dates. Extra members are separate from that
-credit. Every meter remains visible even at zero usage.
+Free and Team use one Included usage bar for AI processing and meeting capture.
+Show the reset date and additional-spending status with the bar. The sidebar
+shows the reset instant in the viewer’s display locale and time zone. Free
+resets by calendar month in UTC. Team resets on the subscription's renewal
+date. Keep the internal calculation and infrastructure counters in disclosures. The Team
+membership row distinguishes active full members from paid seats available to
+reuse. If the full-member roster exceeds the confirmed quantity, ask the billing
+administrator to review the subscription before adding members. An older payable
+Team quote can be resumed when its quantity and terms still match.
 
-“Charges recorded so far” uses settlement records; it is not a forecast or final
-invoice. The recurring plan fee is separate. Unknown attribution is Unavailable;
-stale credit periods say Updating billing period. No view silently resets credit.
-Monthly caps show their own dates and include metered usage before plan credit
-plus extra members, excluding fees and tax. PAYG's native allowances are deducted
-before its cap is counted. A cap is never presented as free credit.
+Usage and Billing share the same typed summary. Billing settings keep plan
+controls, recorded charges and membership visible in distinct sections. Plan
+controls wrap on narrow screens. Customer-facing prices, allowances, usage
+meters, caps, and recorded charges are shown in USD. Amounts kept in euro
+cents are converted at the planning rate before display, so a screen never
+mixes a euro symbol into a dollar price. Show the recurring subscription fee
+in USD as well. Seat-priced Team shows its USD per-member rate. Legacy Team
+shows its fee in USD. Team additional spending is
+off by default. Show the authorized cap and recorded additional charges when
+enabled. Keep financial controls available to owners and admins.
 
-Sidebar: Free labels the most-used allowance; PAYG labels its monthly cap;
-Team/Business lead with credit remaining and a separate cap line. Keep the credit
-renewal date distinct from the calendar cap reset. Financial details remain for
-owners/admins; members retain the existing limited warning view.
+When a shared allowance or approved cap stops new billable work, explain the
+pause and keep existing records accessible within their visibility rules. Ask
+and meeting capture tell members to wait for usage to renew or contact a
+workspace administrator about the options available to their plan.
 
 Contractual Enterprise displays agreement-based limits instead of a local cap
 warning/editor. Cap warnings follow enforcement applicability; comped Enterprise
@@ -638,6 +748,14 @@ Light-mode signal controls use `oklch(0.51 0.15 130)` with near-white foreground
 
 Dark-theme dim text uses OKLCH lightness 0.64 (rather than 0.48). Browser sRGB measurement puts it above 5:1 on the secondary dark surface; dim is a hierarchy treatment, not permission for unreadable body text. The pricing browser regression checks both themes’ dim-text surfaces and primary-button pair at 4.5:1 or better.
 
+
+### Account sign-in methods
+
+Account → Account settings opens the personal settings page. Under Sign-in
+methods, use **Link GitHub** to confirm a GitHub identity for future sign-ins.
+The page shows when GitHub is linked and is available to signed-in users before
+workspace setup. The sign-in linking error directs users to use their original
+method and then open Account settings.
 
 ### Password recovery
 
@@ -650,14 +768,6 @@ request-new-link action. Success directs the user to sign in again; recovery
 remains available without legal acceptance or new-account publication readiness.
 
 
-### Optional PAYG follow-up
-
-On Home, Free-plan owners/admins who have a persisted assistant answer can see a
-quiet PAYG suggestion. Do not show it before an answer, alongside a restriction,
-or instead of an existing billing warning. “Not now” dismisses this suggestion
-for that user/team in the current browser. The CTA opens plan selection only.
-
-
 ### Coworker account and reporting controls
 
 Connect your agent leads with client setup. Workspace reporting defaults and connection-specific overrides live in a closed “Reporting preferences” disclosure below setup. Use compact, labeled forms with the shared controls; show the required work-scope field only for meaningful-work-and-handoff reporting. Connection overrides expand individually and use client names and consenting member labels, never raw client IDs. Saves announce progress and outcome through the shared toast channel. Account → Agent provisioning shows grant expiry, allowance, capture permission, usage and audit history. Credentials appear once; revocation clearly leaves created workspaces and their independently managed connections intact.
@@ -665,7 +775,7 @@ Connect your agent leads with client setup. Workspace reporting defaults and con
 OAuth consent includes reporting directly beneath workspace selection and capture permission. New connections visibly inherit the workspace agreement; owners/admins can set a connection override. Members see their effective agreement. Work scope is required only for an explicit ongoing override; read-only connections clearly identify inactive reporting. No additional wizard or forced first note is introduced.
 
 Website sources are managed from the searchable Websites row directly below Email
-in Connections → Sources. Use compact source rows with one scan action, the latest scan outcome and relative time. Show “Not scanned yet” before the first run; queued and active scans name their progress and disable scan actions until completion. Changed scans link directly to their timeline evidence. Adding opens a permission-confirming dialog; history expands beneath its source, and administrator schedule/pause/archive controls live under “Schedule & settings”. Show weekday only for weekly schedules and time/timezone only for recurring scans. Keep the unit rate in a quiet footer and full cost/permission details at confirmation. Archive copy distinguishes stopping capture from erasing evidence.
+in Connections → Sources. Use compact source rows with one scan action, the latest scan outcome and relative time. Show “Not scanned yet” before the first run; queued and active scans name their progress and disable scan actions until completion. Changed scans link directly to their timeline evidence. Adding opens a permission-confirming dialog; history expands beneath its source, and administrator schedule/pause/archive controls live under “Schedule & settings”. Show weekday only for weekly schedules and time/timezone only for recurring scans. Keep the page limit in a quiet footer. Confirmation explains permission and how AI processing uses Included usage. Archive copy distinguishes stopping capture from erasing evidence.
 
 ### Side-panel reading layout
 
@@ -721,16 +831,16 @@ and contents are disclosed in the [cookie notice](../../apps/web/src/app/cookies
 
 Platform directories expose copyable identifiers, lifecycle status, disabled timestamps, and URL-persisted sorting/filtering. Use “Disabled” for reversible team access suspension, “Deletion requested” for owner requests, and “Active-system data removed” only after verification. Owner deletion requests lead to a standalone confirmation with restoration contact details, reachable without an active team. It confirms the request, not completed deletion, and explains that only platform admins can restore access before permanent deletion begins. Permanent actions live in a danger disclosure with exact team-name confirmation and explicit consequences for every member. Admin deletion details show retries and external retention follow-up separately. UUIDs remain an administrative/support detail rather than ordinary workspace navigation.
 
-Website source management follows [the application patterns](../../docs/design/app.md); its public directory entry and pricing calculator share the 20-source-unit per-page usage contract.
+Website source management follows [the application patterns](../../docs/design/app.md); its internal measurement follows the [website capture contract](../websites.md).
 
-Team trust and integration audit views are admin-only and show up to 200 entries per page, newest first, with Newer/Older navigation. Trust audit redaction remains in force on every page.
+Team trust and integration audit views are admin-only and show up to 200 entries per page, newest first, with Newer/Older navigation. Their time-zone label and timestamp tooltips use the viewer’s display zone. Trust audit redaction remains in force on every page.
 
 ### Dashboard clarity and responsive controls
 
 Collection title bands begin at the top of the page canvas below shell-owned Work navigation; adjacent section tabs do
 not add a second top gutter. Header descriptions have a readable line length and
-actions wrap when space is limited. Home keeps Capture beside its introductory
-copy, while empty Ask suggestions sit near the composer. Inactive attention
+actions wrap when space is limited. Home keeps Capture in its heading row,
+while empty Ask suggestions sit near the composer. Inactive attention
 counts use neutral styling; errors and consequential states retain their semantics.
 
 Board lanes keep a 16rem minimum width (bounded by the viewport) and scroll
@@ -745,7 +855,9 @@ User-facing counts say passages, with indexing identifiers retained in technical
 details. Meeting transcripts precede technical identifiers.
 
 Approval actions use plain record/contact-detail/note labels and a visible Accept
-action. Mobile item icon controls have 44px targets. Planned agent tools start
+action. Approval evidence times use the viewer’s display region. Due dates keep
+the workspace day, and calendar proposal schedules keep the event time zone
+and show inclusive dates for all-day events. Mobile item icon controls have 44px targets. Planned agent tools start
 collapsed and open when searching, keeping available connections first.
 
 Team visibility controls have visible column labels as well as accessible names.
@@ -754,13 +866,25 @@ copy describes the download's 24-hour expiry, not the archive's data range.
 Slack destination choices load only for Preferences. Editable member roles do not
 repeat their current role in a second badge.
 
-Work and Team tab strips reveal the active destination after navigation and
-resize, without mandatory snap points. Mobile Work navigation includes a scroll
-hint. Calendar month cells use day event counts on phones; opening a count shows
+Work, Timeline presets, and Team settings reveal the active link after navigation
+and resize, without mandatory snap points. Each strip shows a swipe or scroll
+hint when it overflows. Calendar month cells use day event counts on phones; opening a count shows
 the readable day view. Approval actions stack beneath their context on phones.
 Work relevance badges do not duplicate the canonical Blocked status, and normal
 pending approval uses the signal tone rather than danger. Narrow object property
 values wrap so dates remain complete. Website polling skips overlapping requests, so slow responses can settle.
+
+### Global search
+
+The Source control applies to Timeline. Date filters use whole workspace-local
+days. Timeline uses occurrence time, Documents use version creation time,
+Calendar uses event overlap, and objects, tasks and boards use last-updated
+time. Page shortcuts have no dates. Search date errors leave the query and other
+filters available while the user corrects or clears the affected field.
+
+The page and palette show which result types were searched. When semantic
+retrieval cannot run, Timeline and Documents use workspace-scoped keyword
+matching for names, filenames and identifiers, with coverage shown in the results.
 
 ### Global search palette
 
@@ -770,6 +894,13 @@ icons; content results retain their context and due dates. Arrow navigation,
 Enter, Escape, active-descendant semantics, and row actions keep their existing
 linear order. Opening and closing use the shared popover transition; closing
 returns focus to the search input.
+
+### Capture and Inbox feedback
+
+Capture reports each saved or failed part. Users can retry failed attachments
+with their original visibility while keeping the note draft and saved items.
+Inbox preview links open their destinations immediately, and read state updates
+in the background.
 
 ## Conversation reports
 
@@ -790,3 +921,28 @@ requires a deliberate audited open action, never automatic list previews.
 Team settings links to `/app/team/evaluation`. Explain the quality purpose before the opt-in control; default it off, leave source choices unchecked initially, and require a separate acknowledgment to enable it. Show capture availability separately from the saved preference. Onboarding offers the same disclosure in a new tab without interrupting completion. Distinguish automatic sampled source extraction from individually reviewed conversation reports.
 
 Quality-sharing forms keep the material consent summary visible in short bullets, with sampling and cleanup details in an expandable disclosure. Source choices use a compact responsive grid. Saves use shared loading/success/error toasts and disable the save button while pending. Platform Admin → Teams shows saved evaluation/report permissions; team detail adds selected sources, consent version and this web instance’s configuration readiness. Readiness is not evidence of worker capture or received traces, and platform staff cannot grant workspace consent from this view.
+
+## Recovery and saved views
+
+Capture detail gives recorder outcomes and the available recovery action near
+the transcript. Calendar shows the personal Google import and its last sync
+beside the existing subscription controls. Event reminder controls appear
+inside the event dialog.
+
+Connections leads admins to Source health, where selections, evidence
+delivery, and indexing have separate status fields. Recovery opens the
+specific connection or queues indexing for visible records. Captured files
+reuses the collection toolbar and selection bar for triage. Extraction history
+shows the candidate and previous representations. Workspace owners can open
+the OCR budget from Captured files.
+
+Approvals, Tasks, Objects, and individual Boards offer Save view for their
+current filters. Work links to personal saved views, where each member can
+opt in to new-match notifications in their default update. Project handoffs use
+a dated snapshot header and a separate link to the current project.
+
+### Guest access
+
+Team owners and admins create an invitation link for the guest’s email address. The invited account must verify that address before accepting and can resend verification from the invitation. Eligible notes are team-visible text captured in the app. They can grant live access to an active task or project, or publish a fixed title and text for that guest. Live views show the current title, status and due date where those values have team-visible evidence from a direct edit or an applied proposal. Supporting notes are selected separately. Published snapshots show the title and text entered for the guest and carry a Published snapshot label in Shared work. Updating the original task or project does not update the snapshot. Settings let admins search for work to share and show existing publications and note grants beside the invited guest, with controls to remove either or revoke the invitation.
+
+Shared work gives a guest a list and search over their shares. They can ask a question about an open item or recent shared work from the list. Answers link to the excerpts they cite. Guests reopen Shared work from its direct link or an accepted invitation. Promotion uses the full-member invitation flow. To give a former full member guest access, remove their full membership and issue a fresh guest invitation. Share the work again after a role transition. Guest questions use the host workspace’s shared usage allowance. The view stays readable when questions are paused. Deadline instants use the guest’s display locale and time zone, including the time of day. Date-only deadlines keep their original calendar day. Browser-local preferences saved in a workspace also apply in Shared work for that signed-in account.

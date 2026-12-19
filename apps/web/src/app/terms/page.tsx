@@ -1,8 +1,7 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import type { Metadata } from 'next';
-
-import { LegalPage } from '@/components/legal-page';
+import { LegalContact, LegalPage } from '@/components/legal-page';
 import { SupportMailto } from '@/components/support-email-provider';
 import { isLegalPublicationReady } from '@/lib/legal-publication';
 import {
@@ -13,14 +12,13 @@ import {
   LEGAL_SERVICE_URL,
   TERMS_VERSION,
 } from '@/lib/legal-versions';
-import { publicMetadata } from '@/lib/public-metadata';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { metadataForPublicDocument } from '@/lib/public-site/metadata';
 import { PUBLIC_TRANSCRIPTION_PRIVACY_CLAIMS } from '@/lib/trust-claims';
 
-export const metadata: Metadata = publicMetadata({
-  title: 'Terms of Use',
-  description: 'Terms information for access to and use of The Timeline.',
-  path: '/terms',
-});
+export const metadata: Metadata = metadataForPublicDocument(
+  PUBLIC_DOCUMENT_REGISTRY.require('/terms'),
+);
 
 export const dynamic = 'force-dynamic';
 
@@ -64,15 +62,15 @@ function TermsFormationSections() {
       <p>
         Timeline is an evidence-backed team memory product. It can capture, import, store, organize,
         search, transcribe, summarize, and cite information from web entry, Telegram, Slack, email,
-        documents, meetings, calendars, selected third-party integrations, webhooks, and connected
-        MCP servers. A team may add a public website as a source and request manual or scheduled
-        scans. Timeline uses Firecrawl (SideGuide Technologies, Inc.) to fetch up to five public
-        pages of that site. By submitting a website, you confirm that you may submit it for this
-        processing, including any public information about other people. Website crawling uses 20
-        accepted-source units per successfully captured page, including unchanged pages; AI
-        processing and storage are charged separately. Scheduled scans continue until paused,
-        removed, or blocked by applicable limits. Removing a website source stops future scans and
-        retains captured history. Only public pages are read; we do not access pages behind a login.
+        documents, meetings, calendars, selected third-party integrations, and webhooks. A team may
+        add a public website as a source and request manual or scheduled scans. Timeline uses
+        Firecrawl (SideGuide Technologies, Inc.) to fetch up to five public pages of that site. By
+        submitting a website, you confirm that you may submit it for this processing, including any
+        public information about other people. Website scans count toward source fair-use limits.
+        Ordinary capture and storage are included subject to plan and fair-use limits. AI processing
+        of captured pages draws from Included usage. Scheduled scans continue until paused, removed,
+        or blocked by applicable limits. Removing a website source stops future scans and retains
+        captured history. Only public pages are read; we do not access pages behind a login.
         Features and supported providers may change over time.
       </p>
 
@@ -168,23 +166,21 @@ function TermsContentAndAiSections() {
 
       <h2>9. Integrations, agents, and external actions</h2>
       <p>
-        You may connect third-party accounts, shared sources, webhooks, and MCP servers. You direct
-        us to exchange the data necessary to use them. Their services are governed by their own
-        terms, availability, and privacy practices. You are responsible for permissions, resource
+        You may connect third-party accounts, shared sources, and webhooks. You direct us to
+        exchange the data necessary to use them. Their services are governed by their own terms,
+        availability, and privacy practices. You are responsible for permissions, resource
         selection, credentials, and charges on those services.
       </p>
       <p>
         A member may authorize ChatGPT, Claude, Codex, or another MCP-compatible client to request
         data from one selected team. The default <strong>read</strong> scope follows that
         member&apos;s current membership and visibility. The optional <strong>agent:ask</strong>{' '}
-        scope requires a current owner or admin, can create proposals for human review, and may use
-        enabled team tools with external side effects. Revoking the app stops future Timeline
-        requests; it does not delete copies the app already received under its own terms.
+        scope requires a current owner or admin, and can create proposals for human review. Revoking
+        the app stops future Timeline requests; it does not delete copies the app already received
+        under its own terms.
       </p>
       <p>
-        Tools made available to an agent may cause external side effects, including creating or
-        changing records outside Timeline. Review scopes and approval settings before enabling a
-        tool. A member disconnecting a personal provider account removes Timeline&apos;s stored
+        A member disconnecting a personal provider account removes Timeline&apos;s stored
         credentials for that account and may disable workspace sources that depended on it. An admin
         removing a workspace source stops future capture and, where implemented, cancels
         provider-managed watches or webhooks; Google Drive source removal also deletes Drive change
@@ -228,9 +224,9 @@ function TermsResponsibleUseSections() {
       </ul>
       <p>
         Report suspected vulnerabilities privately to{' '}
-        <SupportMailto subject="[Security] Vulnerability report" />; do not put credentials,
-        Customer Content, or undisclosed exploits in public issues. We may rate limit, investigate,
-        or block activity reasonably believed to create risk.
+        <LegalContact subject="[Security] Vulnerability report" />; do not put credentials, Customer
+        Content, or undisclosed exploits in public issues. We may rate limit, investigate, or block
+        activity reasonably believed to create risk.
       </p>
 
       <h2>11. Confidentiality and security responsibilities</h2>
@@ -252,7 +248,7 @@ function TermsResponsibleUseSections() {
       <h2>12. Privacy and data protection</h2>
       <p>
         To request deletion of captured data, use our <Link href="/help/support">support form</Link>{' '}
-        or contact <SupportMailto />. Requests are handled manually after identity and workspace
+        or contact <LegalContact />. Requests are handled manually after identity and workspace
         authority checks. Removing a personal connection or disconnecting a team source does not
         automatically delete captured history. The <Link href="/privacy">Privacy Policy</Link> and{' '}
         <Link href="/help/integrations">integration help</Link> explain these actions and applicable
@@ -263,7 +259,7 @@ function TermsResponsibleUseSections() {
         Our <Link href="/privacy">Privacy Policy</Link> describes our controller activities. For
         Customer Content where we act as processor, the customer is responsible for its instructions
         and lawful basis. Customers needing a data-processing agreement or transfer terms should
-        contact <SupportMailto /> before using the Service for data that depends on those terms.
+        contact <LegalContact /> before using the Service for data that depends on those terms.
       </p>
       <p>
         Our <Link href="/cookies">Cookies and similar technologies notice</Link> lists current
@@ -327,31 +323,35 @@ function TermsProductAndLifecycleSections() {
       <p>
         Prices, included usage, member allowances and capacity limits are described on our{' '}
         <Link href="/pricing">pricing page</Link> and in Billing. Paid subscriptions renew on the
-        billing cycle shown at checkout until canceled. You authorize charges for the selected plan,
-        additional members and metered usage. Pay as you go has no platform fee; it is not a promise
-        of unlimited free use. AI is metered in euros according to the model and work performed,
-        including background processing. Usage records show the resulting charges.
+        billing cycle shown at checkout until canceled. You authorize charges for the selected plan
+        and paid seats as shown at checkout or in Billing. AI processing, including background
+        processing, and native meeting capture draw from one shared Included usage allowance. On
+        plans that support additional usage, an authorized owner or administrator may enable it and
+        set a monthly spending limit. Additional spending is off by default. When Included usage
+        runs out and no additional usage is available, new billable processing pauses. Existing
+        records remain accessible subject to the other terms of this agreement.
       </p>
       <p>
         Polar acts as merchant of record for supported checkout purchases and handles payment
         collection, invoices and applicable transaction taxes. Its buyer terms also apply to the
         purchase. You must provide accurate billing details and a valid payment method. Failed
         payments can pause cost-bearing work while outstanding charges remain payable. Spending
-        limits apply to metered usage, not platform fees or taxes; work already incurred or still
-        being reconciled can appear later. Included allowances are not cash and are not refundable.
+        limits apply to additional metered usage. Subscription charges and taxes are outside that
+        limit. Usage already incurred or still being reconciled can appear later. Included
+        allowances are not cash and are not refundable.
       </p>
       <p>
         A workspace owner or admin can cancel through Team settings → Billing → Manage payment.
         Cancellation normally stops renewal at the end of the current billing period, as confirmed
         in the portal. Charges incurred before cancellation takes effect remain due. Stopping use,
         disconnecting sources or deleting content does not cancel a subscription. If the portal is
-        unavailable or does not offer cancellation, contact <SupportMailto /> for help.
+        unavailable or does not offer cancellation, contact <LegalContact /> for help.
       </p>
       <p>
         Fees and consumed usage are generally non-refundable, including unused time in a billing
         period, unless applicable law requires otherwise or we agree to a refund. This does not
         limit mandatory consumer cancellation, withdrawal or refund rights. Report duplicate,
-        incorrect or unauthorized charges to <SupportMailto /> with the workspace and invoice
+        incorrect or unauthorized charges to <LegalContact /> with the workspace and invoice
         reference so we and Polar can investigate and correct confirmed errors. Do not send full
         payment-card details. Agreed enterprise terms take precedence where they differ.
       </p>
@@ -467,8 +467,8 @@ function TermsClosingSections() {
 
       <h2>24. Contact</h2>
       <p>
-        Legal questions and notices: <SupportMailto />. Provider: {LEGAL_PROVIDER}, Estonian
-        registry code {LEGAL_REGISTRY_CODE}, {LEGAL_ADDRESS}.
+        Legal questions and notices: <LegalContact />. Provider: {LEGAL_PROVIDER}, Estonian registry
+        code {LEGAL_REGISTRY_CODE}, {LEGAL_ADDRESS}.
       </p>
     </>
   );

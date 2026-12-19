@@ -1,18 +1,10 @@
+import type { LanguageModel } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 
-import {
-  askAgent,
-  type AskAgentDeps,
-  type AskAgentInput,
-  type AskAgentResult,
-} from '#src/agent/ask.js';
 import { buildAgentTools } from '#src/agent/tools.js';
-import { withTeam } from '#src/team-scope.js';
-
-import type { AgentTurnObservability } from '#src/agent/observability.js';
 import type { EmbedResult } from '#src/llm/embed.js';
 import type { SearchHit, SearchOpts } from '#src/qdrant/client.js';
-import type { LanguageModel } from 'ai';
+import { withTeam } from '#src/team-scope.js';
 
 interface MockFinishReason {
   unified: 'stop' | 'tool-calls';
@@ -44,11 +36,6 @@ export interface AgentEvalRun {
   output: unknown;
   trace: AgentEvalTraceEntry[];
   answer: string;
-}
-
-export interface AskAgentEvalRun {
-  result: AskAgentResult;
-  turnObservability: AgentTurnObservability[];
 }
 
 export interface BuildSearchHitInput {
@@ -213,21 +200,6 @@ export async function runAgentToolEval(input: {
     trace,
     answer: answerFromToolResult(input.toolName, output),
   };
-}
-
-export async function runAskAgentEval(
-  input: AskAgentInput,
-  deps: AskAgentDeps = {},
-): Promise<AskAgentEvalRun> {
-  const turnObservability: AgentTurnObservability[] = [];
-  const result = await askAgent(input, {
-    ...deps,
-    onTurnObservability: (observability) => {
-      turnObservability.push(observability);
-      deps.onTurnObservability?.(observability);
-    },
-  });
-  return { result, turnObservability };
 }
 
 export function makeAskAgentTextModel(

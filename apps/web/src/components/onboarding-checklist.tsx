@@ -4,13 +4,12 @@ import { Check, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, type ButtonHTMLAttributes, type RefObject } from 'react';
 
-import type { OnboardingChecklistView } from '@/lib/onboarding-checklist';
-
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useHydrated } from '@/hooks/use-hydrated';
+import { useOnboardingChecklistQuery } from '@/hooks/use-paginated-queries';
 import { notifyError } from '@/lib/notify';
-import { useHydrated } from '@/lib/use-hydrated';
-import { useOnboardingChecklistQuery } from '@/lib/use-paginated-queries';
+import type { OnboardingChecklistView } from '@/lib/onboarding-checklist';
 import { cn } from '@/lib/utils';
 
 export const TEAM_SETUP_CHECKLIST_PANEL_ID = 'team-setup-checklist-panel';
@@ -433,7 +432,7 @@ function onboardingMeta(key: string): { href: string; cta: string; description: 
         href: '/app/team?section=billing#change-plan',
         cta: 'Set up billing',
         description:
-          'An owner or admin can add a payment method with Pay as you go, or choose another plan. Eligible teams can continue on Free.',
+          'Eligible workspaces can continue on Free without a card. An owner or admin can upgrade to Team in Billing.',
       };
     case 'connect_agent':
       return {
@@ -499,9 +498,9 @@ function onboardingMeta(key: string): { href: string; cta: string; description: 
       };
     case 'daily_digest':
       return {
-        href: '/app/team?section=general',
-        cta: 'Open settings',
-        description: 'Choose whether the morning summary should arrive, and at what hour.',
+        href: '/app/updates',
+        cta: 'Manage updates',
+        description: 'Choose when your updates arrive and what they cover.',
       };
     case 'first_integration':
       return {

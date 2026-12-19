@@ -19,26 +19,24 @@ export default function MeetingsLoading() {
       >
         <h1 className="sr-only">Meetings</h1>
         <PageHeaderSkeleton variant="collection" action />
-        <nav
-          data-slot="collection-tabs"
-          aria-label="Loading meeting views"
-          className="flex gap-1 border-b border-border"
-        >
+        <nav data-slot="collection-tabs" aria-label="Loading meeting views" className="flex gap-1">
           <Skeleton className="h-9 w-20 rounded-t-sm" />
           <Skeleton className="h-9 w-16 rounded-t-sm" />
         </nav>
-        <section aria-label="Meeting search controls loading placeholder">
-          <CollectionToolbarSkeleton />
-        </section>
-        <section aria-label="Meeting captures loading placeholder">
-          <ul>
-            {Array.from({ length: 4 }).map((_, index) => (
-              <li key={index}>
-                <CollectionRowSkeleton subtitle metadata={2} />
-              </li>
-            ))}
-          </ul>
-        </section>
+        <div>
+          <section aria-label="Meeting search controls loading placeholder">
+            <CollectionToolbarSkeleton />
+          </section>
+          <section aria-label="Meeting captures loading placeholder">
+            <ul>
+              {Array.from({ length: 4 }).map((_, index) => (
+                <li key={index}>
+                  <CollectionRowSkeleton subtitle metadata={2} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
       </div>
     </>
   );

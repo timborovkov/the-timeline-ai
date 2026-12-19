@@ -1,3 +1,4 @@
+import { splitStoredEmailContent } from '#src/email/parser.js';
 import { textMentionsAnyValue } from '#src/sql-like.js';
 
 export const WORKSPACE_HUB_TYPES = ['project', 'company', 'vendor', 'deal'] as const;
@@ -6,7 +7,8 @@ type WorkspaceHubType = (typeof WORKSPACE_HUB_TYPES)[number];
 const ACCOUNT_HUB_TYPES = new Set<string>(['company', 'vendor', 'deal']);
 const MIN_FULL_NAME_LENGTH = 3;
 const MIN_TOKEN_LENGTH = 4;
-const MAX_BUNDLE_ITEMS_AFTER_ATTACH = 6;
+// Extraction allows ten items per bundle; leave room for attached relationships.
+const MAX_BUNDLE_ITEMS_AFTER_ATTACH = 12;
 
 const GENERIC_WORK_TOKENS = new Set([
   'book',
@@ -90,7 +92,7 @@ const GENERIC_HUB_TOKENS = new Set([
 const TITLE_METADATA_KEYS = ['meeting_title', 'title', 'subject'] as const;
 
 /** Envelope keys adapters stamp for conversation/board/repo containers. */
-export const CONTAINER_LABEL_METADATA_KEYS = [
+const CONTAINER_LABEL_METADATA_KEYS = [
   'slack_channel_name',
   'tg_chat_title',
   'monday_board_name',
@@ -109,11 +111,13 @@ export interface WorkspaceHub {
 
 export interface QualifiedWorkspaceHubs {
   mentioned: WorkspaceHub[];
+  explicitlyNamed?: WorkspaceHub[];
   uniqueProject: WorkspaceHub | null;
   uniqueCompany: WorkspaceHub | null;
 }
 
 export interface HubAttachableItem {
+  auditId?: string | undefined;
   operation: string;
   targetKind: string;
   title: string;
@@ -160,12 +164,20 @@ function nestedContainerLabels(value: unknown): string[] {
   return labels;
 }
 
-function evidenceLabelsFromMetadata(value: unknown): string[] {
+function containerLabelsFromMetadata(value: unknown): string[] {
   return [
-    ...TITLE_METADATA_KEYS.map((key) => metadataString(value, key)),
     ...CONTAINER_LABEL_METADATA_KEYS.map((key) => metadataString(value, key)),
     ...nestedContainerLabels(value),
   ].filter((text): text is string => typeof text === 'string');
+}
+
+function evidenceLabelsFromMetadata(value: unknown): string[] {
+  return [
+    ...TITLE_METADATA_KEYS.map((key) => metadataString(value, key)).filter(
+      (text): text is string => typeof text === 'string',
+    ),
+    ...containerLabelsFromMetadata(value),
+  ];
 }
 
 export function hubEvidenceText(args: {
@@ -269,12 +281,161 @@ export function qualifyWorkspaceHubs(args: {
   const explicitProjects = explicitlyNamed.filter((hub) => hub.type === 'project');
   return {
     mentioned,
+    explicitlyNamed,
     uniqueProject: uniqueHubOfType(
       explicitProjects.length ? explicitProjects : mentioned,
       'project',
     ),
     uniqueCompany: uniqueAccountHub(mentioned),
   };
+}
+
+/** An explicitly named provider container can route otherwise unscoped work. */
+/** A channel or chat whose own name says it is not about one piece of work. */
+const NON_DEDICATED_CONTAINER_LABEL =
+  /\b(?:standalone|independent|unrelated|general|random|misc|miscellaneous|ignore)\b/i;
+
+/** The conversation itself says the work stands apart from the container. */
+const STANDALONE_WORK =
+  /\b(?:as |a )?(?:standalone|independent|separate|unrelated|one-off)(?: piece of)? (?:work|task|item|thing|request|job)\b/i;
+/** “It is probably for X”: an uncertain association is not a routing signal. */
+const HEDGED_ASSOCIATION =
+  /\b(?:maybe|probably|perhaps|possibly|might be|could be) (?:for|part of|under|related to|belongs? to)\b/i;
+const TARGET_PHRASE =
+  /\b(?:for|under|within|belongs to|part of) (?:the )?([\p{L}\p{N}][\p{L}\p{N}'’-]*(?: [\p{L}\p{N}][\p{L}\p{N}'’-]*){0,3})/giu;
+/** Words after “for” that name a time, a person or a purpose rather than a work target. */
+const NON_TARGET_HEADS = new Set([
+  'a',
+  'afternoon',
+  'all',
+  'an',
+  'any',
+  'anyone',
+  'approval',
+  'each',
+  'end',
+  'eod',
+  'eow',
+  'evening',
+  'every',
+  'everybody',
+  'everyone',
+  'feedback',
+  'friday',
+  'her',
+  'him',
+  'it',
+  'later',
+  'me',
+  'monday',
+  'month',
+  'morning',
+  'next',
+  'noon',
+  'now',
+  'once',
+  'qa',
+  'review',
+  'saturday',
+  'someone',
+  'soon',
+  'sunday',
+  'sure',
+  'team',
+  'testing',
+  'that',
+  'them',
+  'these',
+  'this',
+  'those',
+  'thursday',
+  'today',
+  'tomorrow',
+  'tonight',
+  'tuesday',
+  'us',
+  'wednesday',
+  'week',
+  'weekend',
+  'you',
+]);
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Route a conversation's new tasks to the project or company its dedicated
+ * channel/chat is named after. Ordinary words (“if”, “not”, “could”) do not
+ * disable routing; it yields only when the conversation names a different
+ * project or company, or explicitly says the work is not part of the
+ * container's record.
+ */
+export function qualifyWorkspaceContainerHubs(args: {
+  hubs: readonly WorkspaceHub[];
+  sourceMetadata: unknown;
+  conversationText: string;
+}): QualifiedWorkspaceHubs | undefined {
+  const labels = containerLabelsFromMetadata(args.sourceMetadata).filter((label) =>
+    /^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u.test(label),
+  );
+  const text = labels.join('\n').replace(/[-_]+/g, ' ');
+  if (!text || NON_DEDICATED_CONTAINER_LABEL.test(text)) return undefined;
+  const qualified = qualifyWorkspaceHubs({ hubs: args.hubs, text });
+  const named = (hub: WorkspaceHub | null) =>
+    qualified.explicitlyNamed?.some((candidate) => candidate.id === hub?.id) ? hub : null;
+  const uniqueProject = named(qualified.uniqueProject);
+  const uniqueCompany = named(qualified.uniqueCompany);
+  const container = [uniqueProject, uniqueCompany].filter(
+    (hub): hub is WorkspaceHub => hub !== null,
+  );
+  if (!container.length) return undefined;
+
+  const containerIds = new Set(container.map((hub) => hub.id));
+  const competing = qualifyWorkspaceHubs({
+    hubs: args.hubs,
+    text: args.conversationText,
+  }).mentioned.some(
+    (hub) =>
+      (hub.type === 'project' || ACCOUNT_HUB_TYPES.has(hub.type)) && !containerIds.has(hub.id),
+  );
+  if (competing) return undefined;
+
+  const containerNames = container.flatMap((hub) => [hub.name, ...hub.aliases]);
+  const containerPattern = containerNames
+    .filter((name) => name.trim().length >= MIN_FULL_NAME_LENGTH)
+    .map((name) => escapeRegExp(name.trim()))
+    .join('|');
+  const negated =
+    /\b(?:unrelated to|not related to|outside(?: of)?|separate from|independent of|nothing to do with|not part of|not for) (?:this|the) (?:channel|chat|group|project|account|client|customer|deal|vendor)\b/i.test(
+      args.conversationText,
+    ) ||
+    (containerPattern.length > 0 &&
+      new RegExp(
+        `\\b(?:not (?:for|part of|about|under|related to)|unrelated to|outside(?: of)?|separate from|independent of|nothing to do with) (?:the )?(?:${containerPattern})\\b`,
+        'iu',
+      ).test(args.conversationText));
+  const standaloneOrHedged =
+    STANDALONE_WORK.test(args.conversationText) || HEDGED_ASSOCIATION.test(args.conversationText);
+  // “For orion portal” or “for the Zephyr project” names another target, even
+  // when it is not a record yet; “for Friday” or “for review” does not.
+  const namesContainer = (phrase: string) =>
+    containerNames.some((name) => {
+      const candidate = name.trim().toLowerCase();
+      return candidate.length > 0 && (phrase === candidate || phrase.startsWith(`${candidate} `));
+    });
+  const otherNamedTarget = [...args.conversationText.matchAll(TARGET_PHRASE)].some((match) => {
+    const original = (match[1] ?? '').trim().toLowerCase();
+    // “For Our World” may be the container itself; otherwise “for our orion
+    // portal” names Orion, and the possessive is not the target.
+    if (namesContainer(original)) return false;
+    const phrase = original.replace(/^(?:my|our|your|their|his|her|its) (?=\S)/u, '');
+    const head = phrase.split(/\s+/u)[0] ?? '';
+    if (!head || NON_TARGET_HEADS.has(head) || /^\d/u.test(head)) return false;
+    return !namesContainer(phrase);
+  });
+  if (negated || standaloneOrHedged || otherNamedTarget) return undefined;
+  return { ...qualified, uniqueProject, uniqueCompany };
 }
 
 export function selectPromptObjects<T extends { id: string }>(args: {
@@ -435,9 +596,22 @@ function attachUniqueHubsToTaskItem<T extends HubAttachableItem>(
       changed = true;
     }
   } else if (typeof payload.parentObjectId === 'string' && payload.parentObjectId) {
-    delete payload.parentObjectId;
-    delete payload.projectName;
-    changed = true;
+    // A multi-project message can route each task explicitly. Global ambiguity
+    // must not erase a per-item project that is actually named in the evidence.
+    const explicitProject = (qualified.explicitlyNamed ?? []).find(
+      (hub) =>
+        hub.type === 'project' &&
+        hub.id === payload.parentObjectId &&
+        typeof payload.projectName === 'string' &&
+        [hub.name, ...hub.aliases].some(
+          (name) => name.toLowerCase() === String(payload.projectName).toLowerCase(),
+        ),
+    );
+    if (!explicitProject) {
+      delete payload.parentObjectId;
+      delete payload.projectName;
+      changed = true;
+    }
   }
 
   let relationship: T | null = null;
@@ -450,6 +624,7 @@ function attachUniqueHubsToTaskItem<T extends HubAttachableItem>(
     if (!alreadyRelated) {
       relationship = {
         ...item,
+        auditId: undefined,
         operation: 'create',
         targetKind: 'object_relationship',
         title: `Relate ${item.title} to ${uniqueCompany.name}`,
@@ -502,6 +677,179 @@ export function attachUniqueHubsToBundles<T extends HubAttachableItem>(args: {
   });
 }
 
+interface LifecycleEvidenceSource {
+  id?: string;
+  contentText: string;
+  occurredAt?: Date | undefined;
+  source?: string | undefined;
+}
+
+export function chronologicalLifecycleEvidence(
+  sources: readonly LifecycleEvidenceSource[],
+): LifecycleEvidenceSource[] {
+  return sources
+    .flatMap((event) => {
+      if (event.source !== 'email') return [event];
+      const { intro, forwarded } = splitStoredEmailContent(event.contentText);
+      const envelopeTime = event.occurredAt?.getTime();
+      let enclosingTime = envelopeTime;
+      const nested = forwarded.flatMap((message) => {
+        const sentAt = message.date ? Date.parse(message.date) : Number.NaN;
+        if (Number.isFinite(sentAt)) enclosingTime = Math.min(sentAt, envelopeTime ?? sentAt);
+        return message.body
+          ? [
+              {
+                ...event,
+                contentText: message.body,
+                occurredAt: enclosingTime === undefined ? undefined : new Date(enclosingTime),
+              },
+            ]
+          : [];
+      });
+      return [...nested.reverse(), { ...event, contentText: intro }];
+    })
+    .sort(
+      (first, second) => (first.occurredAt?.getTime() ?? 0) - (second.occurredAt?.getTime() ?? 0),
+    );
+}
+
+const EXPLICIT_STATES: Record<string, string> = {
+  done: 'done',
+  complete: 'done',
+  completed: 'done',
+  finished: 'done',
+  shipped: 'done',
+  delivered: 'done',
+  'verified fixed': 'done',
+  'verified resolved': 'done',
+  blocked: 'blocked',
+  started: 'doing',
+  'working on it': 'doing',
+  'working on': 'doing',
+  'in progress': 'doing',
+  open: 'todo',
+  pending: 'todo',
+  reopened: 'todo',
+  restarted: 'todo',
+  unblocked: 'todo',
+  cancelled: 'cancelled',
+  canceled: 'cancelled',
+  archived: 'cancelled',
+};
+
+export function explicitArchiveInstruction(text: string, name: string): boolean {
+  const assertion = text.trim().replace(/[.!]$/, '').toLowerCase();
+  const target = name.trim().toLowerCase();
+  if (!target || /[?\r\n]/u.test(assertion)) return false;
+  return [
+    /^(?:please )?archive (.+)$/u,
+    /^we decided to archive (.+)$/u,
+    /^(?:please )?move (.+) to the archive$/u,
+    /^(?:please )?mark (.+) as archived$/u,
+  ].some((pattern) => pattern.exec(assertion)?.[1]?.trim() === target);
+}
+
+export function explicitArchiveRetraction(text: string, name: string): boolean {
+  const negative = /^(?:please )?(?:do not|don['’]t|never) (.+)$/iu.exec(text.trim());
+  return Boolean(negative?.[1] && explicitArchiveInstruction(negative[1], name));
+}
+
+export function explicitLifecycleState(sentence: string):
+  | {
+      subject: string;
+      status: string;
+      affirmative: boolean;
+    }
+  | undefined {
+  if (
+    /[?]|\b(?:if|unless|maybe|perhaps|might|could|(?:I|we|they|he|she) (?:think|guess|suspect|believe)s?)\b/i.test(
+      sentence,
+    )
+  )
+    return undefined;
+  const command = /^(?:please )?(reopen|restart|unblock|cancel|archive) (.+?)[.!]?$/i.exec(
+    sentence.trim(),
+  );
+  if (command?.[1] && command[2] && !/\b(?:not|never|unless)\b/i.test(command[2])) {
+    return {
+      subject: command[2],
+      status: /^(?:cancel|archive)$/i.test(command[1]) ? 'cancelled' : 'todo',
+      affirmative: true,
+    };
+  }
+  const outcome =
+    /^(.+?)\s+(?:(?:has|have|had)\s+)?(?:(?:already|now|just|finally)\s+)?(completed|finished|shipped|delivered|started|blocked|reopened|restarted|unblocked|cancelled|canceled|archived|(?:am|is|are|was|were) working on)\s+(.+?)[.!]?$/iu.exec(
+      sentence.trim(),
+    );
+  if (
+    outcome?.[1] &&
+    outcome[2] &&
+    outcome[3] &&
+    !/\b(?:no|nobody|none|nothing|neither|not|never|hardly|rarely|who|whether|probably|possibly|potentially|likely|apparently|allegedly|reportedly|supposedly|tentatively|provisionally|said|reported|claimed)\b/i.test(
+      outcome[1],
+    ) &&
+    outcome[1]
+      .split(/\s+and\s+|\s*&\s*/i)
+      .every(
+        (actor) =>
+          /^(?:i|we|they|he|she|you|(?:the|our) (?:team|client|customer))$/i.test(actor) ||
+          /^\p{Lu}[\p{L}\p{M}'’.-]*(?:\s+\p{Lu}[\p{L}\p{M}'’.-]*){0,3}$/u.test(actor),
+      )
+  ) {
+    const predicate = outcome[2].toLowerCase();
+    const status = EXPLICIT_STATES[predicate.endsWith(' working on') ? 'working on' : predicate];
+    if (status) return { subject: outcome[3], status, affirmative: true };
+  }
+  const spanish =
+    /^(.*?)\s+(?:(no|nunca|jamás)\s+)?(?:está|estaba|ha sido|fue)\s+(terminad[oa]|completad[oa]|cancelad[oa]|empezad[oa])[.!]?$/iu.exec(
+      sentence.trim(),
+    );
+  if (spanish?.[1] && spanish[3]) {
+    const predicate = spanish[3].toLowerCase();
+    return {
+      subject: spanish[1],
+      status: predicate.startsWith('cancel')
+        ? 'cancelled'
+        : predicate.startsWith('empez')
+          ? 'doing'
+          : 'done',
+      affirmative: !spanish[2],
+    };
+  }
+  const german =
+    /^(.*?)\s+(?:ist|war|wurde)\s+(?:(nicht)\s+)?(abgeschlossen|abgesagt|begonnen)[.!]?$/iu.exec(
+      sentence.trim(),
+    );
+  if (german?.[1] && german[3]) {
+    const predicate = german[3].toLowerCase();
+    return {
+      subject: german[1],
+      status: predicate === 'abgesagt' ? 'cancelled' : predicate === 'begonnen' ? 'doing' : 'done',
+      affirmative: !german[2],
+    };
+  }
+  const finnish = /^(.*?)\s+(on|oli|ei ole|ei ollut)\s+valmis[.!]?$/iu.exec(sentence.trim());
+  if (finnish?.[1] && finnish[2]) {
+    return { subject: finnish[1], status: 'done', affirmative: !/^ei\b/i.test(finnish[2]) };
+  }
+  const assertion =
+    /^(.*?)\s+(is|was|has been|isn[’']t|wasn[’']t|hasn[’']t been)\s+((?:(?:still|now|already|not|yet|never|no longer|almost|nearly|being|partly|partially|half|only|in the process of) )*)(done|complete|completed|finished|shipped|delivered|verified fixed|verified resolved|open|pending|blocked|in progress|working on it|started|reopened|restarted|unblocked|cancelled|canceled)(?:\s+(yet|already|now|anymore))?[.!]?$/i.exec(
+      sentence.trim(),
+    );
+  if (!assertion?.[1] || !assertion[2] || !assertion[4]) return undefined;
+  const status = EXPLICIT_STATES[assertion[4].toLowerCase()];
+  return status
+    ? {
+        subject: assertion[1],
+        status,
+        affirmative:
+          /^(?:is|was|has been)$/i.test(assertion[2]) &&
+          /^(?:(?:still|now|already) )*$/i.test(assertion[3] ?? '') &&
+          !/^(?:yet|anymore)$/i.test(assertion[5] ?? ''),
+      }
+    : undefined;
+}
+
 /**
  * When related-token recall lists two or more open tasks, a guessed
  * completion is not a unique write. Strip `status: done|shipped|complete`
@@ -510,9 +858,44 @@ export function attachUniqueHubsToBundles<T extends HubAttachableItem>(args: {
 export function stripAmbiguousLifecycleUpdates<T extends HubAttachableItem>(args: {
   bundles: HubAttachableBundle<T>[];
   relatedOpenWorkIds: readonly string[];
+  relatedOpenWork?: readonly { id: string; name: string }[];
+  sourceEvidence?: readonly { contentText: string; occurredAt: Date; source?: string }[];
+  evidenceText?: string;
+  /** Runtime audit IDs whose lifecycle writes survived independent grounding, never model flags. */
+  verifiedLifecycleAuditIds?: readonly string[];
 }): HubAttachableBundle<T>[] {
   if (args.relatedOpenWorkIds.length < 2) return args.bundles;
   const ambiguous = new Set(args.relatedOpenWorkIds);
+  const verified = new Set(args.verifiedLifecycleAuditIds ?? []);
+  // Full title tokens in an affirmative completion sentence distinguish explicit
+  // completion from the loose token recall that assembled the candidate list.
+  const titleTokens = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/^the\s+/, '')
+      .match(/[\p{L}\p{N}]+/gu) ?? [];
+  const explicit = new Set<string>();
+  const evidence = args.sourceEvidence
+    ? chronologicalLifecycleEvidence(args.sourceEvidence)
+        .map((event) => event.contentText)
+        .join('\n')
+    : (args.evidenceText ?? '');
+  for (const sentence of evidence.split(/(?<=[.!?])\s+|\n+/u)) {
+    const state = explicitLifecycleState(sentence);
+    if (!state) continue;
+    const tokens = titleTokens(state.subject);
+    const matches = (args.relatedOpenWork ?? []).filter((work) => {
+      const words = titleTokens(work.name);
+      return (
+        words.length >= 2 &&
+        tokens.length === words.length &&
+        words.every((word, index) => tokens[index] === word)
+      );
+    });
+    if (matches.length !== 1 || !matches[0]) continue;
+    if (state.status === 'done' && state.affirmative) explicit.add(matches[0].id);
+    else explicit.delete(matches[0].id);
+  }
   return args.bundles.flatMap((bundle) => {
     const items: T[] = [];
     for (const item of bundle.items) {
@@ -521,7 +904,12 @@ export function stripAmbiguousLifecycleUpdates<T extends HubAttachableItem>(args
         continue;
       }
       const targetId = item.targetId;
-      if (typeof targetId !== 'string' || !ambiguous.has(targetId)) {
+      if (
+        typeof targetId !== 'string' ||
+        !ambiguous.has(targetId) ||
+        explicit.has(targetId) ||
+        (item.auditId && verified.has(item.auditId))
+      ) {
         items.push(item);
         continue;
       }

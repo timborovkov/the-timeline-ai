@@ -19,6 +19,7 @@ import { loadChatSessionAction } from '@/app/actions/chat';
 import { ChatSurface } from '@/components/chat/chat-pane';
 import { useCurrentChatView } from '@/components/chat/chat-view-context';
 import { Button } from '@/components/ui/button';
+import { useCommittedRef } from '@/hooks/use-committed-ref';
 import { getAppMainScrollElement } from '@/lib/app-scroll';
 import { storeChatContextHandoff } from '@/lib/chat-handoff';
 import { chatShortcutLabel } from '@/lib/chat-view';
@@ -28,7 +29,6 @@ import {
   readFloatingChatSessionId,
   storeFloatingChatSessionId,
 } from '@/lib/floating-chat-session-storage';
-import { useCommittedRef } from '@/lib/use-committed-ref';
 import { cn } from '@/lib/utils';
 
 interface FloatingAgentChatProps {

@@ -1,4 +1,5 @@
 'use server';
+import type { MeetingPlatform } from '@timeline/db/contracts/meeting-platforms';
 import {
   abortRecallJoinAfterProviderAccept,
   claimMeetingJoinUnderRecallCap,
@@ -8,17 +9,17 @@ import {
   settleElapsedRecallMeetingMinutes,
   stampPendingRecallSettlement,
 } from '@timeline/shared/billing';
+import { UUID_RE } from '@timeline/shared/identifiers';
 import { childLogger } from '@timeline/shared/logger';
 import * as meetingBots from '@timeline/shared/meeting-bots';
 import { detectMeetingPlatform } from '@timeline/shared/meetings';
 import * as rateLimit from '@timeline/shared/rate-limit';
-import { withTeam } from '@timeline/shared/team-scope';
+import type { withTeam } from '@timeline/shared/team-scope';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
+import { resolveScope } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { publicActionError } from '@/lib/public-error';
 import { requireRedisQueue } from '@/lib/queue';
@@ -27,8 +28,6 @@ import { reportCaughtError } from '@/lib/sentry-report';
 import { visibilitySchema } from '@/lib/visibility';
 
 const log = childLogger('web:actions:meetings');
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface Result {
   ok: boolean;
@@ -84,15 +83,6 @@ function joinOffsetMs(scheduleConfig: unknown): number {
     : 2 * 60 * 1000;
 }
 
-async function withScopeOrError() {
-  const session = await auth();
-  if (!session?.user) return { error: 'Not signed in' as const };
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return { error: 'No active team' as const };
-  const scope = withTeam(db, active.teamId, session.user.id);
-  return { scope, teamId: active.teamId, userId: session.user.id };
-}
-
 async function ensureMeetingCapacity(
   scope: ReturnType<typeof withTeam>,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -118,7 +108,7 @@ async function startMeetingBot(input: {
   teamId: string;
   meetingId: string;
   meetingUrl: string;
-  platform: 'meet' | 'teams' | 'zoom';
+  platform: MeetingPlatform;
   provider?: string;
 }): Promise<Result> {
   const live = await input.scope.meetings.findActiveMeetingForUrl(input.meetingUrl);
@@ -231,8 +221,8 @@ export async function scheduleMeetingBotAction(
       return { ok: false, error: 'Unsupported meeting URL — use Google Meet, Teams, or Zoom.' };
     }
 
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const { scope, teamId, userId } = got;
     const rl = await rateLimit.checkRateLimit({
       key: rateLimit.rateLimitKey('meeting_scheduling', 'user', userId),
@@ -294,6 +284,71 @@ export async function scheduleMeetingBotAction(
   });
 }
 
+export async function recoverMeetingCaptureAction(input: {
+  meetingId: string;
+  action: 'process' | 'rejoin';
+  consentGiven: boolean;
+}): Promise<Result> {
+  return runSentryServerAction('recover_meeting_capture', async () => {
+    if (
+      !UUID_RE.test(input.meetingId) ||
+      !['process', 'rejoin'].includes(input.action) ||
+      typeof input.consentGiven !== 'boolean'
+    ) {
+      return { ok: false, error: 'Invalid recovery request.' };
+    }
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
+    const { scope, teamId, userId } = got;
+    if (input.action === 'rejoin') {
+      if (!meetingBots.isMeetingBotConfigured()) {
+        return { ok: false, error: 'Meeting notetakers are unavailable.' };
+      }
+      const rl = await rateLimit.checkRateLimit({
+        key: rateLimit.rateLimitKey('meeting_scheduling', 'user', userId),
+        ...rateLimit.RATE_LIMITS.meetingScheduling,
+      });
+      if (!rl.ok) return { ok: false, error: 'Too many join attempts. Try again shortly.' };
+      const settings = await scope.meetings.getMeetingSettings();
+      if (settings.requireHostConsent && !input.consentGiven) {
+        return { ok: false, error: 'Confirm that participants will be told about recording.' };
+      }
+      const capacity = await ensureMeetingCapacity(scope);
+      if (!capacity.ok) return capacity;
+    }
+    const attempt = await scope.meetings.prepareMeetingRecovery(
+      input.meetingId,
+      input.action,
+      input.consentGiven,
+    );
+    if (!attempt) return { ok: false, error: 'This capture is no longer eligible for recovery.' };
+    try {
+      if (input.action === 'process') {
+        const queue = await requireRedisQueue();
+        await queue.enqueueMeetingFinalizeJob({ meetingId: attempt.id, teamId });
+      } else if (attempt.status === 'pending') {
+        const result = await startMeetingBot({
+          scope,
+          teamId,
+          meetingId: attempt.id,
+          meetingUrl: attempt.meetingUrl,
+          platform: attempt.platform,
+        });
+        if (!result.ok) return result;
+        if (result.meetingId !== attempt.id) {
+          return { ok: false, error: 'A notetaker is already joining this meeting.' };
+        }
+      }
+    } catch (err) {
+      reportCaughtError(err, { surface: 'server_action', operation: 'recover_meeting_capture' });
+      return { ok: false, error: 'Recovery could not start. Try again shortly.' };
+    }
+    revalidatePath('/app/meetings');
+    revalidatePath(`/app/meetings/${input.meetingId}`);
+    return { ok: true, meetingId: attempt.id };
+  });
+}
+
 export async function createSavedMeetingAction(
   input: z.input<typeof createSavedMeetingSchema>,
 ): Promise<Result & { savedMeetingId?: string }> {
@@ -302,8 +357,8 @@ export async function createSavedMeetingAction(
     if (!parsed.success) {
       return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid input' };
     }
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const { scope } = got;
     try {
       const saved = await scope.meetings.createSavedMeeting({
@@ -348,8 +403,8 @@ export async function updateSavedMeetingAction(
     if (!parsed.success) {
       return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid input' };
     }
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     try {
       const saved = await got.scope.meetings.updateSavedMeeting(parsed.data.savedMeetingId, {
         title: parsed.data.title,
@@ -396,8 +451,8 @@ export async function joinSavedMeetingAction(
     if (!parsed.success) {
       return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid input' };
     }
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const { scope, teamId } = got;
     const resolved = await scope.meetings.resolveSavedMeeting(parsed.data.query);
     if (resolved.kind === 'none' || !resolved.savedMeeting) {
@@ -453,8 +508,8 @@ export async function joinSavedMeetingAction(
 export async function archiveSavedMeetingAction(savedMeetingId: string): Promise<Result> {
   return runSentryServerAction('archive_saved_meeting', async () => {
     if (!UUID_RE.test(savedMeetingId)) return { ok: false, error: 'Invalid saved meeting id' };
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const ok = await got.scope.meetings.archiveSavedMeeting(savedMeetingId);
     revalidatePath('/app/meetings');
     return ok ? { ok: true } : { ok: false, error: 'Saved meeting not found' };
@@ -464,8 +519,8 @@ export async function archiveSavedMeetingAction(savedMeetingId: string): Promise
 export async function skipScheduledMeetingAction(meetingId: string): Promise<Result> {
   return runSentryServerAction('skip_scheduled_meeting', async () => {
     if (!UUID_RE.test(meetingId)) return { ok: false, error: 'Invalid meeting id' };
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const ok = await got.scope.meetings.skipScheduledMeeting(meetingId);
     revalidatePath('/app/meetings');
     revalidatePath('/app/calendar');
@@ -485,8 +540,8 @@ function isPartialMeetingCapture(metadata: unknown): boolean {
 export async function cancelMeetingBotAction(meetingId: string): Promise<Result> {
   return runSentryServerAction('cancel_meeting_bot', async () => {
     if (!UUID_RE.test(meetingId)) return { ok: false, error: 'Invalid meeting id' };
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const { scope } = got;
 
     const meeting = await scope.meetings.getMeeting(meetingId);

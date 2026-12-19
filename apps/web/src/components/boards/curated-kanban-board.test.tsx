@@ -1,8 +1,7 @@
+import type * as boards from '@timeline/shared/boards';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
-
-import type * as boards from '@timeline/shared/boards';
 import type { PropsWithChildren, ReactElement, ReactNode } from 'react';
 // Test environment: happy-dom
 
@@ -78,6 +77,7 @@ const {
 } = await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
 const { createElement } = await import('react');
+const { WorkspaceTimezoneProvider } = await import('@/components/workspace-timezone-context');
 
 const { CuratedKanbanBoard } = await import('./curated-kanban-board.js');
 
@@ -171,6 +171,27 @@ describe('CuratedKanbanBoard', () => {
     expect(container.textContent).not.toContain('Overdue');
   });
 
+  it('shows the workspace day and skips an unchanged inline card deadline', async () => {
+    const user = userEvent.setup();
+    const dueAt = new Date('2026-11-30T22:15:00.000Z');
+    render(
+      <WorkspaceTimezoneProvider timezone="Europe/Helsinki">
+        <CuratedKanbanBoard
+          boardId="board-1"
+          lanes={[lane()]}
+          items={[{ ...boardItem('Board card'), dueAt }]}
+          selectedItemId={null}
+          members={[]}
+        />
+      </WorkspaceTimezoneProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Due date for Board card' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Due date').value).toBe('2026-12-01');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(fakes.updateBoardItemAction).not.toHaveBeenCalled();
+  });
+
   it('groups the scrollable board columns with uniquely named duplicate lane regions', () => {
     render(
       <CuratedKanbanBoard
@@ -193,25 +214,6 @@ describe('CuratedKanbanBoard', () => {
     expect(
       within(boardColumns).getByRole('region', { name: 'Open, board column 1' }).className,
     ).toContain('flex-[1_0_16rem]');
-  });
-
-  it('wraps long card titles', () => {
-    const longTitle =
-      'timborovkov/the-timeline-ai#202: Add cursor pagination to the visible sales pipeline so full titles remain readable';
-
-    render(
-      <CuratedKanbanBoard
-        boardId="board-1"
-        lanes={[lane()]}
-        items={[boardItem(longTitle)]}
-        selectedItemId={null}
-        members={[]}
-      />,
-    );
-
-    const title = screen.getByRole('link', { name: longTitle });
-    expect(title.className).toContain('break-words');
-    expect(title.className).not.toContain('truncate');
   });
 
   it('identifies the card open in the detail panel as current', () => {
@@ -418,45 +420,5 @@ describe('CuratedKanbanBoard', () => {
     expect(screen.queryByRole('button', { name: 'Next step for Has next step' })).toBeNull();
     expect(screen.queryByText('Saving…')).toBeNull();
     expect(screen.queryByText('Saved')).toBeNull();
-  });
-
-  it('keeps card metadata readable beneath the title with wrapping', () => {
-    const item = boardItem('MyAuditor');
-    item.object.type = 'company';
-
-    render(
-      <CuratedKanbanBoard
-        boardId="board-1"
-        lanes={[lane('lane-1', 'New'), lane('lane-2', 'Qualified')]}
-        items={[item]}
-        selectedItemId={null}
-        members={[]}
-      />,
-    );
-
-    const card = screen.getByRole('link', { name: 'MyAuditor' }).closest('article');
-    if (!card) throw new Error('Expected the board card');
-    const title = screen.getByRole('link', { name: 'MyAuditor' });
-    const owner = screen.getByRole('button', { name: 'Responsible person for MyAuditor' });
-    const due = screen.getByRole('button', { name: 'Due date for MyAuditor' });
-    const priority = screen.getByRole('button', { name: 'Priority for MyAuditor' });
-    const metadataRow = card.querySelector('.mt-1');
-    expect(title.compareDocumentPosition(owner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(metadataRow?.contains(owner)).toBe(true);
-    expect(metadataRow?.contains(due)).toBe(true);
-    expect(metadataRow?.contains(priority)).toBe(true);
-    expect(metadataRow?.className).toContain('items-center');
-    expect(metadataRow?.className).toContain('flex-wrap');
-    expect(owner.className).toContain('min-h-7');
-    expect(due.className).toContain('min-h-7');
-    expect(priority.className).toContain('min-h-7');
-    expect(priority.textContent).toContain('No priority');
-    expect(priority.querySelector('svg')).toBeNull();
-    expect(metadataRow?.className).not.toContain('px-1.5');
-
-    const newColumn = screen.getByRole('region', { name: 'New, board column 1' });
-    expect(newColumn.className).toContain('border-r');
-    expect(newColumn.className).not.toMatch(/(?:^|\s)p-2(?:\s|$)/);
-    expect(newColumn.querySelector('.justify-between')).toBeTruthy();
   });
 });

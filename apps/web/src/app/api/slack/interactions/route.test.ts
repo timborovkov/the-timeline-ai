@@ -2,6 +2,8 @@ import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 const ENV_BACKUP = { ...process.env };
+const enqueue = vi.fn().mockResolvedValue(undefined);
+const verify = vi.fn().mockReturnValue(true);
 
 await vi.mock(
   import.meta.resolve('@/lib/db'),
@@ -37,8 +39,8 @@ await vi.mock(
 await vi.mock(
   import.meta.resolve('@timeline/shared/slack'),
   () => ({
-    verifySlackSignature: vi.fn(),
-    handleSlackInteraction: vi.fn(),
+    verifySlackSignature: verify,
+    enqueueSlackInteraction: enqueue,
   }),
   () => import('@timeline/shared/slack'),
 );
@@ -48,6 +50,8 @@ const { resetEnvForTests } = await import('@timeline/shared/env');
 const { POST } = await import('./route.js');
 
 beforeEach(() => {
+  enqueue.mockReset().mockResolvedValue(undefined);
+  verify.mockReset().mockReturnValue(true);
   process.env.SLACK_SIGNING_SECRET = 'slack-signing-secret';
   resetEnvForTests();
 });
@@ -59,6 +63,39 @@ afterEach(() => {
 
 /** Slack interaction payloads must be bounded before signature verification. */
 describe('POST /api/slack/interactions', () => {
+  it('acknowledges buttons only after durable admission and reports failure', async () => {
+    const payload = {
+      type: 'block_actions',
+      team: { id: 'T_TEST' },
+      user: { id: 'U_TEST' },
+      actions: [{ action_id: 'timeline_join_confirm', value: 'confirmation' }],
+    };
+    const request = () =>
+      new Request('http://test/api/slack/interactions', {
+        method: 'POST',
+        body: new URLSearchParams({ payload: JSON.stringify(payload) }),
+      });
+    let release!: () => void;
+    enqueue.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    let settled = false;
+    const response = POST(request()).then((value) => {
+      settled = true;
+      return value;
+    });
+    await vi.waitFor(() => {
+      expect(enqueue).toHaveBeenCalledWith(payload);
+    });
+    expect(settled).toBe(false);
+    release();
+    expect((await response).status).toBe(200);
+    enqueue.mockRejectedValueOnce(new Error('queue unavailable'));
+    expect((await POST(request())).status).toBe(503);
+  });
   it('rejects an oversized interaction before signature verification', async () => {
     const response = await POST(
       new Request('http://test/api/slack/interactions', {

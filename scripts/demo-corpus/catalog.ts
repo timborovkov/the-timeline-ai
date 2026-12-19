@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import type { MeetingPlatform } from '@timeline/db/contracts/meeting-platforms';
 import { classifyCapturedEvent } from '@timeline/shared/event-class';
 
 import {
@@ -63,7 +64,6 @@ export const CORPUS_SECRETS = {
   slackBot: 'xoxb-demo-seed-acme-labs',
   ingestWebhook: 'tli_demo_seed_ledger_billing_0001',
   mcpOutbound: 'tla_demo_seed_read_key_000000000000000000000000',
-  mcpInboundBearer: 'mcp_demo_seed_ledger_bearer_0001',
 } as const;
 
 type EventSource = CadenceEventSource;
@@ -129,7 +129,7 @@ export interface CorpusMeeting {
   chunkIds: string[];
   rawEventId: string;
   title: string;
-  platform: 'meet' | 'zoom' | 'teams';
+  platform: MeetingPlatform;
   meetingUrl: string;
   startedAt: string;
   endedAt: string;

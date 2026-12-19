@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
   index,
@@ -260,6 +261,9 @@ export const artifactEvidenceAssociations = pgTable(
     uniqueIndex('artifact_evidence_associations_team_dedupe_unq').on(table.teamId, table.dedupeKey),
     index('artifact_evidence_associations_team_cluster_idx').on(table.teamId, table.clusterId),
     index('artifact_evidence_associations_team_evidence_idx').on(table.teamId, table.evidenceId),
+    index('artifact_evidence_associations_team_raw_event_idx')
+      .on(table.teamId, table.rawEventId)
+      .where(sql`${table.rawEventId} IS NOT NULL`),
     index('artifact_evidence_associations_team_visibility_owner_idx').on(
       table.teamId,
       table.visibilityOwnerUserId,
@@ -347,6 +351,17 @@ export const reconciliationOutputs = pgTable(
       table.clusterId,
       table.outputKind,
       table.status,
+    ),
+    index('reconciliation_outputs_team_kind_status_idx').on(
+      table.teamId,
+      table.outputKind,
+      table.status,
+    ),
+    // Must match `reconciliationOutputSourceRawEventIds` expression exactly so
+    // the planner can use it for timeline impact lookups.
+    index('reconciliation_outputs_source_raw_event_ids_idx').using(
+      'gin',
+      sql`jsonb_path_query_array(${table.sourceRefs}, '$[*].rawEventId')`,
     ),
     index('reconciliation_outputs_team_visibility_owner_idx').on(
       table.teamId,

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import * as agent from '@timeline/shared/agent';
+import { createAnswerEvidenceCollector } from '@timeline/shared/agent/answer-evidence';
 import { bucketAnalyticsCount } from '@timeline/shared/analytics';
 import {
   askBillingUserMessage,
@@ -18,7 +19,9 @@ import {
   parseChatContextTrail,
   pinnedObjectIdFromContext,
 } from '@timeline/shared/chat-context';
+import { CHAT_TITLE_MAX_LENGTH } from '@timeline/shared/conversation-surfaces/titles';
 import { getEnv } from '@timeline/shared/env';
+import { UUID_RE } from '@timeline/shared/identifiers';
 import * as llm from '@timeline/shared/llm';
 import { childLogger } from '@timeline/shared/logger';
 import * as rateLimit from '@timeline/shared/rate-limit';
@@ -30,23 +33,31 @@ import {
   createUIMessageStreamResponse,
   safeValidateUIMessages,
   toUIMessageStream,
+  type ToolSet,
   type UIMessage,
 } from 'ai';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
-import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
-import { modelChatMessages } from '@/lib/chat-session';
 import {
   filterToolSet,
   hasExplicitPinMutationIntent,
   omittedNativeToolGroups,
   selectAgentToolGroups,
   selectedNativeToolNames,
-} from '@/lib/chat-tool-selection';
+} from '@/app/api/chat/chat-tool-selection';
+import { handoffProvenance } from '@/app/api/chat/handoff-provenance';
+import { resolveActiveTeam } from '@/lib/active-team';
+import { trackProductEventBestEffort } from '@/lib/analytics';
+import { auth } from '@/lib/auth';
+import { modelChatMessages } from '@/lib/chat-session';
+import { saveChatTurn, type ChatSaveResult } from '@/lib/chat-turn-save';
 import { dashboardContextSchema } from '@/lib/dashboard-chat-context';
 import { db } from '@/lib/db';
+import {
+  payloadTooLargeResponse,
+  readCappedTextBody,
+  REQUEST_BODY_LIMITS,
+} from '@/lib/request-body';
 import { reportCaughtError, reportHandledEvent } from '@/lib/sentry-report';
 
 /**
@@ -73,8 +84,6 @@ export const dynamic = 'force-dynamic';
 
 const log = childLogger('web:api:chat');
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const CHAT_TITLE_MAX_LENGTH = 48;
 const chatTitleSchema = z.object({
   title: z.string().min(1).max(CHAT_TITLE_MAX_LENGTH),
 });
@@ -363,6 +372,9 @@ async function deterministicChatResponse(input: {
   teamId: string;
   userId: string;
   shouldTitleSession: boolean;
+  saveUnavailable: boolean;
+  expectedRevision: string | null;
+  freshTurn: boolean;
 }): Promise<Response> {
   const question = messageText(input.latestUserMessage);
   const wantsWorkspaceState =
@@ -379,7 +391,16 @@ async function deterministicChatResponse(input: {
     toolOutput = state.output;
     answer = state.answer;
   } else {
-    const visibleEvents = await input.scope.timeline.listEvents({ limit: 50 });
+    // Look the subject up by keyword first: in a long E2E run, fixtures seeded at setup
+    // fall outside the most recent window.
+    const subject = /\babout (.+?)\??$/i.exec(question.trim())?.[1]?.trim();
+    const subjectEvents = subject
+      ? await input.scope.timeline.listEvents({ keyword: subject, limit: 5 })
+      : [];
+    const visibleEvents =
+      subjectEvents.length > 0
+        ? subjectEvents
+        : await input.scope.timeline.listEvents({ limit: 50 });
     const match = chooseDeterministicEvent(question, visibleEvents);
     toolOutput = match
       ? {
@@ -389,6 +410,7 @@ async function deterministicChatResponse(input: {
               eventId: match.id,
               event_id: match.id,
               snippet: match.contentText ?? '',
+              citation: `[ev:${match.id}]`,
               source: match.source,
             },
           ],
@@ -399,56 +421,7 @@ async function deterministicChatResponse(input: {
       : "I couldn't verify that from the accessible timeline.";
   }
 
-  if (input.sessionId) {
-    const assistantMessage: UIMessage = {
-      id: textId,
-      role: 'assistant',
-      parts: [
-        {
-          type: `tool-${toolName}`,
-          toolCallId,
-          state: 'output-available',
-          input: toolInput,
-          output: toolOutput,
-        },
-        { type: 'text', text: answer },
-      ],
-    };
-    try {
-      await input.scope.objects.persistChatTurn(input.sessionId, {
-        userMessage: input.latestUserMessage,
-        assistantMessage,
-        metadata: { finish_reason: 'stop', prompt_version: agent.AGENT_PROMPT_VERSION },
-      });
-    } catch (err) {
-      log.warn(
-        { err, sessionId: input.sessionId, teamId: input.teamId, userId: input.userId },
-        'deterministic chat session append failed',
-      );
-      return createDeterministicResponse({
-        streamId: textId,
-        toolCallId,
-        toolName,
-        toolInput,
-        toolOutput,
-        answer,
-        sessionId: input.sessionId,
-      });
-    }
-    if (input.shouldTitleSession) {
-      await titleChatSession({
-        scope: input.scope,
-        sessionId: input.sessionId,
-        titleSourceMessage: input.titleSourceMessage,
-      }).catch((err: unknown) => {
-        log.warn(
-          { err, sessionId: input.sessionId, teamId: input.teamId, userId: input.userId },
-          'deterministic chat title update failed',
-        );
-      });
-    }
-  }
-
+  const sessionId = input.sessionId;
   return createDeterministicResponse({
     streamId: textId,
     toolCallId,
@@ -456,7 +429,51 @@ async function deterministicChatResponse(input: {
     toolInput,
     toolOutput,
     answer,
-    sessionId: input.sessionId,
+    sessionId,
+    save: sessionId
+      ? async () => {
+          const assistantMessage: UIMessage = {
+            id: textId,
+            role: 'assistant',
+            parts: [
+              {
+                type: `tool-${toolName}`,
+                toolCallId,
+                state: 'output-available',
+                input: toolInput,
+                output: toolOutput,
+              },
+              { type: 'text', text: answer },
+            ],
+          };
+          const result = await saveChatTurn({
+            scope: input.scope,
+            sessionId,
+            expectedRevision: input.expectedRevision,
+            turn: {
+              userMessage: input.latestUserMessage,
+              assistantMessage,
+              metadata: {
+                finish_reason: 'stop',
+                prompt_version: agent.AGENT_PROMPT_VERSION,
+                handoff_provenance: handoffProvenance(assistantMessage, input.freshTurn),
+              },
+            },
+          });
+          if (result.status === 'saved' && input.shouldTitleSession) {
+            await titleChatSession({
+              scope: input.scope,
+              sessionId,
+              titleSourceMessage: input.titleSourceMessage,
+            }).catch((err: unknown) => {
+              reportCaughtError(err, { surface: 'background', operation: 'chat_title_update' });
+            });
+          }
+          return result;
+        }
+      : input.saveUnavailable
+        ? () => Promise.resolve({ status: 'unavailable', sessionId: null })
+        : undefined,
   });
 }
 
@@ -468,9 +485,10 @@ function createDeterministicResponse(input: {
   toolOutput: Record<string, unknown>;
   answer: string;
   sessionId: string | undefined;
+  save?: () => Promise<ChatSaveResult>;
 }): Response {
   const stream = createUIMessageStream({
-    execute: ({ writer }) => {
+    execute: async ({ writer }) => {
       writer.write({ type: 'start', messageId: input.streamId });
       writer.write({
         type: 'tool-input-available',
@@ -486,6 +504,8 @@ function createDeterministicResponse(input: {
       writer.write({ type: 'text-start', id: input.streamId });
       writer.write({ type: 'text-delta', id: input.streamId, delta: input.answer });
       writer.write({ type: 'text-end', id: input.streamId });
+      if (input.save)
+        writer.write({ type: 'data-turn-save', transient: true, data: await input.save() });
       writer.write({ type: 'finish', finishReason: 'stop' });
     },
   });
@@ -534,7 +554,9 @@ export async function POST(req: Request): Promise<Response> {
 
   let parsedBody: unknown;
   try {
-    parsedBody = await req.json();
+    const body = await readCappedTextBody(req, REQUEST_BODY_LIMITS.chat);
+    if (body.tooLarge) return payloadTooLargeResponse();
+    parsedBody = JSON.parse(body.text) as unknown;
   } catch {
     return Response.json({ ok: false, error: 'invalid_json' }, { status: 400 });
   }
@@ -589,6 +611,7 @@ export async function POST(req: Request): Promise<Response> {
   // See the schema comment above for why bare requests do NOT auto-create.
   let sessionId = parsed.data.sessionId;
   let shouldTitleSession = false;
+  let saveUnavailable = false;
   if (sessionId) {
     // Validate the session belongs to this team. 404 (not 403) is the
     // canonical "no resource here" — it doesn't distinguish "wrong team"
@@ -614,6 +637,7 @@ export async function POST(req: Request): Promise<Response> {
     } catch (err) {
       // Pinned object not in this team / bad uuid. Fall back to no
       // persistence rather than refuse the chat.
+      saveUnavailable = true;
       log.warn({ err }, 'chat session create failed');
       reportCaughtError(err, { surface: 'api', operation: 'chat_session_create' });
     }
@@ -650,16 +674,30 @@ export async function POST(req: Request): Promise<Response> {
   ) {
     return Response.json({ ok: false, error: 'invalid_user_message' }, { status: 400 });
   }
+  const expectedRevision = { current: null as string | null };
+  const approvalClaim =
+    hasApprovalDecisions && sessionId
+      ? { messageId: continuation.id, claimId: randomUUID(), sessionId }
+      : null;
   if (hasApprovalDecisions) {
     if (!sessionId)
       return Response.json({ ok: false, error: 'approval_session_required' }, { status: 409 });
     try {
-      uiMessages[uiMessages.length - 1] = await scope.objects.claimChatApprovals(
+      const claim = await scope.objects.claimChatApprovals(
         sessionId,
         continuation,
+        approvalClaim?.claimId,
       );
+      uiMessages[uiMessages.length - 1] = claim.message;
+      expectedRevision.current = claim.revision;
     } catch {
       return Response.json({ ok: false, error: 'approval_no_longer_available' }, { status: 409 });
+    }
+  } else if (sessionId) {
+    try {
+      expectedRevision.current = await scope.objects.chatTurnRevision(sessionId);
+    } catch {
+      return Response.json({ ok: false, error: 'session_not_found' }, { status: 404 });
     }
   }
   const titleSourceMessage = firstUserMessageWithText(uiMessages);
@@ -679,6 +717,9 @@ export async function POST(req: Request): Promise<Response> {
       teamId: active.teamId,
       userId: session.user.id,
       shouldTitleSession,
+      saveUnavailable,
+      expectedRevision: expectedRevision.current,
+      freshTurn: uiMessages.length === 1,
     });
   }
 
@@ -734,31 +775,23 @@ export async function POST(req: Request): Promise<Response> {
     0,
     Object.keys(nativeTools).length - Object.keys(selectedNativeTools).length,
   );
-  // Phase 11 — custom MCP tools can be numerous and provider-shaped, so only
-  // discover/include them when the turn asks for connected/external sources.
-  // Failures here (discovery failed, OAuth expired, server down) MUST NOT crash
-  // the chat, but we log/report them so operators can inspect the degraded turn.
-  const mcpTools = toolSelection.includeMcp
-    ? await agent
-        .buildMcpTools(scope, { onToolError: reportChatAgentToolError })
-        .catch((err: unknown) => {
-          log.warn(
-            { err, teamId: active.teamId },
-            'mcp tool discovery failed; chat continues with native tools only',
-          );
-          reportCaughtError(err, { surface: 'api', operation: 'chat_mcp_tool_discovery' });
-          return {};
-        })
-    : {};
-  const tools = {
-    ...selectedNativeTools,
-    ...mcpTools,
-  };
   const toolObservations: agent.AgentToolObservation[] = [];
-  const observedTools = agent.instrumentAgentTools(tools, (observation) => {
-    toolObservations.push(observation);
-  });
+  const answerEvidence = createAnswerEvidenceCollector();
+  const observedTools = agent.instrumentAgentTools(
+    selectedNativeTools,
+    (observation) => {
+      toolObservations.push(observation);
+    },
+    answerEvidence.observe,
+  );
   const toolApproval = agent.userApprovalForTools(observedTools);
+  const checkpointedTools = checkpointApprovalTools(
+    observedTools,
+    toolApproval,
+    scope,
+    approvalClaim,
+    expectedRevision,
+  );
 
   const messages = await convertToModelMessages(modelChatMessages(uiMessages));
   const modelId = llm.resolveAgentModelId();
@@ -881,8 +914,6 @@ export async function POST(req: Request): Promise<Response> {
       toolGroups: toolSelection.groups,
       selectedNativeToolCount: Object.keys(selectedNativeTools).length,
       omittedNativeToolCount,
-      mcpToolCount: Object.keys(mcpTools).length,
-      mcpDiscoverySkipped: !toolSelection.includeMcp,
     },
     'chat agent tools selected',
   );
@@ -891,7 +922,7 @@ export async function POST(req: Request): Promise<Response> {
   const result = llm.streamChat({
     instructions,
     messages: memory.messages,
-    tools: observedTools,
+    tools: checkpointedTools,
     ...(toolApproval ? { toolApproval } : {}),
     model: modelId,
     maxSteps: llm.DEFAULT_AGENT_MAX_STEPS,
@@ -952,8 +983,6 @@ export async function POST(req: Request): Promise<Response> {
           omittedToolGroups: omittedNativeToolGroups(toolSelection.groups),
           selectedNativeToolCount: Object.keys(selectedNativeTools).length,
           omittedNativeToolCount,
-          mcpToolCount: Object.keys(mcpTools).length,
-          mcpDiscoverySkipped: !toolSelection.includeMcp,
         },
       });
       log.info(
@@ -999,25 +1028,51 @@ export async function POST(req: Request): Promise<Response> {
   });
 
   const response = createUIMessageStreamResponse({
-    stream: toUIMessageStream({
-      stream: result.stream,
-      originalMessages: uiMessages,
-      generateMessageId: randomUUID,
-      onEnd: async ({ responseMessage, isContinuation, isAborted, isCancelled }) => {
-        if (!sessionId) return;
-        try {
-          await scope.objects.persistChatTurn(sessionId, {
-            userMessage: isContinuation ? null : latestUserMessage,
-            assistantMessage: responseMessage,
-            metadata: { ...completionMetadata, interrupted: isAborted || Boolean(isCancelled) },
-          });
-        } catch (err) {
-          log.warn(
-            { err, sessionId, teamId: active.teamId, userId: session.user.id },
-            'chat session append failed',
-          );
-          reportCaughtError(err, { surface: 'background', operation: 'chat_session_append' });
-        }
+    stream: createUIMessageStream({
+      execute: ({ writer }) => {
+        writer.merge(
+          toUIMessageStream({
+            stream: result.stream,
+            originalMessages: uiMessages,
+            generateMessageId: randomUUID,
+            messageMetadata: ({ part }) =>
+              part.type === 'finish' && answerEvidence.snapshot().length > 0
+                ? { answerEvidence: answerEvidence.snapshot() }
+                : undefined,
+            onEnd: async ({ responseMessage, isContinuation, isAborted, isCancelled }) => {
+              if (!responseMessage.id || !responseMessage.parts.length) return;
+              if (!sessionId) {
+                if (saveUnavailable)
+                  writer.write({
+                    type: 'data-turn-save',
+                    transient: true,
+                    data: { status: 'unavailable', sessionId: null } satisfies ChatSaveResult,
+                  });
+                return;
+              }
+              const result = await saveChatTurn({
+                scope,
+                sessionId,
+                expectedRevision: expectedRevision.current,
+                replace: isContinuation,
+                turn: {
+                  userMessage: isContinuation ? null : latestUserMessage,
+                  assistantMessage: responseMessage,
+                  metadata: {
+                    ...completionMetadata,
+                    interrupted: isAborted || Boolean(isCancelled),
+                    handoff_provenance: handoffProvenance(
+                      responseMessage,
+                      uiMessages.length === 1 && !isContinuation && !isAborted && !isCancelled,
+                    ),
+                  },
+                  ...(approvalClaim && { approvalClaimId: approvalClaim.claimId }),
+                },
+              });
+              writer.write({ type: 'data-turn-save', transient: true, data: result });
+            },
+          }),
+        );
       },
     }),
   });
@@ -1026,6 +1081,56 @@ export async function POST(req: Request): Promise<Response> {
   // doesn't conflict with the AI-SDK stream body.
   if (sessionId) response.headers.set('x-tl-session-id', sessionId);
   return response;
+}
+
+function checkpointApprovalTools(
+  tools: ToolSet,
+  approvals: Record<string, 'user-approval'> | undefined,
+  scope: ReturnType<typeof withTeam>,
+  claim: { messageId: string; claimId: string; sessionId: string } | null,
+  expectedRevision: { current: string | null },
+): ToolSet {
+  if (!approvals) return tools;
+  const checkpointed = { ...tools };
+  for (const name of Object.keys(approvals)) {
+    const definition = tools[name];
+    if (!definition?.execute) continue;
+    const execute = definition.execute;
+    checkpointed[name] = {
+      ...definition,
+      execute: async (input, options) => {
+        if (!claim || options.abortSignal?.aborted)
+          return { error: 'approval_no_longer_available' };
+        const key = {
+          messageId: claim.messageId,
+          claimId: claim.claimId,
+          toolCallId: options.toolCallId,
+        };
+        const started = await scope.objects.startChatApprovalStep(claim.sessionId, key, {
+          name,
+          input,
+        });
+        if (started === null) return { error: 'approval_no_longer_available' };
+        expectedRevision.current = started;
+        const output: unknown = await execute(input, options);
+        const result = output as { ok?: boolean; error?: unknown } | null;
+        const rejection =
+          typeof result?.error === 'string' &&
+          (result.error === 'stale_state' ||
+            result.error === 'not_found' ||
+            result.error.startsWith('stale_state:'));
+        const status = result?.ok === true ? 'completed' : rejection ? 'failed' : 'needs-check';
+        expectedRevision.current = await scope.objects.finishChatApprovalStep(
+          claim.sessionId,
+          key,
+          status,
+          output,
+        );
+        return output;
+      },
+    };
+  }
+  return checkpointed;
 }
 
 function aiStreamErrorTags(error: unknown): Record<string, string> {

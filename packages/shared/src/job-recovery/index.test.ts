@@ -279,6 +279,18 @@ describe('job recovery scope', () => {
     });
   });
 
+  it('does not report calendar or system events as stuck embeddings', async () => {
+    await seedTextRawEvent(pg, RAW_ID, { sourceMetadata: '{}' });
+    await seedTextRawEvent(pg, PRIVATE_RAW_ID, { sourceMetadata: '{}', source: 'calendar' });
+    await seedTextRawEvent(pg, ZERO_FACT_RAW_ID, { sourceMetadata: '{}', source: 'system' });
+
+    const items = await scopeFor(ADMIN_ID, 'admin').listRecoverableJobs();
+
+    expect(
+      items.filter((item) => item.kind === 'embedding').map((item) => item.artifactId),
+    ).toEqual([RAW_ID]);
+  });
+
   it('bulk dismisses failed jobs by kind', async () => {
     await seedRawEventFailure(pg, RAW_ID, TEAM_ID, ADMIN_ID, 'team');
     await seedTextRawEvent(pg, FAILED_EXTRACTION_RAW_ID, {
@@ -637,10 +649,13 @@ describe('job recovery scope', () => {
     });
   });
 
-  it('excludes repeatable ticks and unsupported low-level failed jobs', async () => {
+  it('excludes retired integrations, repeatable ticks and unsupported low-level failed jobs', async () => {
+    const retiredId = 'dddddddd-dddd-4ddd-8ddd-000000000000';
     await pg.exec(`
       INSERT INTO integrations (id, team_id, provider, display_name, external_account_id)
       VALUES ('${INTEGRATION_ID}', '${TEAM_ID}', 'github', 'GitHub', 'gh-1');
+      INSERT INTO integrations (id, team_id, provider, display_name, last_error)
+      VALUES ('${retiredId}', '${TEAM_ID}', 'mcp', 'Retired integration', 'old sync error');
     `);
     const scope = scopeFor(ADMIN_ID, 'admin', {
       getEmbedQueue: () => fakeQueue([{ data: { scope: 'meeting_chunk', teamId: TEAM_ID } }]),
@@ -648,6 +663,7 @@ describe('job recovery scope', () => {
       getIntegrationSyncQueue: () =>
         fakeQueue([
           { data: { kind: 'incremental', integrationId: '__tick__', teamId: '__tick__' } },
+          { data: { kind: 'incremental', integrationId: retiredId, teamId: TEAM_ID } },
           { data: { kind: 'incremental', integrationId: INTEGRATION_ID, teamId: TEAM_ID } },
         ]),
     });
@@ -657,6 +673,35 @@ describe('job recovery scope', () => {
     expect(items).toHaveLength(1);
     expect(items[0]?.kind).toBe('integration_sync');
     expect(items[0]?.artifactId).toBe(INTEGRATION_ID);
+  });
+
+  it('rejects stale retry and dismissal IDs for retired integrations', async () => {
+    await pg.exec(`
+      INSERT INTO integrations (id, team_id, provider, display_name)
+      VALUES ('${INTEGRATION_ID}', '${TEAM_ID}', 'mcp', 'Retired integration');
+      INSERT INTO integration_sync_state (integration_id, resource_type, last_status, last_error)
+      VALUES ('${INTEGRATION_ID}', 'legacy', 'failed', 'old sync error');
+    `);
+    const enqueueIntegrationSyncJob = vi.fn().mockResolvedValue(undefined);
+    const scope = scopeFor(ADMIN_ID, 'admin', { enqueueIntegrationSyncJob });
+    const staleId = Buffer.from(
+      JSON.stringify({
+        kind: 'integration_sync',
+        artifactKind: 'integration',
+        artifactId: INTEGRATION_ID,
+        syncKind: 'incremental',
+      }),
+    ).toString('base64url');
+
+    await expect(scope.retryRecoverableJob(staleId)).rejects.toThrow('not_found');
+    await expect(scope.dismissRecoverableJob(staleId)).rejects.toThrow('not_found');
+
+    expect(enqueueIntegrationSyncJob).not.toHaveBeenCalled();
+    const state = await pg.query(
+      'SELECT last_error FROM integration_sync_state WHERE integration_id = $1',
+      [INTEGRATION_ID],
+    );
+    expect(state.rows).toEqual([{ last_error: 'old sync error' }]);
   });
 
   it('preserves failed integration backfill kind when DB and queue candidates overlap', async () => {
@@ -1041,7 +1086,6 @@ function scopeFor(
       getIntegrationSyncQueue: () => fakeQueue([]),
       getOverdueScanQueue: () => fakeQueue([], 'overdue-scan'),
       getJanitorQueue: () => fakeQueue([], 'janitor'),
-      getMcpHealthQueue: () => fakeQueue([], 'mcp-health'),
       getTeamExportQueue: () => fakeQueue([], 'team-export'),
       getSuggestionQueue: () => fakeQueue([], 'suggestions'),
       ...queues,
@@ -1189,7 +1233,7 @@ async function seedManyOldStuckExtractions(pg: PGlite, count: number): Promise<v
 async function seedTextRawEvent(
   pg: PGlite,
   id: string,
-  opts: { sourceMetadata: string },
+  opts: { sourceMetadata: string; source?: 'web' | 'calendar' | 'system' },
 ): Promise<void> {
   await pg.exec(`
     INSERT INTO raw_events (
@@ -1207,7 +1251,7 @@ async function seedTextRawEvent(
       '${id}',
       '${TEAM_ID}',
       '${ADMIN_ID}',
-      'web',
+      '${opts.source ?? 'web'}',
       'Headed out',
       now() - interval '1 hour',
       now() - interval '1 hour',

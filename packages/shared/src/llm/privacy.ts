@@ -6,7 +6,7 @@ export const OPENROUTER_OFFICIAL_BASE_URL = 'https://openrouter.ai/api/v1' as co
 /**
  * OpenRouter response caching is opt-in, but this explicit header also
  * overrides an account preset that may enable it. Keep it on every OpenRouter
- * request, including the retained transcription exception.
+ * request, transcription included.
  */
 export const OPENROUTER_DISABLE_CACHE_HEADERS = {
   'X-OpenRouter-Cache': 'false',
@@ -45,6 +45,16 @@ export function isOfficialOpenRouterBaseUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Opaque OpenRouter guardrail id assigned to the shared hosted inference key. */
+export function isValidOpenRouterGuardrailId(guardrailId: string): boolean {
+  return (
+    guardrailId.length > 0 &&
+    guardrailId.length <= 256 &&
+    guardrailId.trim() === guardrailId &&
+    !/[\u0000-\u001f\u007f]/u.test(guardrailId)
+  );
 }
 
 type ProviderOptions = NonNullable<Parameters<typeof generateText>[0]['providerOptions']>;

@@ -216,12 +216,12 @@ it('accepts Google as an authentication method without Drive identifiers', () =>
 });
 
 it('keeps lifecycle event properties bounded and content-free', () => {
-  expect(validateProductEventProperties('billing_checkout_created', { plan: 'payg' })).toEqual({
-    plan: 'payg',
+  expect(validateProductEventProperties('billing_checkout_created', { plan: 'team' })).toEqual({
+    plan: 'team',
   });
   expect(() =>
     validateProductEventProperties('billing_plan_activated', {
-      plan: 'payg',
+      plan: 'team',
       customerId: 'private-id',
     }),
   ).toThrow();

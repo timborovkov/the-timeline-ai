@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, it } from 'bun:test';
 
 import type { WebTimelineMomentDto } from '@/lib/timeline-moments';
 import type { TimelineEvent, TimelinePage } from '@/lib/timeline-types';
+
+type MomentHeader = NonNullable<TimelinePage['headers']>[number];
 // Test environment: happy-dom
 
 const fakes = vi.hoisted(() => ({
@@ -11,10 +13,11 @@ const fakes = vi.hoisted(() => ({
   queryOverrides: {},
   useTimelineInfiniteQuery: vi.fn(),
   timelineList: vi.fn(),
+  momentList: vi.fn(),
 }));
 
 await vi.mock(
-  import.meta.resolve('@/lib/use-paginated-queries'),
+  import.meta.resolve('@/hooks/use-paginated-queries'),
   () => {
     return {
       useTimelineInfiniteQuery: (
@@ -38,7 +41,7 @@ await vi.mock(
       },
     };
   },
-  () => import('@/lib/use-paginated-queries'),
+  () => import('@/hooks/use-paginated-queries'),
 );
 
 await vi.mock(
@@ -60,6 +63,21 @@ await vi.mock(
     },
   }),
   () => import('@/components/timeline-list'),
+);
+
+await vi.mock(
+  import.meta.resolve('@/components/timeline-moment-list'),
+  () => ({
+    TimelineMomentList: (props: { headers: { id: string; title: string }[] }) => {
+      fakes.momentList(props);
+      return createElement(
+        'ol',
+        null,
+        props.headers.map((header) => createElement('li', { key: header.id }, header.title)),
+      );
+    },
+  }),
+  () => import('@/components/timeline-moment-list'),
 );
 
 const { cleanup, fireEvent, render, screen } = await import('@testing-library/react');
@@ -104,6 +122,7 @@ describe('TimelineFeed', () => {
     fakes.queryOverrides = {};
     fakes.useTimelineInfiniteQuery.mockClear();
     fakes.timelineList.mockClear();
+    fakes.momentList.mockClear();
   });
 
   afterEach(() => {
@@ -150,6 +169,66 @@ describe('TimelineFeed', () => {
       { from: '2026-06-22', mode: 'moments' },
       initialPage,
       expect.objectContaining({ timezone: 'Europe/Tallinn' }),
+    );
+  });
+
+  it('renders materialized headers across pages once each, with the deep-linked moment focused', () => {
+    const header = (id: string, title: string): MomentHeader => ({
+      id,
+      momentId: `${id}-row`,
+      anchorId: `tm-${id}`,
+      kind: 'conversation',
+      family: 'chat_session',
+      eventClass: 'communication',
+      visualWeight: 'story',
+      source: 'telegram',
+      sourceLabel: 'Telegram',
+      actorLabel: 'Taylor',
+      contextLabel: 'Launch',
+      title,
+      subtitle: null,
+      preview: null,
+      summary: null,
+      aiGenerated: false,
+      startedAt: '2026-06-03T12:00:00.000Z',
+      endedAt: '2026-06-03T12:05:00.000Z',
+      dateKey: '2026-06-03',
+      eventCount: 2,
+      metadata: { family: 'chat_session' },
+    });
+    fakes.pages = [
+      page([], {
+        headers: [header('moment:a', 'First'), header('moment:b', 'Second')],
+        focusedMomentId: 'moment:b',
+        pinnedMomentIds: ['moment:a'],
+      }),
+      page([], { headers: [header('moment:b', 'Second'), header('moment:c', 'Third')] }),
+    ];
+
+    const html = renderToStaticMarkup(
+      createElement(TimelineFeed, {
+        initialPage: page([]),
+        filters: {},
+        currentUserId: 'user-1',
+        isAdmin: false,
+        members: [],
+        timezone: 'UTC',
+      }),
+    );
+
+    expect(html).toContain('First');
+    expect(html).toContain('Third');
+    expect(fakes.timelineList).not.toHaveBeenCalled();
+    expect(fakes.momentList).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: [
+          expect.objectContaining({ id: 'moment:a' }),
+          expect.objectContaining({ id: 'moment:b' }),
+          expect.objectContaining({ id: 'moment:c' }),
+        ],
+        focusedMomentId: 'moment:b',
+        pinnedMomentIds: new Set(['moment:a']),
+      }),
     );
   });
 
@@ -220,7 +299,6 @@ describe('TimelineFeed', () => {
       groupingVersion: 'timeline_grouping.v1',
       mode: 'moments',
       moments: [serverMoment],
-      rawEventsById: { [event.id]: event },
     });
     fakes.pages = [initialPage];
 
@@ -246,6 +324,69 @@ describe('TimelineFeed', () => {
       }),
     ]);
     expect(typeof listProps.onEndReached).toBe('function');
+  });
+
+  it('hydrates a later-page server moment from raw events delivered on an earlier page', () => {
+    const earlier = timelineEvent('raw-early', '2026-06-03T12:00:00.000Z');
+    const later = timelineEvent('raw-late', '2026-06-02T12:00:00.000Z');
+    const crossPageMoment = {
+      id: 'moment:server:cross-page',
+      version: 'timeline_moment.v1',
+      title: 'Cross-page bundle',
+      rawEventIds: [earlier.id, later.id],
+    } as unknown as WebTimelineMomentDto;
+    const initialPage = page([earlier], { mode: 'moments', moments: [] });
+    fakes.pages = [initialPage, page([later], { mode: 'moments', moments: [crossPageMoment] })];
+
+    renderToStaticMarkup(
+      createElement(TimelineFeed, {
+        initialPage,
+        filters: {},
+        currentUserId: 'user-1',
+        isAdmin: false,
+        members: [],
+      }),
+    );
+
+    const listProps = fakes.timelineList.mock.calls.at(-1)?.[0] as {
+      serverMoments?: { title: string; rawEvents: TimelineEvent[] }[];
+    };
+    expect(listProps.serverMoments).toEqual([
+      expect.objectContaining({ title: 'Cross-page bundle', rawEvents: [earlier, later] }),
+    ]);
+  });
+
+  it('does not request another page from the list while one is already loading or none remain', () => {
+    const initialPage = page([timelineEvent('event-1')]);
+    const fetchNextPage = vi.fn(() => Promise.resolve());
+    fakes.pages = [initialPage];
+    const renderFeed = () =>
+      renderToStaticMarkup(
+        createElement(TimelineFeed, {
+          initialPage,
+          filters: {},
+          currentUserId: 'user-1',
+          isAdmin: false,
+          members: [],
+        }),
+      );
+    const reachEnd = () => {
+      const listProps = fakes.timelineList.mock.calls.at(-1)?.[0] as { onEndReached?: () => void };
+      listProps.onEndReached?.();
+    };
+
+    fakes.queryOverrides = { hasNextPage: true, isFetchingNextPage: true, fetchNextPage };
+    renderFeed();
+    reachEnd();
+    fakes.queryOverrides = { hasNextPage: false, isFetchingNextPage: false, fetchNextPage };
+    renderFeed();
+    reachEnd();
+    expect(fetchNextPage).not.toHaveBeenCalled();
+
+    fakes.queryOverrides = { hasNextPage: true, isFetchingNextPage: false, fetchNextPage };
+    renderFeed();
+    reachEnd();
+    expect(fetchNextPage).toHaveBeenCalledOnce();
   });
 
   it('passes source-event mode to fetching and the timeline list', () => {
@@ -366,6 +507,26 @@ describe('TimelineFeed', () => {
 
     expect(fetchNextPage).toHaveBeenCalledOnce();
     expect(refetch).not.toHaveBeenCalled();
+  });
+
+  it('shows a loading skeleton, not the empty state, while a view loads its first page', () => {
+    fakes.pages = [];
+    fakes.queryOverrides = { isLoading: true, isFetching: true, hasNextPage: false };
+
+    render(
+      createElement(TimelineFeed, {
+        initialPage: page([]),
+        filters: {},
+        currentUserId: 'user-1',
+        isAdmin: false,
+        members: [],
+        emptyLabel: 'No moments yet',
+      }),
+    );
+
+    expect(screen.getByLabelText('Loading timeline')).toBeTruthy();
+    expect(fakes.timelineList).not.toHaveBeenCalled();
+    expect(screen.queryByText('No older activity')).toBeNull();
   });
 
   it('announces that older activity is exhausted without a Load more button', () => {

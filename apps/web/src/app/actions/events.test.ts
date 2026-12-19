@@ -175,7 +175,7 @@ describe('createTextEventAction', () => {
     expect(fakes.fakeCreateEvent).not.toHaveBeenCalled();
   });
 
-  it('takes the last visibility value and stamps private AI stages without queue churn', async () => {
+  it('takes the last visibility value, skips team AI stages and embeds for the author only', async () => {
     const result = await createTextEventAction(
       {},
       form({ text: 'Private note', visibility: ['team', 'private'] }),
@@ -189,13 +189,15 @@ describe('createTextEventAction', () => {
       visibilityOwnerUserId: USER_ID,
       sourceMetadata: {
         extraction_skipped_reason: 'visibility=private',
-        embedding_skipped_reason: 'visibility=private',
         suggestions_skipped_reason: 'visibility=private',
       },
     });
+    expect((createInput as { sourceMetadata: object }).sourceMetadata).not.toHaveProperty(
+      'embedding_skipped_reason',
+    );
     expect(result.warning).toBeUndefined();
     expect(fakes.fakeEnqueueExtractJob).not.toHaveBeenCalled();
-    expect(fakes.fakeEnqueueEmbedJob).not.toHaveBeenCalled();
+    expect(fakes.fakeEnqueueEmbedJob).toHaveBeenCalledTimes(1);
     expect(fakes.fakeEnqueueSuggestionJob).not.toHaveBeenCalled();
     expect(fakes.fakeDbUpdate).not.toHaveBeenCalled();
     expect(fakes.fakeSafeMarkOnboardingStep).toHaveBeenCalledWith(expect.anything(), 'first_note');
@@ -232,6 +234,42 @@ describe('createTextEventAction', () => {
     expect(result.warning).toContain('accepted-source allowance');
     expect(fakes.fakeEnqueueExtractJob).not.toHaveBeenCalled();
     expect(fakes.fakeEnqueueEmbedJob).not.toHaveBeenCalled();
+    expect(fakes.fakeEnqueueSuggestionJob).not.toHaveBeenCalled();
+  });
+
+  it('admits a private note before embedding it and defers embedding when admission is denied', async () => {
+    const order: string[] = [];
+    fakes.fakeAdmitSource.mockImplementation(() => {
+      order.push('admit');
+      return Promise.resolve(true);
+    });
+    fakes.fakeEnqueueEmbedJob.mockImplementation(() => {
+      order.push('embed');
+      return Promise.resolve();
+    });
+
+    await createTextEventAction({}, form({ text: 'Private note', visibility: 'private' }));
+    expect(order).toEqual(['admit', 'embed']);
+    expect(fakes.fakeAdmitSource).toHaveBeenCalledWith(
+      expect.objectContaining({ teamId: TEAM_ID, userId: USER_ID, rawEventId: RAW_EVENT_ID }),
+    );
+
+    vi.clearAllMocks();
+    fakes.fakeCreateEvent.mockResolvedValue({ id: RAW_EVENT_ID, teamId: TEAM_ID });
+    fakes.fakeAdmitSource.mockResolvedValue(false);
+
+    const denied = await createTextEventAction(
+      {},
+      form({ text: 'Private note', visibility: 'private' }),
+    );
+
+    expect(denied.ok).toBe(true);
+    expect(denied.warning).toContain('accepted-source allowance');
+    expect(fakes.fakeCreateEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ contentText: 'Private note', visibility: 'private' }),
+    );
+    expect(fakes.fakeEnqueueEmbedJob).not.toHaveBeenCalled();
+    expect(fakes.fakeEnqueueExtractJob).not.toHaveBeenCalled();
     expect(fakes.fakeEnqueueSuggestionJob).not.toHaveBeenCalled();
   });
 });

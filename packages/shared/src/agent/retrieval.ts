@@ -1,4 +1,9 @@
 import { fenceExternalContent } from '#src/agent/external-content.js';
+import type {
+  RetrievalRecipe,
+  RetrieveWorkspaceContextInput,
+  RetrievalExecutionContext,
+} from '#src/agent/retrieval-contract.js';
 import { searchAppGuide } from '#src/app-guide.js';
 import { artifactRefCitation, parseCitations } from '#src/citation.js';
 import {
@@ -6,14 +11,9 @@ import {
   evidenceSourceContextForPrompt,
   type EvidencePackMetrics,
 } from '#src/evidence-pack/index.js';
+import { UUID_RE } from '#src/identifiers.js';
 import { type ObjectSummarySourceRef, sourceRefCitation } from '#src/objects/summaries.js';
 import { enrichEvidenceContext, expandEvidenceConversations } from '#src/retrieval/context.js';
-
-import type {
-  RetrievalRecipe,
-  RetrieveWorkspaceContextInput,
-  RetrievalExecutionContext,
-} from '#src/agent/retrieval-contract.js';
 import type { SearchRankingSummary } from '#src/retrieval/ranking.js';
 import type { TeamScope } from '#src/team-scope.js';
 
@@ -23,6 +23,10 @@ export type {
 } from '#src/agent/retrieval-contract.js';
 
 export interface WorkspaceContextResult {
+  queriedObjects: boolean;
+  queriedBoards: boolean;
+  queriedDocuments: boolean;
+  queriedCalendar: boolean;
   retrieval?: { timeline: SearchRankingSummary | null; documents: SearchRankingSummary | null };
   conflictContext?: Awaited<ReturnType<typeof enrichEvidenceContext>>;
   recipe: Exclude<RetrievalRecipe, 'auto'>;
@@ -65,7 +69,6 @@ export interface WorkspaceContextAdapterFailure {
   errorReason: string;
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MILLIS_PER_DAY = 24 * 60 * 60 * 1000;
 
 async function recoverAdapter<T>(
@@ -85,6 +88,184 @@ async function recoverAdapter<T>(
   }
 }
 
+type ObjectCandidate = Awaited<ReturnType<TeamScope['objects']['searchObjects']>>[number];
+
+// `s` is what a possessive or contraction leaves once apostrophes split words.
+const OBJECT_NAME_STOPWORDS = new Set(
+  (
+    'a about after an and any are as at be been before by can did do does for from had has have ' +
+    'how i in is it its latest me my new news of on or our recent s show status tell that the their ' +
+    'them there this to up update updates was we were what whats when where which who why will ' +
+    'with you'
+  ).split(' '),
+);
+const MAX_NAME_TOKEN_SEARCHES = 8;
+// Candidate discovery for name resolution is wider than the caller's result
+// limit: uniqueness can only be judged from an untruncated candidate set.
+const NAME_CANDIDATE_LIMIT = 50;
+
+// Apostrophes separate words here, as they do in the stored-name tsvector
+// object search matches tokens against, so "O'Reilly" and "OReilly" stay
+// distinct names.
+function normalizedPhrase(value: string): string {
+  return value
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .join(' ');
+}
+
+/**
+ * The words object search ANDs for `query`. Search deletes quotes instead of
+ * splitting on them, so "O'Reilly" searches `oreilly` and misses a stored
+ * "O'Reilly"; its results then cannot prove a name equal to the question is
+ * unique.
+ */
+function objectSearchPhrase(query: string): string {
+  return normalizedPhrase(query.replace(/['"]/g, ''));
+}
+
+function isDistinctiveWord(word: string): boolean {
+  return word.length >= 3 && !OBJECT_NAME_STOPWORDS.has(word);
+}
+
+function objectNames(object: ObjectCandidate): string[] {
+  const aliases = Array.isArray(object.aliases) ? object.aliases : [];
+  return [object.canonicalName, ...aliases].map(normalizedPhrase).filter(Boolean);
+}
+
+/**
+ * Names specific enough to identify an object inside a longer question. A name
+ * made only of stopwords cannot be told apart from ordinary phrasing (or looked
+ * up by a word), so it resolves only by exact equality.
+ */
+function distinctiveNames(object: ObjectCandidate): string[] {
+  return objectNames(object).filter(
+    (name) => name.length >= 3 && name.split(' ').some((word) => !OBJECT_NAME_STOPWORDS.has(word)),
+  );
+}
+
+/**
+ * Search object names for name resolution. Returns undefined when the search
+ * failed (the failure stays recorded) or filled the discovery limit, since
+ * either way an unseen object could share the name.
+ */
+async function discoverNameCandidates(
+  scope: TeamScope,
+  query: string,
+  failures: WorkspaceContextAdapterFailure[],
+): Promise<ObjectCandidate[] | undefined> {
+  const found = await recoverAdapter<ObjectCandidate[] | undefined>(
+    failures,
+    'object_search',
+    scope.objects.searchObjects({ query, limit: NAME_CANDIDATE_LIMIT, archived: false }),
+    undefined,
+  );
+  return found && found.length < NAME_CANDIDATE_LIMIT ? found : undefined;
+}
+
+/** Word-index spans `[start, end)` where `name` occurs as whole words in `words`. */
+function nameSpans(words: string[], name: string): [number, number][] {
+  const nameWords = name.split(' ');
+  const spans: [number, number][] = [];
+  for (let start = 0; start + nameWords.length <= words.length; start += 1) {
+    if (nameWords.every((word, offset) => words[start + offset] === word)) {
+      spans.push([start, start + nameWords.length]);
+    }
+  }
+  return spans;
+}
+
+/**
+ * Resolve the one object a question names. Exact canonical/alias equality wins;
+ * otherwise exactly one candidate whose name or alias appears as whole words
+ * in the question. Two or more plausible objects, or a candidate set that may
+ * be incomplete, resolve to none.
+ */
+async function resolveNamedObjectId(
+  scope: TeamScope,
+  query: string,
+  searched: ObjectCandidate[],
+  limit: number,
+  failures: WorkspaceContextAdapterFailure[],
+): Promise<string | undefined> {
+  const phrase = normalizedPhrase(query);
+  if (!phrase) return undefined;
+  // The caller's search is truncated to its result limit; a full page may hide
+  // a second object with the same name.
+  const candidates =
+    searched.length < limit ? searched : await discoverNameCandidates(scope, query, failures);
+  if (!candidates) return undefined;
+  const words = phrase.split(' ');
+  // Search deletes apostrophes, so a search for "What's New" (`whats new`)
+  // cannot see names that normalize to `what s new`. Look the split words up
+  // instead: they find every such name, so the equality check stays complete.
+  const exactPool =
+    objectSearchPhrase(query) === phrase
+      ? candidates
+      : await discoverNameCandidates(scope, phrase, failures);
+  if (exactPool) {
+    const exact = new Set(
+      exactPool.filter((object) => objectNames(object).includes(phrase)).map(({ id }) => id),
+    );
+    if (exact.size > 0) return exact.size === 1 ? [...exact][0] : undefined;
+  }
+
+  // Object search ANDs every token, so a natural question rarely matches the
+  // whole text. Look names up by their distinctive words instead.
+  const lookups = new Set(words.filter(isDistinctiveWord));
+  // A name with no distinctive word ("AC DC") is never found by a word lookup.
+  // Each such name holds a short non-stopword word next to another
+  // non-distinctive word, so look up those adjacent pairs too.
+  words.forEach((word, index) => {
+    if (isDistinctiveWord(word) || OBJECT_NAME_STOPWORDS.has(word)) return;
+    const before = words[index - 1];
+    const after = words[index + 1];
+    if (before !== undefined && !isDistinctiveWord(before)) lookups.add(`${before} ${word}`);
+    if (after !== undefined && !isDistinctiveWord(after)) lookups.add(`${word} ${after}`);
+  });
+  // Uniqueness needs every name looked up: an unsearched word could name a
+  // second object, so a question too long to search fully resolves nothing.
+  if (words.length > 1 && lookups.size > MAX_NAME_TOKEN_SEARCHES) return undefined;
+  const lookupResults =
+    words.length > 1
+      ? await Promise.all(
+          [...lookups].map((lookup) => discoverNameCandidates(scope, lookup, failures)),
+        )
+      : [];
+  const tokenCandidates: ObjectCandidate[] = [];
+  for (const result of lookupResults) {
+    if (!result) return undefined;
+    tokenCandidates.push(...result);
+  }
+  // Every place each object's names occur in the question.
+  const matches = new Map<string, [number, number][]>();
+  for (const object of [...candidates, ...tokenCandidates]) {
+    for (const name of distinctiveNames(object)) {
+      const spans = nameSpans(words, name);
+      if (spans.length > 0) matches.set(object.id, [...(matches.get(object.id) ?? []), ...spans]);
+    }
+  }
+  // "Acme Corp" in the question also contains "Acme"; the longer name is the
+  // one asked about. A shorter name is dropped only when every occurrence sits
+  // inside a longer match, so "Acme and Acme Corp" keeps both. Anything else
+  // left over is ambiguous.
+  const named = [...matches].filter(
+    ([id, spans]) =>
+      !spans.every(([start, end]) =>
+        [...matches].some(
+          ([otherId, otherSpans]) =>
+            otherId !== id &&
+            otherSpans.some(
+              ([otherStart, otherEnd]) =>
+                otherStart <= start && end <= otherEnd && otherEnd - otherStart > end - start,
+            ),
+        ),
+      ),
+  );
+  return named.length === 1 ? named[0]?.[0] : undefined;
+}
+
 export async function retrieveWorkspaceContext(
   scope: TeamScope,
   input: RetrieveWorkspaceContextInput,
@@ -98,6 +279,7 @@ export async function retrieveWorkspaceContext(
     input.includeDocuments === true ||
     (input.includeDocuments !== false &&
       (recipe === 'document_knowledge' || recipe === 'object_profile' || recipe === 'task_status'));
+  const includeCalendar = input.includeCalendar === true || recipe === 'calendar';
   const routes =
     recipe === 'product_guide' ? searchAppGuide(query, limit) : searchAppGuide(query, 2);
   const adapterFailures: WorkspaceContextAdapterFailure[] = [];
@@ -114,11 +296,9 @@ export async function retrieveWorkspaceContext(
         scope.objects.searchObjects({ query, limit, archived: false }),
         [],
       );
-  const exactCandidates = objectCandidates.filter(
-    (object) => object.canonicalName.toLowerCase() === query.toLowerCase(),
-  );
   const primaryObjectId =
-    input.objectId ?? (exactCandidates.length === 1 ? exactCandidates[0]?.id : undefined);
+    input.objectId ??
+    (await resolveNamedObjectId(scope, query, objectCandidates, limit, adapterFailures));
 
   const [objectDetail, entityProfile, notes, events, boardContext, documents, calendarEvents] =
     await Promise.all([
@@ -190,7 +370,7 @@ export async function retrieveWorkspaceContext(
             [],
           )
         : [],
-      input.includeCalendar || recipe === 'calendar'
+      includeCalendar
         ? recoverAdapter(
             adapterFailures,
             'calendar',
@@ -274,6 +454,19 @@ export async function retrieveWorkspaceContext(
       evidencePack = { status: 'failed', errorReason };
     }
   }
+  const relatedWork = (objectDetail?.connectedWork.timelineEvents ?? []).map((event) => ({
+    citation: artifactRefCitation({ kind: 'timeline_event', id: event.id }),
+    reason: fenceExternalContent(event.reason ?? 'Related evidence', {
+      source: 'relationship',
+      eventId: event.id,
+    }),
+    excerpt: fenceExternalContent((event.contentText ?? '').slice(0, 500), {
+      source: event.source,
+      eventId: event.id,
+    }),
+    start_ms: event.startMs,
+    occurred_at: event.occurredAt,
+  }));
   const objects = [
     ...objectCandidates.map((object) => ({
       id: object.id,
@@ -283,7 +476,9 @@ export async function retrieveWorkspaceContext(
       status: object.status,
       stage: object.stage,
       due_at: object.dueAt?.toISOString() ?? null,
-      ...(objectDetail?.id === object.id ? { summary: objectDetailSummary } : {}),
+      ...(objectDetail?.id === object.id
+        ? { summary: objectDetailSummary, related_work: relatedWork }
+        : {}),
     })),
     ...(objectDetail && !objectCandidates.some((object) => object.id === objectDetail.id)
       ? [
@@ -296,6 +491,7 @@ export async function retrieveWorkspaceContext(
             stage: objectDetail.stage,
             due_at: objectDetail.dueAt?.toISOString() ?? null,
             summary: objectDetailSummary,
+            related_work: relatedWork,
           },
         ]
       : []),
@@ -310,6 +506,10 @@ export async function retrieveWorkspaceContext(
     })) ?? [];
 
   const result: WorkspaceContextResult = {
+    queriedObjects: !input.objectId || Boolean(primaryObjectId),
+    queriedBoards: Boolean(primaryObjectId),
+    queriedDocuments: includeDocuments,
+    queriedCalendar: includeCalendar,
     retrieval,
     conflictContext: await enrichEvidenceContext(scope, {
       includeConversation: false,

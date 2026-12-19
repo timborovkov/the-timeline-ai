@@ -19,11 +19,9 @@ export const SUPPORT_SURFACES = [
   'inbox',
   'digests',
   'personal_connections',
-  'personal_mcp',
   'team',
   'team_integrations',
   'team_integration_audit',
-  'team_mcp',
   'team_mcp_share',
   'team_jobs',
   'team_audit',
@@ -57,12 +55,10 @@ const surfacePaths: Record<SupportSurface, string> = {
   sources: '/app/connections/sources',
   inbox: '/app/inbox',
   digests: '/app/digests',
-  personal_connections: '/app/me/connections',
-  personal_mcp: '/app/me/mcp-servers',
+  personal_connections: '/app/connections/sources',
   team: '/app/team',
   team_integrations: '/app/connections/sources',
   team_integration_audit: '/app/team/integrations/audit',
-  team_mcp: '/app/team/mcp-servers',
   team_mcp_share: '/app/connect-agent',
   team_jobs: '/app/team/jobs',
   team_audit: '/app/team/audit',
@@ -118,17 +114,12 @@ export function supportSurfaceForPath(pathname: string | null): SupportSurface |
     case 'meetings':
       return detail ? 'meeting_detail' : 'meetings';
     case 'me':
-      return detail === 'connections'
-        ? 'personal_connections'
-        : detail === 'mcp-servers'
-          ? 'personal_mcp'
-          : null;
+      return detail === 'connections' ? 'personal_connections' : null;
     case 'team':
       if (!detail) return 'team';
       if (detail === 'integrations') {
         return nested === 'audit' ? 'team_integration_audit' : 'team_integrations';
       }
-      if (detail === 'mcp-servers') return 'team_mcp';
       if (detail === 'mcp-share') return 'team_mcp_share';
       if (detail === 'jobs') return 'team_jobs';
       if (detail === 'audit') return 'team_audit';

@@ -1,8 +1,6 @@
 import { expect } from '@timeline/test-support';
 import { afterEach, describe, it } from 'bun:test';
 
-import type { PublicDocument } from '@/lib/public-site';
-
 import {
   TIMELINE_AGENT_ACCESS_FAQS,
   TIMELINE_AGENT_SETUP_PROMPT,
@@ -13,11 +11,9 @@ import {
 } from '@/lib/agent-install-content';
 import { HELP_PAGES } from '@/lib/help-content';
 import { buildLlmsFullTxt, buildLlmsTxt } from '@/lib/llms-text';
-import {
-  createPublicDocumentRegistry,
-  definePublicDocuments,
-  PUBLIC_DOCUMENT_REGISTRY,
-} from '@/lib/public-site';
+import { PUBLIC_DOCUMENT_REGISTRY } from '@/lib/public-site/documents';
+import { createPublicDocumentRegistry, definePublicDocuments } from '@/lib/public-site/registry';
+import type { PublicDocument } from '@/lib/public-site/types';
 import { TRUST_AI_ROUTES } from '@/lib/trust-claims';
 const ENV_BACKUP = { ...process.env };
 
@@ -34,19 +30,24 @@ describe('llms text files', () => {
     const text = buildLlmsTxt();
 
     expect(text).toContain('# The Timeline');
-    expect(text).toContain('> The Timeline');
+    expect(text).toContain('> Shared work memory');
     expect(text).toContain('## Start here');
     expect(text).toContain('Researching Timeline');
-    expect(text).toContain('Connecting an agent to an existing account');
-    expect(text).toContain('signup creates your first team automatically');
+    expect(text).toContain('Asked to set up or connect The Timeline');
+    expect(text).toContain('carry it out with your own tools');
+    expect(text).toContain('name your team on Welcome');
+    expect(text).toContain('Invite-only signup joins an existing team');
     expect(text).toContain('Already connected');
     expect(text).toContain('[Timeline skill](https://thetimeline.cc/agents/SKILL.md)');
     expect(text).toContain('[Agent setup](https://thetimeline.cc/agents/setup.md)');
     expect(text).toContain('[Landing page](https://thetimeline.cc/)');
-    expect(text).toContain('[Trust and security](https://thetimeline.cc/trust)');
-    expect(text).toContain('[Cookies and similar technologies](https://thetimeline.cc/cookies)');
+    expect(text).toContain('[Questions](https://thetimeline.cc/faq.md)');
+    expect(text).toContain('[Catching up](https://thetimeline.cc/use-cases/team-daily-log.md)');
+    expect(text).toContain('VS Code / GitHub Copilot');
+    expect(text).toContain('[Trust and security](https://thetimeline.cc/trust.md)');
+    expect(text).toContain('[Cookies and similar technologies](https://thetimeline.cc/cookies.md)');
     expect(text).toContain('[llms-full.txt](https://thetimeline.cc/llms-full.txt)');
-    expect(text).toContain('Capture and live access are different capabilities');
+    expect(text).toContain('Integration capabilities');
     expect(text).toContain('does not automatically import');
     expect(text).toContain('## Optional');
     expect(text).not.toContain('Set up The Timeline -');
@@ -55,11 +56,11 @@ describe('llms text files', () => {
     expect(text).not.toContain('human approval before anything changes');
     expect(text).toContain('Signed-in app routes, auth routes, invite routes, and API routes');
     for (const page of HELP_PAGES) {
-      expect(text).toContain(`[${page.title}](https://thetimeline.cc/help/${page.slug})`);
+      expect(text).toContain(`[${page.title}](https://thetimeline.cc/help/${page.slug}.md)`);
     }
   });
 
-  it('keeps entry-point links on the configured origin and optional research after core guidance', () => {
+  it('keeps entry-point links on the configured origin, use cases with core guidance and comparisons optional', () => {
     const text = buildLlmsTxt({ siteUrl: 'https://timeline.example/base' });
     expect(text).toContain('[Agent setup](https://timeline.example/agents/setup.md)');
     expect(text).toContain('[Timeline skill](https://timeline.example/agents/SKILL.md)');
@@ -68,10 +69,11 @@ describe('llms text files', () => {
     expect(text).not.toContain('https://thetimeline.cc/');
     expect(text.indexOf('Already connected')).toBeLessThan(text.indexOf('## Product guides'));
     expect(text.indexOf('## For agents')).toBeLessThan(text.indexOf('## Optional'));
-    expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('## Use cases'));
-    expect(text.indexOf('## Use cases')).toBeLessThan(text.indexOf('## Solutions'));
-    expect(text.indexOf('## Solutions')).toBeLessThan(text.indexOf('## Compare'));
-    expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('/compare)'));
+    expect(text.indexOf('## Use cases')).toBeLessThan(text.indexOf('## Product guides'));
+    expect(text.indexOf('/use-cases/founders.md)')).toBeLessThan(text.indexOf('## Optional'));
+    expect(text).not.toContain('## Solutions');
+    expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('## Compare'));
+    expect(text.indexOf('## Optional')).toBeLessThan(text.indexOf('/compare.md)'));
   });
 
   it('builds an expanded llms-full.txt with help page bodies', () => {
@@ -89,13 +91,13 @@ describe('llms text files', () => {
     expect(text).toContain('AI without training on customer content');
     expect(text).toContain('staff access policy prohibits routine browsing');
     expect(text).toContain('not confirmation of completed provider deletion');
-    expect(text).toContain('up to 30 days');
+    expect(text).not.toMatch(/up to 30 days|retaining them/iu);
     expect(text).not.toMatch(
       /evidence remains pending|evidence pending|deployment checklist|quality gate|measured re-index|GDPR is a legal framework/,
     );
     expect(text).not.toContain('buckets remain non-public');
     expect(text).toContain(
-      '[Cookies and similar technologies](https://thetimeline.cc/cookies): Cookie, local-storage, and session-storage inventory',
+      '[Cookies and similar technologies](https://thetimeline.cc/cookies.md): Cookie, local-storage, and session-storage inventory',
     );
     expect(text).toContain('notice-versus-consent boundary');
     for (const route of TRUST_AI_ROUTES) {
@@ -129,52 +131,16 @@ describe('llms text files', () => {
     }
   });
 
-  it('tracks machine-document changes in their registry dates', () => {
-    expect(PUBLIC_DOCUMENT_REGISTRY.get('/llms-full.txt')?.dates).toEqual({
-      modified: '2026-11-10',
-      reviewed: '2026-11-10',
-    });
-    expect(PUBLIC_DOCUMENT_REGISTRY.get('/sitemap.xml')?.dates).toEqual({
-      modified: '2026-11-03',
-      reviewed: '2026-11-03',
-    });
-    expect(PUBLIC_DOCUMENT_REGISTRY.get('/agents/setup.md')?.dates).toEqual({
-      modified: '2026-11-07',
-      reviewed: '2026-11-07',
-    });
-    expect(PUBLIC_DOCUMENT_REGISTRY.get('/agents/SKILL.md')?.dates).toEqual({
-      modified: '2026-11-07',
-      reviewed: '2026-11-07',
-    });
-  });
+  it('uses the intended origin for first-party links and preserves external citations', () => {
+    const siteUrl = 'https://preview.example.test';
+    const markdown = buildLlmsFullTxt({ siteUrl });
 
-  it('keeps the For agents block free of summary and keyword copy owned elsewhere', () => {
-    const compact = buildLlmsTxt({ siteUrl: 'https://thetimeline.cc' });
-    const full = buildLlmsFullTxt({ siteUrl: 'https://thetimeline.cc' });
-
-    for (const text of [compact, full]) {
-      const start = text.indexOf('## For agents');
-      const end = text.indexOf('\n## ', start + 1);
-      const section = text.slice(start, end);
-      expect(section).toContain('/agents/setup.md');
-      expect(section).not.toContain('AI team memory');
-      expect(section).not.toMatch(/\bweekly\b/i);
-    }
-  });
-
-  it('uses the selected-work, cited-answer, and human-approval positioning hierarchy', () => {
-    const compact = buildLlmsTxt({ siteUrl: 'https://thetimeline.cc' });
-    const full = buildLlmsFullTxt({ siteUrl: 'https://thetimeline.cc' });
-
-    for (const text of [compact, full]) {
-      expect(text).toContain('auto-updating work record');
-      expect(text).toContain('Slack, Telegram, email and calls');
-      expect(text).toContain('current work record');
-      expect(text).toMatch(/citation|cite the source/iu);
-      expect(text).toContain('human approval');
-      expect(text).not.toContain('operations log your team can talk to');
-      expect(text).not.toContain('captures messy real-world work');
-    }
+    expect(markdown).toContain(`${siteUrl}/api/webhooks/ingest`);
+    expect(markdown).toContain(`${siteUrl}/api/mcp/server`);
+    expect(markdown).toContain(`[Agent setup](${siteUrl}/agents/setup.md)`);
+    expect(markdown).not.toContain(`[Connect MCP tools](${siteUrl}/integrations/mcp)`);
+    expect(markdown).toContain('https://day.ai');
+    expect(markdown).not.toContain('https://thetimeline.cc/');
   });
 
   it('escapes contributed labels and summaries without reading the deployment environment', () => {
@@ -197,7 +163,7 @@ describe('llms text files', () => {
     const text = buildLlmsTxt({ registry, siteUrl: 'https://canonical.example/base' });
 
     expect(text).toContain(
-      '[Guide \\[one\\] \\\\ path](https://canonical.example/safe-guide): Use &lt;script&gt;globalThis.evil()&lt;/script&gt; safely.',
+      '[Guide \\[one\\] \\\\ path](https://canonical.example/safe-guide.md): Use &lt;script&gt;globalThis.evil()&lt;/script&gt; safely.',
     );
     expect(text).not.toContain('wrong.example');
   });
@@ -227,11 +193,11 @@ describe('llms text files', () => {
 
     expect(compact).toContain('## Integrations');
     expect(compact).toContain(
-      `[GitHub integration](https://thetimeline.cc/integrations/github): ${github.llms.summary}`,
+      `[GitHub integration](https://thetimeline.cc/integrations/github.md): ${github.llms.summary}`,
     );
     expect(compact).toContain('## How Timeline works');
     expect(compact).toContain(
-      '[Why citations matter](https://thetimeline.cc/how-it-works/why-citations-matter): An editorial note about evidence-backed answers.',
+      '[Why citations matter](https://thetimeline.cc/how-it-works/why-citations-matter.md): An editorial note about evidence-backed answers.',
     );
     expect(full).toContain('## Integrations');
     expect(full).toContain('URL: https://thetimeline.cc/integrations/github');
@@ -312,6 +278,7 @@ function markdownLinkDestinations(text: string): string[] {
 
 function testDocument(overrides: Partial<PublicDocument>): PublicDocument {
   return {
+    socialCard: false,
     canonicalPath: '/test',
     kind: 'guide',
     title: 'Test',

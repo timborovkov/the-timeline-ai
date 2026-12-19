@@ -1,13 +1,11 @@
-import { withTeam } from '@timeline/shared/team-scope';
-import { FileOutput, Files, Play } from 'lucide-react';
-import Link from 'next/link';
-import { notFound, redirect } from 'next/navigation';
-
 import type {
   ReconciliationClusterDetailEvidence,
   ReconciliationClusterDetailOutput,
 } from '@timeline/shared/reconciliation';
+import { FileOutput, Files, Play } from 'lucide-react';
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
 
 import { queueReconciliationJobFormAction } from '@/app/actions/reconciliation';
 import { Breadcrumb } from '@/components/breadcrumb';
@@ -32,14 +30,12 @@ import {
   reconciliationEvidenceRowHint,
   reconciliationOutputRowHint,
 } from '@/components/reconciliation/row-hint';
+import { RegionalTimezone } from '@/components/regional-timezone';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { SectionHeading } from '@/components/section-heading';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
-import { formatRelativeAge } from '@/lib/display-dates';
+import { requirePageScope, scopeHasRole } from '@/lib/action-scope';
 import { displayArtifactLabel, displaySourceLabel } from '@/lib/display-labels';
 
 export const metadata: Metadata = {
@@ -54,30 +50,20 @@ export default async function ReconciliationClusterPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const [{ id }, session] = await Promise.all([params, auth()]);
-  if (!session?.user) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/sign-in');
+  const [{ id }, { active, scope }] = await Promise.all([params, requirePageScope()]);
 
-  const scope = withTeam(db, active.teamId, session.user.id);
-  try {
-    await scope.requireMembership('admin');
-  } catch {
+  if (!(await scopeHasRole(scope, 'admin'))) {
     return <ReconciliationForbiddenView teamName={active.teamName} />;
   }
 
   const detail = await scope.reconciliation.getClusterDetail({ clusterId: id });
   if (!detail) notFound();
-  const calendarSettings = await scope.calendar.getCalendarSettings();
-  const timezone = calendarSettings.defaultTimezone;
   const { cluster } = detail;
   const clusterHint = reconciliationClusterRowHint({
     artifactClusterKind: cluster.artifactClusterKind,
     artifactType: cluster.artifactType,
     clusterId: cluster.id,
     status: cluster.status,
-    timeZone: timezone,
-    updatedAt: cluster.updatedAt,
   });
 
   return (
@@ -106,7 +92,7 @@ export default async function ReconciliationClusterPage({
           { label: 'Category', value: artifactClusterKindLabel(cluster.artifactClusterKind) },
           { label: 'Evidence', value: detail.evidence.length, mono: true },
           { label: 'Outputs', value: detail.outputs.length, mono: true },
-          { label: 'Time zone', value: timezone },
+          { label: 'Time zone', value: <RegionalTimezone /> },
         ]}
         trailing={
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -126,12 +112,12 @@ export default async function ReconciliationClusterPage({
             </form>
           </div>
         }
-        srLabel={`Reconciliation cluster ${displayArtifactLabel(cluster)}. ${clusterStatusLabel(cluster.status)}. ${String(detail.evidence.length)} evidence items and ${String(detail.outputs.length)} outputs. Times in ${timezone}.`}
+        srLabel={`Reconciliation cluster ${displayArtifactLabel(cluster)}. ${clusterStatusLabel(cluster.status)}. ${String(detail.evidence.length)} evidence items and ${String(detail.outputs.length)} outputs.`}
       />
 
       <section className="grid gap-4 xl:grid-cols-2">
         <EvidenceList rows={detail.evidence} />
-        <OutputList rows={detail.outputs} timezone={timezone} />
+        <OutputList rows={detail.outputs} />
       </section>
     </div>
   );
@@ -193,13 +179,7 @@ function EvidenceList({ rows }: { rows: ReconciliationClusterDetailEvidence[] })
   );
 }
 
-function OutputList({
-  rows,
-  timezone,
-}: {
-  rows: ReconciliationClusterDetailOutput[];
-  timezone: string;
-}) {
+function OutputList({ rows }: { rows: ReconciliationClusterDetailOutput[] }) {
   return (
     <section className="space-y-3">
       <SectionHeading>Outputs</SectionHeading>
@@ -217,7 +197,6 @@ function OutputList({
             const hint = reconciliationOutputRowHint({
               clusterId: row.clusterId,
               confidence: row.confidence,
-              createdAt: row.createdAt,
               outputId: row.id,
               outputKind: row.outputKind,
               sourcePayloadRefs: row.sourcePayloadRefs,
@@ -225,7 +204,6 @@ function OutputList({
               status: row.status,
               targetId: row.targetId,
               targetKind: row.targetKind,
-              timeZone: timezone,
             });
             const contextParts = [
               outputKindLabel(row.outputKind),
@@ -238,7 +216,6 @@ function OutputList({
                   context={contextParts.join(' · ')}
                   createdAtIso={row.createdAt.toISOString()}
                   payloadJson={JSON.stringify(row.payload ?? {})}
-                  relativeAge={formatRelativeAge(row.createdAt)}
                   status={row.status}
                   title={title}
                   titleHint={hint}

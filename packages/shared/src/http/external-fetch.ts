@@ -1,12 +1,11 @@
+import type { LookupAddress, LookupOptions } from 'node:dns';
 import { lookup as dnsLookup } from 'node:dns/promises';
+import type { LookupFunction } from 'node:net';
 
 import { Agent, fetch as undiciFetch } from 'undici/index.js';
 
 import { formatErrorCause } from '#src/http/error-cause.js';
-import { validateMcpUrl, validatePublicIpAddress } from '#src/mcp/auth.js';
-
-import type { LookupAddress, LookupOptions } from 'node:dns';
-import type { LookupFunction } from 'node:net';
+import { validatePublicUrl, validatePublicIpAddress } from '#src/http/public-url.js';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
@@ -306,7 +305,7 @@ export async function externalFetch(
   } catch (cause) {
     throw new ExternalHttpError('invalid_url', 'Invalid external URL', { cause });
   }
-  const urlError = validateMcpUrl(url.toString());
+  const urlError = validatePublicUrl(url.toString());
   if (urlError) throw new ExternalHttpError('invalid_url', urlError);
   const retries = retryableMethod(init) ? Math.max(0, options.retries ?? 0) : 0;
   for (let attempt = 0; ; attempt += 1) {

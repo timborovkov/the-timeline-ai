@@ -2,7 +2,6 @@ import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
 import {
-  GITHUB_TASK_PROPOSAL_COALESCE_MS,
   integrationExtractSkipReason,
   integrationIdFromSourceMetadata,
   integrationSkipsExtract,
@@ -41,11 +40,6 @@ describe('structured ingest processing', () => {
       }),
     ).toBe('11111111-1111-4111-8111-111111111111');
     expect(integrationIdFromSourceMetadata({ provider: 'github' })).toBeNull();
-  });
-
-  it('coalesces GitHub task proposals on a short delay instead of a time window', () => {
-    expect(GITHUB_TASK_PROPOSAL_COALESCE_MS).toBeGreaterThanOrEqual(1_000);
-    expect(GITHUB_TASK_PROPOSAL_COALESCE_MS).toBeLessThanOrEqual(30_000);
   });
 
   it('rate-limits ingest processing per connection and stage', async () => {

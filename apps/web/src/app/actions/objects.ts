@@ -1,4 +1,5 @@
 'use server';
+import { IDENTITY_FACET_KINDS, RELATIONSHIP_KINDS } from '@timeline/db/contracts/object-kinds';
 import { bucketAnalyticsCount, bucketSearchResultCount } from '@timeline/shared/analytics';
 import { getEnv } from '@timeline/shared/env';
 import * as objects from '@timeline/shared/objects';
@@ -6,26 +7,25 @@ import { enqueueSuggestionJob } from '@timeline/shared/queue';
 import * as rateLimit from '@timeline/shared/rate-limit';
 import { taskCategorySchema } from '@timeline/shared/task-categories/types';
 import { withTeam } from '@timeline/shared/team-scope';
-import { z } from 'zod';
-
-import type { ObjectActionState } from '@/lib/object-action-result';
-
-import { resolveScope, uuidSchema } from '@/lib/action-scope';
-import { trackProductEventBestEffort } from '@/lib/analytics';
-import { db } from '@/lib/db';
-import { loadObjectRowsPage } from '@/lib/object-page';
-import { publicActionError } from '@/lib/public-error';
-import { refreshMutation } from '@/lib/refresh-mutation';
-import { runSentryServerAction } from '@/lib/sentry-action';
-import { reportCaughtError } from '@/lib/sentry-report';
-import { loadTaskRowsPage } from '@/lib/task-page';
 import {
   boardItemFilterFromWorkFilters,
   objectListFilterFromWorkFilters,
   parseWorkFilters,
   taskCategoryFilterKeys,
   taskObjectFilterFromWorkFilters,
-} from '@/lib/work-filters';
+} from '@timeline/shared/work-filters';
+import { z } from 'zod';
+
+import type { ActionState } from '@/lib/action-result';
+import { resolveScope, uuidSchema } from '@/lib/action-scope';
+import { trackProductEventBestEffort } from '@/lib/analytics';
+import { db } from '@/lib/db';
+import { loadObjectRowsPage, objectIndexFilterFromWorkFilters } from '@/lib/object-page';
+import { publicActionError } from '@/lib/public-error';
+import { refreshMutation } from '@/lib/refresh-mutation';
+import { runSentryServerAction } from '@/lib/sentry-action';
+import { reportCaughtError } from '@/lib/sentry-report';
+import { loadTaskRowsPage } from '@/lib/task-page';
 
 // Derived from the Postgres enum so adding a new object type doesn't
 // require synchronizing this schema with the drizzle enum by hand.
@@ -139,6 +139,10 @@ async function checkUserSearchRateLimit(userId: string): Promise<boolean> {
     ...rateLimit.RATE_LIMITS.search,
   });
   return rl.ok;
+}
+
+interface ObjectActionState extends ActionState {
+  undoChangeId?: string;
 }
 
 export async function searchObjectsAction(input: unknown): Promise<{
@@ -281,12 +285,9 @@ export async function loadObjectRowsAction(input: unknown): Promise<{
     const parsedFilters = parseWorkFilters(parsed.data.filters ?? {}, {
       taskCategoriesEnabled: getEnv().TASK_CATEGORY_UI_ENABLED,
     });
-    const contextualTaskFilter = Boolean(parsedFilters.category || parsedFilters.project);
-    const filters = {
-      ...objectListFilterFromWorkFilters(parsedFilters, { timezone: settings.defaultTimezone }),
-      ...(contextualTaskFilter && !parsedFilters.type ? { type: 'task' as const } : {}),
-      archived: false,
-    } satisfies objects.ObjectListFilter;
+    const filters = objectIndexFilterFromWorkFilters(parsedFilters, {
+      timezone: settings.defaultTimezone,
+    });
     const page = await loadObjectRowsPage(r.scope.objects, parsed.data.cursor ?? null, filters);
     const pinState = await r.scope.pins.isPinnedMany(
       page.rows.map((row) => ({ kind: 'object' as const, key: row.id })),
@@ -327,6 +328,7 @@ const createObjectSchema = z.object({
   ownerUserId: uuidSchema.nullable().optional(),
   assigneeUserId: uuidSchema.nullable().optional(),
   dueAt: z.iso.datetime().nullable().optional(),
+  plannedDate: z.iso.date().nullable().optional(),
   parentObjectId: uuidSchema.nullable().optional(),
 });
 
@@ -345,6 +347,7 @@ export async function createObjectAction(input: unknown): Promise<ObjectActionSt
         ownerUserId: parsed.data.ownerUserId ?? null,
         assigneeUserId: parsed.data.assigneeUserId ?? null,
         dueAt: parsed.data.dueAt ? new Date(parsed.data.dueAt) : null,
+        ...(parsed.data.plannedDate !== undefined ? { plannedDate: parsed.data.plannedDate } : {}),
         parentObjectId: parsed.data.parentObjectId ?? null,
         actor: { kind: 'user', userId: r.userId },
       });
@@ -376,6 +379,7 @@ const updateObjectSchema = z.object({
   ownerUserId: uuidSchema.nullable().optional(),
   assigneeUserId: uuidSchema.nullable().optional(),
   dueAt: z.iso.datetime().nullable().optional(),
+  plannedDate: z.iso.date().nullable().optional(),
   aliases: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
 });
 
@@ -607,15 +611,7 @@ export async function updateObjectMetadataAction(input: unknown): Promise<Object
   });
 }
 
-const identityFacetKindSchema = z.enum([
-  'email',
-  'phone',
-  'telegram',
-  'slack',
-  'github',
-  'timeline_user',
-  'other',
-]);
+const identityFacetKindSchema = z.enum(IDENTITY_FACET_KINDS);
 
 export async function createIdentityFacetAction(input: unknown): Promise<ObjectActionState> {
   return runSentryServerAction('create_identity_facet', async () => {
@@ -1140,7 +1136,7 @@ export async function repairObjectMemoryAction(input: unknown): Promise<ObjectAc
 const relationshipSchema = z.object({
   fromEntityId: uuidSchema,
   toEntityId: uuidSchema,
-  kind: z.enum(['parent', 'child', 'related', 'blocks', 'blocked_by', 'duplicate_of']),
+  kind: z.enum(RELATIONSHIP_KINDS),
 });
 
 export async function addRelationshipAction(input: unknown): Promise<ObjectActionState> {

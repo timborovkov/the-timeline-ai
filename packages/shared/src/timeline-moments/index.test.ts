@@ -320,7 +320,7 @@ describe('shared timeline moments projection', () => {
 
   it('creates bounded lookup plans for moment ids with source and time context', () => {
     const workflow = timelineMomentLookupPlan(
-      'moment:integration:github:workflow_run:timborovkov/audit-ai:CI:main:2026-06-27',
+      'moment:integration:github:workflow_run:example-org/cedar-ai:CI:main:2026-06-27',
     );
     const telegram = timelineMomentLookupPlan('moment:telegram:chat-a:2026-06-27:16:00');
 
@@ -330,7 +330,7 @@ describe('shared timeline moments projection', () => {
     expect(workflow?.metadataPredicates).toEqual([
       { path: ['provider'], equals: 'github' },
       { path: ['github', 'type'], equals: 'workflow_run' },
-      { path: ['github', 'repo'], equals: 'timborovkov/audit-ai' },
+      { path: ['github', 'repo'], equals: 'example-org/cedar-ai' },
       { path: ['github', 'head_branch'], equals: 'main' },
     ]);
     expect(workflow?.metadataPredicateGroups).toEqual([
@@ -394,13 +394,13 @@ describe('shared timeline moments projection', () => {
       ],
     });
     expect(
-      timelineMomentLookupPlan('moment:integration:github:pr:timborovkov/audit-ai:292'),
+      timelineMomentLookupPlan('moment:integration:github:pr:example-org/cedar-ai:292'),
     ).toMatchObject({
       source: 'integration',
       limit: 300,
       metadataPredicates: [
         { path: ['provider'], equals: 'github' },
-        { path: ['github', 'repo'], equals: 'timborovkov/audit-ai' },
+        { path: ['github', 'repo'], equals: 'example-org/cedar-ai' },
         { path: ['github', 'pr_number'], equals: '292' },
       ],
     });
@@ -434,14 +434,14 @@ describe('shared timeline moments projection', () => {
         event({
           id: 'workflow-a',
           source: 'integration',
-          contentText: 'GitHub workflow "CI" #1603 on timborovkov/audit-ai success',
+          contentText: 'GitHub workflow "CI" #1603 on example-org/cedar-ai success',
           occurredAt: '2026-06-27T18:32:00.000Z',
           sourceMetadata: {
             provider: 'github',
             event_type: 'workflow_run.success',
             github: {
               type: 'workflow_run',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               head_branch: 'main',
             },
           },
@@ -449,14 +449,14 @@ describe('shared timeline moments projection', () => {
         event({
           id: 'workflow-b',
           source: 'integration',
-          contentText: 'GitHub workflow "CI" #1602 on timborovkov/audit-ai success',
+          contentText: 'GitHub workflow "CI" #1602 on example-org/cedar-ai success',
           occurredAt: '2026-06-27T18:08:00.000Z',
           sourceMetadata: {
             provider: 'github',
             event_type: 'workflow_run.success',
             github: {
               type: 'workflow_run',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               head_branch: 'main',
             },
           },
@@ -473,7 +473,7 @@ describe('shared timeline moments projection', () => {
       eventClass: 'pulse',
       visualWeight: 'pulse',
       sourceLabel: 'GitHub',
-      title: 'CI passed on timborovkov/audit-ai · main',
+      title: 'CI passed on example-org/cedar-ai · main',
       evidenceSummary: { rawEventCount: 1 },
       grouping: { strategy: 'identical_notice_window' },
     });
@@ -489,14 +489,14 @@ describe('shared timeline moments projection', () => {
           id: 'pr-update',
           source: 'integration',
           contentText:
-            'GitHub PR timborovkov/audit-ai#292 updated: Fix scoping tie-out extraction and timeline grouping',
+            'GitHub PR example-org/cedar-ai#292 updated: Group sample rows by display category',
           occurredAt: '2026-06-27T18:26:00.000Z',
           sourceMetadata: {
             provider: 'github',
             event_type: 'pr.updated',
             github: {
               type: 'pull_request',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               number: 292,
             },
           },
@@ -504,14 +504,14 @@ describe('shared timeline moments projection', () => {
         event({
           id: 'pr-review',
           source: 'integration',
-          contentText: 'GitHub PR timborovkov/audit-ai#292 review (COMMENTED)',
+          contentText: 'GitHub PR example-org/cedar-ai#292 review (COMMENTED)',
           occurredAt: '2026-06-27T18:25:00.000Z',
           sourceMetadata: {
             provider: 'github',
             event_type: 'pr.review.commented',
             github: {
               type: 'review',
-              repo: 'timborovkov/audit-ai',
+              repo: 'example-org/cedar-ai',
               pr_number: 292,
               state: 'commented',
             },
@@ -524,11 +524,11 @@ describe('shared timeline moments projection', () => {
 
     expect(moments).toHaveLength(1);
     expect(moments[0]).toMatchObject({
-      id: 'moment:integration:github:pr:timborovkov/audit-ai:292',
+      id: 'moment:integration:github:pr:example-org/cedar-ai:292',
       kind: 'code_review',
       eventClass: 'work_record',
       visualWeight: 'record',
-      title: 'PR #292 updated: Fix scoping tie-out extraction and timeline grouping',
+      title: 'PR #292 updated: Group sample rows by display category',
       evidenceSummary: { rawEventCount: 2 },
     });
     expect(moments[0]?.rawEvents.map((rawEvent) => rawEvent.id)).toEqual([

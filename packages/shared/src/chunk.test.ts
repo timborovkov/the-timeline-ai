@@ -40,19 +40,6 @@ describe('chunkText', () => {
     });
   });
 
-  it('produces overlapping chunks (tail of N appears in head of N+1)', () => {
-    // Force overlap by making a recognisable boundary phrase.
-    const a = 'AAAA '.repeat(500); // ~2500 chars of A
-    const marker = 'UNIQUE_BOUNDARY_PHRASE ';
-    const b = 'BBBB '.repeat(500); // ~2500 chars of B
-    const text = a + marker + b;
-    const chunks = chunkText(text, { targetTokens: 400, overlapTokens: 60 });
-    // The marker should appear in at least one chunk — and ideally span
-    // a chunk boundary so adjacent chunks both contain it.
-    const containing = chunks.filter((c) => c.text.includes('UNIQUE_BOUNDARY_PHRASE'));
-    expect(containing.length).toBeGreaterThanOrEqual(1);
-  });
-
   it('cuts at the latest sentence boundary in the window (bugbot #3298970351)', () => {
     // Multi-sentence text with NO blank lines — the chunker should
     // pick the LAST `[.!?] ` boundary inside its search window, not

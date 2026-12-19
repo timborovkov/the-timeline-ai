@@ -30,7 +30,7 @@ const TEAM_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_TEAM_ID = '22222222-2222-4222-8222-222222222222';
 const OWNER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const OLD_CHAT_ID = -123456;
-const NEW_CHAT_ID = -1004317012921;
+const NEW_CHAT_ID = -1009000000012;
 
 async function seed(pg: PGlite): Promise<void> {
   await pg.exec(`
@@ -52,7 +52,7 @@ async function seed(pg: PGlite): Promise<void> {
 describe('telegram chat migration helpers', () => {
   it('parses migrate_to_chat_id from the Telegram 400 body', () => {
     const body =
-      '400 {"ok":false,"error_code":400,"description":"Bad Request: group chat was upgraded to a supergroup chat","parameters":{"migrate_to_chat_id":-1004317012921}}';
+      '400 {"ok":false,"error_code":400,"description":"Bad Request: group chat was upgraded to a supergroup chat","parameters":{"migrate_to_chat_id":-1009000000012}}';
     expect(parseTelegramMigratedChatId(body)).toBe(NEW_CHAT_ID);
     expect(
       telegramMigratedChatId(

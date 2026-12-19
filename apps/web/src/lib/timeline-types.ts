@@ -1,4 +1,4 @@
-import type { TimelineCapturedFile } from '@/lib/timeline-captured-files';
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import type { EventSource, SearchEventArtifactCluster } from '@timeline/shared/team-scope';
 import type {
   ImpactItem,
@@ -7,6 +7,9 @@ import type {
   TimelineMomentsPageVersion,
   TimelineMomentDto,
 } from '@timeline/shared/timeline-moments';
+import type { TimelineMomentHeader } from '@timeline/shared/timeline-moments/header';
+
+import type { TimelineCapturedFile } from '@/lib/timeline-captured-files';
 
 export type TimelineArtifactCluster = SearchEventArtifactCluster;
 export type WebTimelineMomentDto = TimelineMomentDto<TimelineEvent, TimelineArtifactCluster>;
@@ -16,8 +19,11 @@ export interface TimelinePage {
   groupingVersion?: TimelineGroupingVersion;
   mode?: 'moments' | 'events';
   moments?: WebTimelineMomentDto[];
+  /** Materialized moment headers; Moments mode loads each moment's events on expand. */
+  headers?: TimelineMomentHeader[];
+  /** The deep-linked moment, when it is visible to the viewer. */
+  focusedMomentId?: string | null;
   pinnedMomentIds?: string[];
-  rawEventsById?: Record<string, TimelineEvent>;
   diagnostics?: {
     mode: 'moments' | 'events';
     scannedPageCount: number;
@@ -51,8 +57,21 @@ export interface TimelineEvent {
   contentAudioUrl: string | null;
   occurredAt: string;
   createdAt: string;
-  visibility: 'private' | 'team' | 'specific_users';
+  visibility: EventVisibility;
   visibilityUserIds: string[] | null;
   visibilityOwnerUserId: string | null;
   sourceMetadata: unknown;
+}
+
+/** A moment's member events, loaded when its row expands. */
+export interface TimelineMomentEventsPayload {
+  momentId: string;
+  items: TimelineEvent[];
+  /** True when the moment holds more events than were returned. */
+  truncated: boolean;
+  authors: Record<string, { id: string; name: string | null; email: string }>;
+  audioUrls: Record<string, string>;
+  impactItems: Record<string, ImpactItem[]>;
+  artifactClusters: Record<string, TimelineArtifactCluster>;
+  capturedFiles: Record<string, TimelineCapturedFile[]>;
 }

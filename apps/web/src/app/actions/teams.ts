@@ -10,6 +10,7 @@ import {
   telegramChatBindings,
   users,
 } from '@timeline/db';
+import { isFullMemberRole, type TeamRole } from '@timeline/db/contracts/workspace-access';
 import { createOwnedWorkspace } from '@timeline/shared/agent-provisioning';
 import {
   assertTeamMemberSeatCapacity,
@@ -19,6 +20,8 @@ import {
 import { getEnv } from '@timeline/shared/env';
 import {
   addTeamDigestDestination,
+  DEFAULT_UPDATE_KEY,
+  getDigestPreference,
   parseAddDigestDestinationInput,
   removeTeamDigestDestination,
   sendMessage,
@@ -33,6 +36,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
+import { resolveScope } from '@/lib/action-scope';
 import {
   ACTIVE_TEAM_COOKIE,
   activeTeamCookieOptions,
@@ -40,15 +44,19 @@ import {
   serializeActiveTeamCookie,
 } from '@/lib/active-team';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
+import { auth, getRequestIdentity } from '@/lib/auth';
 import { CONNECTIONS_HREF, CONNECTIONS_LEGACY_HREF } from '@/lib/connections';
 import { db } from '@/lib/db';
+import { hashInviteToken } from '@/lib/invite-token';
 import { safeMarkOnboardingStep } from '@/lib/onboarding';
 import { changeMemberRole, removeMember } from '@/lib/platform-membership';
+import { requireRedisQueue } from '@/lib/queue';
 import { runSentryServerAction } from '@/lib/sentry-action';
 import { reportCaughtError } from '@/lib/sentry-report';
 import { getSiteUrl } from '@/lib/site-url';
+import { applyTeamRename, teamDisplayNameSchema } from '@/lib/team-rename';
 import { normalizeTimezone } from '@/lib/timezones';
+import { enqueueNextConfiguredUpdate } from '@/lib/update-scheduling';
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -58,7 +66,7 @@ const createTeamSchema = z.object({
 });
 const renameTeamSchema = z.object({
   teamId: z.uuid(),
-  name: z.string().trim().min(1).max(80),
+  name: teamDisplayNameSchema,
 });
 const updateTeamTimezoneSchema = z.object({
   timezone: z.string().trim().min(1).max(100),
@@ -73,45 +81,53 @@ export async function createTeamAction(
   _prev: CreateTeamState,
   formData: FormData,
 ): Promise<CreateTeamState> {
-  return runSentryServerAction('create_team', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
+  return runSentryServerAction(
+    'create_team',
+    async () => {
+      const session = await auth();
+      if (!session?.user) return { error: 'Not signed in' };
 
-    const parsed = createTeamSchema.safeParse({
-      name: formData.get('name'),
-      timezone: formData.get('timezone') ?? undefined,
-    });
-    if (!parsed.success) return { error: 'Invalid team name' };
-    const defaultTimezone = normalizeTimezone(parsed.data.timezone);
+      const parsed = createTeamSchema.safeParse({
+        name: formData.get('name'),
+        timezone: formData.get('timezone') ?? undefined,
+      });
+      if (!parsed.success) return { error: 'Invalid team name' };
+      const defaultTimezone = normalizeTimezone(parsed.data.timezone);
 
-    let teamId: string;
-    try {
-      const result = await db.transaction((tx) =>
-        createOwnedWorkspace(tx, {
-          ownerId: session.user.id,
-          name: parsed.data.name,
-          timezone: defaultTimezone,
-        }),
+      let teamId: string;
+      try {
+        const result = await db.transaction((tx) =>
+          createOwnedWorkspace(tx, {
+            ownerId: session.user.id,
+            name: parsed.data.name,
+            timezone: defaultTimezone,
+          }),
+        );
+        teamId = result.team.id;
+      } catch (err) {
+        reportCaughtError(err, { surface: 'server_action', operation: 'create_team' });
+        return { error: 'Failed to create team' };
+      }
+
+      const cookieStore = await cookies();
+      cookieStore.set(
+        ACTIVE_TEAM_COOKIE,
+        serializeActiveTeamCookie(teamId),
+        activeTeamCookieOptions(),
       );
-      teamId = result.team.id;
-    } catch (err) {
-      reportCaughtError(err, { surface: 'server_action', operation: 'create_team' });
-      return { error: 'Failed to create team' };
-    }
-
-    const cookieStore = await cookies();
-    cookieStore.set(
-      ACTIVE_TEAM_COOKIE,
-      serializeActiveTeamCookie(teamId),
-      activeTeamCookieOptions(),
-    );
-    trackProductEventBestEffort({ kind: 'user', userId: session.user.id, teamId }, 'team_created', {
-      source: 'manual',
-    });
-    revalidatePath('/app');
-    revalidatePath('/onboarding');
-    redirect('/onboarding');
-  });
+      trackProductEventBestEffort(
+        { kind: 'user', userId: session.user.id, teamId },
+        'team_created',
+        {
+          source: 'manual',
+        },
+      );
+      revalidatePath('/app');
+      revalidatePath('/onboarding');
+      redirect('/onboarding');
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
 export interface RenameTeamState {
@@ -133,40 +149,14 @@ export async function renameTeamAction(
     });
     if (!parsed.success) return { error: 'Invalid team name' };
 
-    const scope = withTeam(db, parsed.data.teamId, session.user.id);
-    try {
-      await scope.requireMembership('admin');
-    } catch (err) {
-      reportCaughtError(err, { surface: 'server_action', operation: 'rename_team_auth' });
-      return { error: 'Only admins can rename a team' };
-    }
+    const result = await applyTeamRename({
+      teamId: parsed.data.teamId,
+      userId: session.user.id,
+      name: parsed.data.name,
+    });
+    if ('error' in result) return { error: result.error };
+    if (!result.changed) return { ok: true };
 
-    let changed: boolean;
-    try {
-      changed = await db.transaction(async (tx) => {
-        const updated = await tx
-          .update(teams)
-          .set({ name: parsed.data.name })
-          .where(and(eq(teams.id, parsed.data.teamId), ne(teams.name, parsed.data.name)))
-          .returning({ id: teams.id });
-        if (!updated[0]) return false;
-        await tx.insert(auditLog).values({
-          teamId: parsed.data.teamId,
-          actorUserId: session.user.id,
-          action: 'settings.change',
-          targetType: 'team',
-          targetId: parsed.data.teamId,
-          targetVisibility: 'team',
-          metadata: { setting: 'team.name' },
-        });
-        return true;
-      });
-    } catch (err) {
-      reportCaughtError(err, { surface: 'server_action', operation: 'rename_team' });
-      return { error: 'Failed to rename team' };
-    }
-
-    if (!changed) return { ok: true };
     trackProductEventBestEffort(
       { kind: 'user', userId: session.user.id, teamId: parsed.data.teamId },
       'team_management_action_completed',
@@ -187,6 +177,7 @@ export interface InboundEmailWhitelistState {
 export interface DigestPreferenceState {
   error?: string;
   ok?: boolean;
+  retryScheduleTeamId?: string;
 }
 
 export interface DigestDestinationState {
@@ -197,6 +188,7 @@ export interface DigestDestinationState {
 export interface TeamTimezoneState {
   error?: string;
   ok?: boolean;
+  retryScheduleTeamId?: string;
 }
 
 function parseSenderWhitelist(raw: FormDataEntryValue | null): string[] | null {
@@ -225,10 +217,9 @@ export async function updateInboundEmailWhitelistAction(
   formData: FormData,
 ): Promise<InboundEmailWhitelistState> {
   return runSentryServerAction('update_inbound_email_whitelist', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
+    const { scope, teamId, userId } = got;
 
     const enabled = formData.get('enabled') === 'on';
     const rawSenders = formData.get('senders');
@@ -237,7 +228,6 @@ export async function updateInboundEmailWhitelistAction(
       : parseDisabledSenderWhitelist(rawSenders);
     if (!whitelist) return { error: 'Enter valid email addresses only' };
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     try {
       await scope.requireMembership('admin');
     } catch (err) {
@@ -259,7 +249,7 @@ export async function updateInboundEmailWhitelistAction(
           })
           .where(
             and(
-              eq(teams.id, active.teamId),
+              eq(teams.id, teamId),
               or(
                 ne(teams.inboundSenderWhitelistEnabled, enabled),
                 sql<boolean>`${teams.inboundSenderWhitelist} IS DISTINCT FROM ${JSON.stringify(whitelist)}::jsonb`,
@@ -269,11 +259,11 @@ export async function updateInboundEmailWhitelistAction(
           .returning({ id: teams.id });
         if (!updated[0]) return false;
         await tx.insert(auditLog).values({
-          teamId: active.teamId,
-          actorUserId: session.user.id,
+          teamId,
+          actorUserId: userId,
           action: 'settings.change',
           targetType: 'team',
-          targetId: active.teamId,
+          targetId: teamId,
           targetVisibility: 'team',
           metadata: {
             setting: 'team.inbound_sender_whitelist',
@@ -293,7 +283,7 @@ export async function updateInboundEmailWhitelistAction(
 
     if (!changed) return { ok: true };
     trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
+      { kind: 'user', userId, teamId },
       'team_management_action_completed',
       { action: 'settings_update' },
     );
@@ -307,28 +297,50 @@ export async function updateInboundEmailWhitelistAction(
 }
 
 export async function updateDigestPreferenceAction(
-  _prev: DigestPreferenceState,
+  previous: DigestPreferenceState,
   formData: FormData,
 ): Promise<DigestPreferenceState> {
   return runSentryServerAction('update_digest_preference', async () => {
-    const session = await auth();
+    const { session, impersonation } = await getRequestIdentity();
+    if (impersonation) return { error: 'Exit impersonation to manage updates.' };
     if (!session?.user) return { error: 'Not signed in' };
     const { active } = await resolveActiveTeam(session.user.id);
     if (!active) return { error: 'No active team' };
 
     const scope = withTeam(db, active.teamId, session.user.id);
+    let role: string;
     try {
-      await scope.requireMembership();
+      role = await scope.requireMembership();
     } catch (err) {
       reportCaughtError(err, { surface: 'server_action', operation: 'digest_preference_auth' });
       return { error: 'You are not a member of this team' };
     }
 
-    const enabled = formData.get('dailyDigestEnabled') === 'on';
+    const retry = formData.get('intent') === 'retry-scheduling';
+    if (retry && previous.retryScheduleTeamId !== active.teamId)
+      return { error: 'Reopen the digest settings to retry scheduling.' };
+    const enabled = retry || formData.get('dailyDigestEnabled') === 'on';
+    if (!retry && isFullMemberRole(role)) {
+      const { schedule } = await scope.updates.current(DEFAULT_UPDATE_KEY);
+      if (schedule) {
+        if (schedule.settings.enabled === enabled) return { ok: true };
+        await scope.updates.save(DEFAULT_UPDATE_KEY, { ...schedule.settings, enabled });
+        await safeMarkOnboardingStep(scope, 'daily_digest');
+        trackProductEventBestEffort(
+          { kind: 'user', userId: session.user.id, teamId: active.teamId },
+          'team_management_action_completed',
+          { action: 'settings_update' },
+        );
+        revalidatePath('/app');
+        revalidatePath('/app/updates');
+        return { ok: true };
+      }
+    }
     const existing = await db
       .select({
         id: messagePreferences.id,
         dailyDigestEnabled: messagePreferences.dailyDigestEnabled,
+        updateOptions: messagePreferences.updateOptions,
       })
       .from(messagePreferences)
       .where(
@@ -340,33 +352,53 @@ export async function updateDigestPreferenceAction(
       .limit(1);
 
     const preference = existing[0];
-    const changed = preference ? preference.dailyDigestEnabled !== enabled : !enabled;
-    if (!changed) return { ok: true };
+    const configured = Boolean(preference?.updateOptions) && isFullMemberRole(role);
+    if (retry && (!preference?.dailyDigestEnabled || !configured))
+      return { error: 'There is no active update schedule to retry.' };
+    const changed = !retry && (preference ? preference.dailyDigestEnabled !== enabled : !enabled);
 
-    if (preference) {
-      await db
-        .update(messagePreferences)
-        .set({ dailyDigestEnabled: enabled, updatedAt: new Date() })
-        .where(eq(messagePreferences.id, preference.id));
-    } else {
-      const calendarSettings = await scope.calendar.getCalendarSettings();
-      await db.insert(messagePreferences).values({
-        teamId: active.teamId,
-        userId: session.user.id,
-        dailyDigestEnabled: enabled,
-        dailyDigestHour: 12,
-        timezone: calendarSettings.defaultTimezone,
-      });
+    if (changed) {
+      if (preference) {
+        await db
+          .update(messagePreferences)
+          .set({ dailyDigestEnabled: enabled, updatedAt: new Date() })
+          .where(eq(messagePreferences.id, preference.id));
+      } else {
+        const calendarSettings = await scope.calendar.getCalendarSettings();
+        await db.insert(messagePreferences).values({
+          teamId: active.teamId,
+          userId: session.user.id,
+          dailyDigestEnabled: enabled,
+          dailyDigestHour: 12,
+          timezone: calendarSettings.defaultTimezone,
+        });
+      }
+
+      await safeMarkOnboardingStep(scope, 'daily_digest');
+      trackProductEventBestEffort(
+        { kind: 'user', userId: session.user.id, teamId: active.teamId },
+        'team_management_action_completed',
+        { action: 'settings_update' },
+      );
+      revalidatePath('/app');
+      revalidatePath('/app/team');
     }
 
-    await safeMarkOnboardingStep(scope, 'daily_digest');
-    trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
-      'team_management_action_completed',
-      { action: 'settings_update' },
-    );
-    revalidatePath('/app');
-    revalidatePath('/app/team');
+    if (enabled && configured) {
+      try {
+        const recipient = { teamId: active.teamId, userId: session.user.id };
+        await enqueueNextConfiguredUpdate(
+          { ...recipient, email: session.user.email ?? '' },
+          await getDigestPreference({ db, ...recipient }),
+        );
+      } catch (error) {
+        reportCaughtError(error, {
+          surface: 'server_action',
+          operation: 'queue_digest_preference',
+        });
+        return { ok: true, retryScheduleTeamId: active.teamId };
+      }
+    }
     return { ok: true };
   });
 }
@@ -436,12 +468,10 @@ export async function addDigestDestinationAction(
   formData: FormData,
 ): Promise<DigestDestinationState> {
   return runSentryServerAction('add_digest_destination', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
+    const { scope, teamId, userId } = got;
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     try {
       await scope.requireMembership('admin');
     } catch (err) {
@@ -458,23 +488,23 @@ export async function addDigestDestinationAction(
     });
     if (!parsed.ok) return { error: parsed.error };
 
-    const unavailable = await assertDigestDestinationAvailable(active.teamId, parsed.value);
+    const unavailable = await assertDigestDestinationAvailable(teamId, parsed.value);
     if (unavailable) return { error: unavailable };
 
     const result = await addTeamDigestDestination({
       db,
-      teamId: active.teamId,
-      createdByUserId: session.user.id,
+      teamId,
+      createdByUserId: userId,
       destination: parsed.value,
     });
     if ('error' in result) return { error: result.error };
 
     await db.insert(auditLog).values({
-      teamId: active.teamId,
-      actorUserId: session.user.id,
+      teamId,
+      actorUserId: userId,
       action: 'settings.change',
       targetType: 'team',
-      targetId: active.teamId,
+      targetId: teamId,
       targetVisibility: 'team',
       metadata: {
         setting: 'team.digest.destination.add',
@@ -484,7 +514,7 @@ export async function addDigestDestinationAction(
     });
 
     trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
+      { kind: 'user', userId, teamId },
       'team_management_action_completed',
       { action: 'settings_update' },
     );
@@ -499,12 +529,10 @@ export async function removeDigestDestinationAction(
   formData: FormData,
 ): Promise<DigestDestinationState> {
   return runSentryServerAction('remove_digest_destination', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
+    const got = await resolveScope();
+    if (!got.ok) return { error: got.error };
+    const { scope, teamId, userId } = got;
 
-    const scope = withTeam(db, active.teamId, session.user.id);
     try {
       await scope.requireMembership('admin');
     } catch (err) {
@@ -522,17 +550,17 @@ export async function removeDigestDestinationAction(
 
     const removed = await removeTeamDigestDestination({
       db,
-      teamId: active.teamId,
+      teamId,
       destinationId,
     });
     if (!removed) return { error: 'That digest destination was already removed.' };
 
     await db.insert(auditLog).values({
-      teamId: active.teamId,
-      actorUserId: session.user.id,
+      teamId,
+      actorUserId: userId,
       action: 'settings.change',
       targetType: 'team',
-      targetId: active.teamId,
+      targetId: teamId,
       targetVisibility: 'team',
       metadata: {
         setting: 'team.digest.destination.remove',
@@ -541,7 +569,7 @@ export async function removeDigestDestinationAction(
     });
 
     trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
+      { kind: 'user', userId, teamId },
       'team_management_action_completed',
       { action: 'settings_update' },
     );
@@ -551,13 +579,28 @@ export async function removeDigestDestinationAction(
   });
 }
 
+async function queueWorkspaceUpdates(teamId: string): Promise<TeamTimezoneState> {
+  try {
+    const queue = await requireRedisQueue();
+    await queue.enqueueWorkspaceUpdateReschedule(teamId);
+  } catch (error) {
+    reportCaughtError(error, {
+      surface: 'server_action',
+      operation: 'queue_updates_after_timezone_change',
+    });
+    return { ok: true, retryScheduleTeamId: teamId };
+  }
+  return { ok: true };
+}
+
 export async function updateTeamTimezoneAction(
-  _prev: TeamTimezoneState,
+  previous: TeamTimezoneState,
   formData: FormData,
 ): Promise<TeamTimezoneState> {
   return runSentryServerAction('update_team_timezone', async () => {
-    const session = await auth();
+    const { session, impersonation } = await getRequestIdentity();
     if (!session?.user) return { error: 'Not signed in' };
+    if (impersonation) return { error: 'Exit impersonation to update the team timezone.' };
     const { active } = await resolveActiveTeam(session.user.id);
     if (!active) return { error: 'No active team' };
 
@@ -575,6 +618,11 @@ export async function updateTeamTimezoneAction(
       reportCaughtError(err, { surface: 'server_action', operation: 'update_team_timezone_auth' });
       return { error: 'Only admins can update team timezone' };
     }
+
+    const retry = formData.get('intent') === 'retry-scheduling';
+    if (retry && previous.retryScheduleTeamId !== active.teamId)
+      return { error: 'Reopen the team timezone settings to retry scheduling.' };
+    if (retry) return queueWorkspaceUpdates(active.teamId);
 
     try {
       const current = await scope.calendar.getCalendarSettings();
@@ -626,7 +674,7 @@ export async function updateTeamTimezoneAction(
     revalidatePath('/app/meetings');
     revalidatePath('/app/timeline');
     revalidatePath('/app/approvals');
-    return { ok: true };
+    return queueWorkspaceUpdates(active.teamId);
   });
 }
 
@@ -654,6 +702,7 @@ interface InviteDeliveryInput {
   email: string;
   role: 'admin' | 'member';
   token: string;
+  tokenHash: string;
   expiresAt: Date;
   teamName: string;
   inviterName: string;
@@ -679,322 +728,345 @@ async function deliverInviteEmail(input: InviteDeliveryInput): Promise<InviteSta
       db,
       teamId: input.teamId,
       userId: input.inviterUserId,
-      dedupeKey: `team_invite:${input.id}:${input.token}`,
+      dedupeKey: `team_invite:${input.id}:${input.tokenHash}`,
       metadata: { inviteId: input.id, role: input.role },
     },
   );
-  if (result.ok && !result.skipped) {
-    await db
-      .update(teamInvites)
-      .set({ sendStatus: 'sent', sendError: null, lastSentAt: new Date() })
-      .where(eq(teamInvites.id, input.id));
-    return { inviteUrl: url, sendStatus: 'sent' };
-  }
-  if (result.ok && result.skipped) {
-    return { inviteUrl: url };
-  }
-  const sendError = result.error ?? 'Failed to send invite email';
-  await db
+  const sendStatus = result.ok ? (result.skipped ? 'pending' : 'sent') : 'failed';
+  const sendError = result.ok ? null : (result.error ?? 'Failed to send invite email');
+  const [current] = await db
     .update(teamInvites)
-    .set({ sendStatus: 'failed', sendError, lastSentAt: new Date() })
-    .where(eq(teamInvites.id, input.id));
-  return { inviteUrl: url, sendStatus: 'failed', sendError };
+    .set({ sendStatus, sendError, lastSentAt: sendStatus === 'pending' ? null : new Date() })
+    .where(
+      and(
+        eq(teamInvites.id, input.id),
+        eq(teamInvites.teamId, input.teamId),
+        eq(teamInvites.tokenHash, input.tokenHash),
+        isNull(teamInvites.acceptedAt),
+        isNull(teamInvites.revokedAt),
+      ),
+    )
+    .returning({ id: teamInvites.id });
+  if (!current) return { error: 'This invite changed. Refresh to see its current status.' };
+  return { inviteUrl: url, sendStatus, ...(sendError ? { sendError } : {}) };
 }
 
 export async function inviteMemberAction(
   _prev: InviteState,
   formData: FormData,
 ): Promise<InviteState> {
-  return runSentryServerAction('invite_member', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
+  return runSentryServerAction(
+    'invite_member',
+    async () => {
+      const got = await resolveScope();
+      if (!got.ok) return { error: got.error };
+      const { scope, teamId, userId } = got;
 
-    const parsed = inviteSchema.safeParse({
-      email: formData.get('email'),
-      role: formData.get('role') ?? 'member',
-    });
-    if (!parsed.success) return { error: 'Invalid email' };
-
-    const scope = withTeam(db, active.teamId, session.user.id);
-    let callerRole: 'owner' | 'admin' | 'member';
-    try {
-      callerRole = await scope.requireMembership('admin');
-      if (parsed.data.role === 'admin' && callerRole !== 'owner') {
-        return { error: 'Only owners can invite admins' };
-      }
-    } catch (err) {
-      reportCaughtError(err, { surface: 'server_action', operation: 'invite_member_auth' });
-      return { error: 'Only admins can invite' };
-    }
-
-    const token = randomToken(24);
-    const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
-    const inviterName = session.user.name ?? session.user.email ?? 'A teammate';
-    let delivery: InviteDeliveryInput;
-    try {
-      delivery = await db.transaction(async (tx) => {
-        const activeMembers = await tx
-          .select({ userId: teamMembers.userId })
-          .from(users)
-          .innerJoin(teamMembers, eq(teamMembers.userId, users.id))
-          .where(
-            and(
-              eq(teamMembers.teamId, active.teamId),
-              isNull(teamMembers.removedAt),
-              sql`lower(${users.email}) = ${parsed.data.email}`,
-            ),
-          )
-          .limit(1);
-        if (activeMembers[0]) throw new Error('already-member');
-
-        const openInvites = await tx
-          .select({
-            id: teamInvites.id,
-            role: teamInvites.role,
-            expiresAt: teamInvites.expiresAt,
-          })
-          .from(teamInvites)
-          .where(
-            and(
-              eq(teamInvites.teamId, active.teamId),
-              sql`lower(${teamInvites.email}) = ${parsed.data.email}`,
-              isNull(teamInvites.acceptedAt),
-              isNull(teamInvites.revokedAt),
-            ),
-          )
-          .limit(1)
-          .for('update');
-        const existing = openInvites[0];
-        if (existing?.role === 'admin' && callerRole !== 'owner') {
-          throw new Error('admin-invite-owned-by-owner');
-        }
-        await assertTeamMemberSeatCapacity({
-          db: tx as unknown as typeof db,
-          teamId: active.teamId,
-          additionalSeats: !existing || expiredInviteNeedsSeat(existing.expiresAt) ? 1 : 0,
-        });
-        const rows = existing
-          ? await tx
-              .update(teamInvites)
-              .set({
-                role: parsed.data.role,
-                token,
-                invitedByUserId: session.user.id,
-                expiresAt,
-                sendStatus: 'pending',
-                sendError: null,
-                lastSentAt: null,
-              })
-              .where(eq(teamInvites.id, existing.id))
-              .returning({ id: teamInvites.id })
-          : await tx
-              .insert(teamInvites)
-              .values({
-                teamId: active.teamId,
-                email: parsed.data.email,
-                role: parsed.data.role,
-                token,
-                invitedByUserId: session.user.id,
-                expiresAt,
-                sendStatus: 'pending',
-              })
-              .returning({ id: teamInvites.id });
-        const id = rows[0]?.id;
-        if (!id) throw new Error('invite-write-failed');
-        await tx.insert(auditLog).values({
-          teamId: active.teamId,
-          actorUserId: session.user.id,
-          action: 'settings.change',
-          targetType: 'team',
-          targetId: active.teamId,
-          targetVisibility: 'team',
-          metadata: {
-            setting: existing ? 'team.invite_updated' : 'team.invite',
-            inviteId: id,
-            role: parsed.data.role,
-          },
-        });
-        return {
-          id,
-          teamId: active.teamId,
-          inviterUserId: session.user.id,
-          email: parsed.data.email,
-          role: parsed.data.role,
-          token,
-          expiresAt,
-          teamName: active.teamName,
-          inviterName,
-        };
+      const parsed = inviteSchema.safeParse({
+        email: formData.get('email'),
+        role: formData.get('role') ?? 'member',
       });
-    } catch (err) {
-      if (err instanceof Error && err.message === 'already-member') {
-        return {
-          error: 'This person is already a member. Change their role from the members list.',
-        };
-      }
-      if (err instanceof Error && err.message === 'admin-invite-owned-by-owner') {
-        return { error: 'Only owners can change an admin invite for this email.' };
-      }
-      if (isBillingAdmissionError(err)) {
-        return {
-          error:
-            'This plan’s member limit is reached. Add a payment method or choose a larger plan to invite more people.',
-        };
-      }
-      reportCaughtError(err, { surface: 'server_action', operation: 'invite_member' });
-      return { error: 'Failed to create invite' };
-    }
+      if (!parsed.success) return { error: 'Invalid email' };
 
-    trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
-      'team_management_action_completed',
-      { action: 'invite_create' },
-    );
-    const result = await deliverInviteEmail(delivery);
-    revalidatePath('/app/team');
-    return result;
-  });
-}
+      let callerRole: TeamRole;
+      try {
+        callerRole = await scope.requireMembership('admin');
+        if (parsed.data.role === 'admin' && callerRole !== 'owner') {
+          return { error: 'Only owners can invite admins' };
+        }
+      } catch (err) {
+        reportCaughtError(err, { surface: 'server_action', operation: 'invite_member_auth' });
+        return { error: 'Only admins can invite' };
+      }
 
-export async function resendInviteAction(formData: FormData): Promise<TeamMutationResult> {
-  return runSentryServerAction('resend_invite', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
-    const inviteId = formData.get('inviteId');
-    if (typeof inviteId !== 'string') return { error: 'Invite is missing' };
+      const token = randomToken(24);
+      const tokenHash = hashInviteToken(token);
+      const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
+      const inviterName = got.session.user.name ?? got.session.user.email ?? 'A teammate';
+      let delivery: InviteDeliveryInput;
+      try {
+        delivery = await db.transaction(async (tx) => {
+          const activeMembers = await tx
+            .select({ userId: teamMembers.userId })
+            .from(users)
+            .innerJoin(teamMembers, eq(teamMembers.userId, users.id))
+            .where(
+              and(
+                eq(teamMembers.teamId, teamId),
+                isNull(teamMembers.removedAt),
+                sql`lower(${users.email}) = ${parsed.data.email}`,
+              ),
+            )
+            .limit(1);
+          if (activeMembers[0]) throw new Error('already-member');
 
-    const scope = withTeam(db, active.teamId, session.user.id);
-    const callerRole = await scope.requireMembership('admin');
-    const token = randomToken(24);
-    const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
-    const inviterName = session.user.name ?? session.user.email ?? 'A teammate';
-    let delivery: { ok: true; input: InviteDeliveryInput } | TeamMutationResult;
-    try {
-      delivery = await db.transaction(
-        async (tx): Promise<{ ok: true; input: InviteDeliveryInput } | TeamMutationResult> => {
-          const rows = await tx
+          const openInvites = await tx
             .select({
               id: teamInvites.id,
-              email: teamInvites.email,
               role: teamInvites.role,
               expiresAt: teamInvites.expiresAt,
             })
             .from(teamInvites)
             .where(
               and(
-                eq(teamInvites.id, inviteId),
-                eq(teamInvites.teamId, active.teamId),
+                eq(teamInvites.teamId, teamId),
+                sql`lower(${teamInvites.email}) = ${parsed.data.email}`,
                 isNull(teamInvites.acceptedAt),
                 isNull(teamInvites.revokedAt),
               ),
             )
             .limit(1)
             .for('update');
-          const invite = rows[0];
-          if (!invite) return { error: 'Invite is no longer available' };
-          if (invite.role === 'owner') return { error: 'This invite cannot be resent' };
-          if (invite.role === 'admin' && callerRole !== 'owner') {
-            return { error: 'Only owners can resend admin invites' };
+          const existing = openInvites[0];
+          if (existing?.role === 'admin' && callerRole !== 'owner') {
+            throw new Error('admin-invite-owned-by-owner');
           }
           await assertTeamMemberSeatCapacity({
             db: tx as unknown as typeof db,
-            teamId: active.teamId,
-            additionalSeats: expiredInviteNeedsSeat(invite.expiresAt) ? 1 : 0,
+            teamId,
+            additionalSeats: !existing || expiredInviteNeedsSeat(existing.expiresAt) ? 1 : 0,
           });
-          await tx
-            .update(teamInvites)
-            .set({ token, expiresAt, sendStatus: 'pending', sendError: null, lastSentAt: null })
-            .where(eq(teamInvites.id, invite.id));
-          return {
-            ok: true,
-            input: {
-              id: invite.id,
-              teamId: active.teamId,
-              inviterUserId: session.user.id,
-              email: invite.email,
-              role: invite.role,
-              token,
-              expiresAt,
-              teamName: active.teamName,
-              inviterName,
+          const rows = existing
+            ? await tx
+                .update(teamInvites)
+                .set({
+                  role: parsed.data.role,
+                  tokenHash,
+                  invitedByUserId: userId,
+                  expiresAt,
+                  sendStatus: 'pending',
+                  sendError: null,
+                  lastSentAt: null,
+                })
+                .where(eq(teamInvites.id, existing.id))
+                .returning({ id: teamInvites.id })
+            : await tx
+                .insert(teamInvites)
+                .values({
+                  teamId,
+                  email: parsed.data.email,
+                  role: parsed.data.role,
+                  tokenHash,
+                  invitedByUserId: userId,
+                  expiresAt,
+                  sendStatus: 'pending',
+                })
+                .returning({ id: teamInvites.id });
+          const id = rows[0]?.id;
+          if (!id) throw new Error('invite-write-failed');
+          await tx.insert(auditLog).values({
+            teamId,
+            actorUserId: userId,
+            action: 'settings.change',
+            targetType: 'team',
+            targetId: teamId,
+            targetVisibility: 'team',
+            metadata: {
+              setting: existing ? 'team.invite_updated' : 'team.invite',
+              inviteId: id,
+              role: parsed.data.role,
             },
+          });
+          return {
+            id,
+            teamId,
+            inviterUserId: userId,
+            email: parsed.data.email,
+            role: parsed.data.role,
+            token,
+            tokenHash,
+            expiresAt,
+            teamName: got.teamName,
+            inviterName,
           };
-        },
-      );
-    } catch (err) {
-      if (isBillingAdmissionError(err)) {
-        return {
-          error:
-            'This plan’s member limit is reached. Add a payment method or choose a larger plan to invite more people.',
-        };
+        });
+      } catch (err) {
+        if (err instanceof Error && err.message === 'already-member') {
+          return {
+            error: 'This person is already a member. Change their role from the members list.',
+          };
+        }
+        if (err instanceof Error && err.message === 'admin-invite-owned-by-owner') {
+          return { error: 'Only owners can change an admin invite for this email.' };
+        }
+        if (isBillingAdmissionError(err)) {
+          return {
+            error:
+              err.code === 'free_allowance_reached'
+                ? 'This workspace has reached the Free full-member limit. Review Team in Billing to invite more people.'
+                : err.message,
+          };
+        }
+        reportCaughtError(err, { surface: 'server_action', operation: 'invite_member' });
+        return { error: 'Failed to create invite' };
       }
-      throw err;
-    }
-    if (!('input' in delivery)) return { error: delivery.error ?? 'Couldn’t resend invite' };
-    await deliverInviteEmail(delivery.input);
-    revalidatePath('/app/team');
-    return { ok: true };
-  });
+
+      trackProductEventBestEffort(
+        { kind: 'user', userId, teamId },
+        'team_management_action_completed',
+        { action: 'invite_create' },
+      );
+      const result = await deliverInviteEmail(delivery);
+      revalidatePath('/app/team');
+      return result;
+    },
+    { blockDuringImpersonation: true },
+  );
+}
+
+export async function resendInviteAction(
+  formData: FormData,
+): Promise<InviteState & TeamMutationResult> {
+  return runSentryServerAction(
+    'resend_invite',
+    async () => {
+      const got = await resolveScope();
+      if (!got.ok) return { error: got.error };
+      const { scope, teamId, userId } = got;
+      const inviteId = formData.get('inviteId');
+      if (typeof inviteId !== 'string') return { error: 'Invite is missing' };
+
+      const callerRole = await scope.requireMembership('admin');
+      const token = randomToken(24);
+      const tokenHash = hashInviteToken(token);
+      const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
+      const inviterName = got.session.user.name ?? got.session.user.email ?? 'A teammate';
+      let delivery: { ok: true; input: InviteDeliveryInput } | TeamMutationResult;
+      try {
+        delivery = await db.transaction(
+          async (tx): Promise<{ ok: true; input: InviteDeliveryInput } | TeamMutationResult> => {
+            const rows = await tx
+              .select({
+                id: teamInvites.id,
+                email: teamInvites.email,
+                role: teamInvites.role,
+                expiresAt: teamInvites.expiresAt,
+              })
+              .from(teamInvites)
+              .where(
+                and(
+                  eq(teamInvites.id, inviteId),
+                  eq(teamInvites.teamId, teamId),
+                  isNull(teamInvites.acceptedAt),
+                  isNull(teamInvites.revokedAt),
+                ),
+              )
+              .limit(1)
+              .for('update');
+            const invite = rows[0];
+            if (!invite) return { error: 'Invite is no longer available' };
+            if (invite.role === 'owner') return { error: 'This invite cannot be resent' };
+            if (invite.role === 'admin' && callerRole !== 'owner') {
+              return { error: 'Only owners can resend admin invites' };
+            }
+            await assertTeamMemberSeatCapacity({
+              db: tx as unknown as typeof db,
+              teamId,
+              additionalSeats: expiredInviteNeedsSeat(invite.expiresAt) ? 1 : 0,
+            });
+            await tx
+              .update(teamInvites)
+              .set({
+                tokenHash,
+                expiresAt,
+                sendStatus: 'pending',
+                sendError: null,
+                lastSentAt: null,
+              })
+              .where(eq(teamInvites.id, invite.id));
+            return {
+              ok: true,
+              input: {
+                id: invite.id,
+                teamId,
+                inviterUserId: userId,
+                email: invite.email,
+                role: invite.role,
+                token,
+                tokenHash,
+                expiresAt,
+                teamName: got.teamName,
+                inviterName,
+              },
+            };
+          },
+        );
+      } catch (err) {
+        if (isBillingAdmissionError(err)) {
+          return {
+            error:
+              err.code === 'free_allowance_reached'
+                ? 'This workspace has reached the Free full-member limit. Review Team in Billing to invite more people.'
+                : err.message,
+          };
+        }
+        throw err;
+      }
+      if (!('input' in delivery)) return { error: delivery.error ?? 'Couldn’t resend invite' };
+      const result = await deliverInviteEmail(delivery.input);
+      revalidatePath('/app/team');
+      return result.error ? result : { ...result, ok: true };
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
 export async function revokeInviteAction(formData: FormData): Promise<TeamMutationResult> {
-  return runSentryServerAction('revoke_invite', async () => {
-    const session = await auth();
-    if (!session?.user) return { error: 'Not signed in' };
-    const { active } = await resolveActiveTeam(session.user.id);
-    if (!active) return { error: 'No active team' };
-    const inviteId = formData.get('inviteId');
-    if (typeof inviteId !== 'string') return { error: 'Invite is missing' };
+  return runSentryServerAction(
+    'revoke_invite',
+    async () => {
+      const got = await resolveScope();
+      if (!got.ok) return { error: got.error };
+      const { scope, teamId, userId } = got;
+      const inviteId = formData.get('inviteId');
+      if (typeof inviteId !== 'string') return { error: 'Invite is missing' };
 
-    const scope = withTeam(db, active.teamId, session.user.id);
-    const callerRole = await scope.requireMembership('admin');
-    const outcome = await db.transaction(async (tx): Promise<TeamMutationResult> => {
-      const rows = await tx
-        .select({ role: teamInvites.role })
-        .from(teamInvites)
-        .where(
-          and(
-            eq(teamInvites.id, inviteId),
-            eq(teamInvites.teamId, active.teamId),
-            isNull(teamInvites.acceptedAt),
-            isNull(teamInvites.revokedAt),
-          ),
-        )
-        .limit(1)
-        .for('update');
-      const invite = rows[0];
-      if (!invite) return { error: 'Invite is no longer available' };
-      if (invite.role === 'admin' && callerRole !== 'owner') {
-        return { error: 'Only owners can revoke admin invites' };
-      }
-      await tx
-        .update(teamInvites)
-        .set({ revokedAt: new Date(), revokedByUserId: session.user.id })
-        .where(eq(teamInvites.id, inviteId));
-      await tx.insert(auditLog).values({
-        teamId: active.teamId,
-        actorUserId: session.user.id,
-        action: 'settings.change',
-        targetType: 'team',
-        targetId: active.teamId,
-        targetVisibility: 'team',
-        metadata: { setting: 'team.invite_revoked', inviteId, role: invite.role },
+      const callerRole = await scope.requireMembership('admin');
+      const outcome = await db.transaction(async (tx): Promise<TeamMutationResult> => {
+        const rows = await tx
+          .select({ role: teamInvites.role })
+          .from(teamInvites)
+          .where(
+            and(
+              eq(teamInvites.id, inviteId),
+              eq(teamInvites.teamId, teamId),
+              isNull(teamInvites.acceptedAt),
+              isNull(teamInvites.revokedAt),
+            ),
+          )
+          .limit(1)
+          .for('update');
+        const invite = rows[0];
+        if (!invite) return { error: 'Invite is no longer available' };
+        if (invite.role === 'admin' && callerRole !== 'owner') {
+          return { error: 'Only owners can revoke admin invites' };
+        }
+        await tx
+          .update(teamInvites)
+          .set({ revokedAt: new Date(), revokedByUserId: userId })
+          .where(eq(teamInvites.id, inviteId));
+        await tx.insert(auditLog).values({
+          teamId,
+          actorUserId: userId,
+          action: 'settings.change',
+          targetType: 'team',
+          targetId: teamId,
+          targetVisibility: 'team',
+          metadata: { setting: 'team.invite_revoked', inviteId, role: invite.role },
+        });
+        return { ok: true };
       });
+      if (outcome.error) return outcome;
+      trackProductEventBestEffort(
+        { kind: 'user', userId, teamId },
+        'team_management_action_completed',
+        { action: 'invite_revoke' },
+      );
+      revalidatePath('/app/team');
       return { ok: true };
-    });
-    if (outcome.error) return outcome;
-    trackProductEventBestEffort(
-      { kind: 'user', userId: session.user.id, teamId: active.teamId },
-      'team_management_action_completed',
-      { action: 'invite_revoke' },
-    );
-    revalidatePath('/app/team');
-    return { ok: true };
-  });
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 
 export async function changeMemberRoleAction(formData: FormData): Promise<TeamMutationResult> {

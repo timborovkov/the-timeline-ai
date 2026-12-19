@@ -9,9 +9,9 @@ Timeline separates personless surface-request totals, consented public-browser a
 ## 1. Project and environment
 
 1.  Create or select a PostHog Cloud EU project.
-2.  Prefer the free plan for launch. If the founder keeps pay-as-you-go to retain platform features, document the decision, monitor the free allowance, and set an approved hard billing limit before production traffic can create overage charges.
+2.  Check the plan allowance and configure an appropriate billing limit before enabling production traffic.
 3.  Disable IP/geolocation enrichment, person profiles, autocapture, automatic page views, session replay, heatmaps, surveys, error tracking, and unreviewed feature flags.
-4.  Use the shortest practical event retention; the product target is 90 days. PostHog's documented product-event retention is one year on Free and seven years on Pay-as-you-go, with no 90-day project control found in the 2026-08-26 review. Resolve or explicitly approve that mismatch before production enablement.
+4.  Use the shortest practical event retention. Verify the configured retention against the 90-day product target and resolve any mismatch before enabling production analytics.
 
 <!-- -->
 
@@ -29,7 +29,7 @@ Use a different pseudonymization key per environment. If that key is missing, co
 
 Public browser ingestion defaults to the PostHog-managed reverse proxy at `https://m.thetimeline.cc` when the host is unset or empty. Set `NEXT_PUBLIC_POSTHOG_HOST` at web build time to that origin, or to `https://eu.i.posthog.com` for direct EU ingestion. Existing explicit EU values override the default: update or remove them and rebuild the web image to use the proxy. The SDK dashboard host defaults to `https://eu.posthog.com`; override it with `NEXT_PUBLIC_POSTHOG_UI_HOST` at build time using an HTTPS URL without credentials. Other ingestion origins require a source allowlist review. Server and worker ingestion still uses the direct EU host.
 
-Historical account observations are recorded in [analytics evidence](../evidence/analytics-observations-2026.md). Reverify the deployed route and provider state before claiming a working production rollout.
+Verify the deployed route and provider state before claiming a working production rollout.
 
 <span id="paths"></span>
 
@@ -51,11 +51,11 @@ The browser SDK may load only after affirmative analytics consent and only on an
 
 ### Visitors, pageviews, referrers, and popular pages
 
-Open [PostHog Web analytics](https://eu.posthog.com/project/245318/web). After consent, `PublicAnalyticsBoundary` emits one manual `$pageview` per reviewed public pathname visit through the public client, alongside the existing `public_page_viewed` event. Web analytics counts only `$pageview`. Client navigation and return visits count; rerenders and query-only changes do not. Sign-in, signup, support forms, private workspace routes, token-bearing paths, and unknown routes are excluded. Collection is not backfilled; consent choices and browser blockers affect coverage.
+Open Web analytics in the relevant PostHog project. After consent, `PublicAnalyticsBoundary` emits one manual `$pageview` per reviewed public pathname visit through the public client, alongside the existing `public_page_viewed` event. Web analytics counts only `$pageview`. Client navigation and return visits count; rerenders and query-only changes do not. Sign-in, signup, support forms, private workspace routes, token-bearing paths, and unknown routes are excluded. Collection is not backfilled; consent choices and browser blockers affect coverage.
 
 The send hook retains only a reviewed public HTTP(S) origin/path, its host/pathname, and the referring website origin/hostname. It removes query strings, fragments, referrer paths, titles, and SDK person metadata. GeoIP, person profiles, automatic capture, session recording, and browser account/team identification remain disabled. Consent format version 2 requires a fresh choice for this metadata; current legal versions are owned by `packages/shared/src/legal-versions.ts`. These fields are an explicit browser-pageview exception, not permission to send URL metadata on any other event.
 
-Historical account observations are recorded in [analytics evidence](../evidence/analytics-observations-2026.md). Reverify the deployed route and provider state before claiming a working production rollout.
+Verify the deployed route and provider state before claiming a working production rollout.
 
 ### Pseudonymous product-action analytics
 

@@ -6,7 +6,7 @@ import { AskHeader } from '@/components/chat/ask-header';
 describe('AskHeader', () => {
   it('keeps the Ask heading and places the selected title on the same row', () => {
     const html = renderToStaticMarkup(
-      <AskHeader activeTitle="August work sessions and recap" teamName="AuditAI" />,
+      <AskHeader activeTitle="August work sessions and recap" teamName="CedarAI" />,
     );
 
     expect(html).toContain('>Ask</h1>');
@@ -17,9 +17,9 @@ describe('AskHeader', () => {
   });
 
   it('omits a title when starting a new chat', () => {
-    const html = renderToStaticMarkup(<AskHeader activeTitle={null} teamName="AuditAI" />);
+    const html = renderToStaticMarkup(<AskHeader activeTitle={null} teamName="CedarAI" />);
 
-    expect(html).toContain('Chat with AuditAI&#x27;s timeline');
+    expect(html).toContain('Chat with CedarAI&#x27;s timeline');
     expect(html).not.toContain('<p');
   });
 });

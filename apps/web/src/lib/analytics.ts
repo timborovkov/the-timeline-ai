@@ -1,8 +1,7 @@
 import {
   capturePostHogPersonlessSurfaceRequest,
   capturePostHogProductEvent,
-  reviewedPostHogHost,
-  REVIEWED_POSTHOG_EU_ORIGIN,
+  posthogServerConfig,
   type AnalyticsActor,
   type AppSurface,
   type ProductEventName,
@@ -11,27 +10,12 @@ import {
 } from '@timeline/shared/analytics/posthog-node';
 import { after } from 'next/server';
 
-function nonEmpty(value: string | undefined): string | undefined {
-  return value && value !== 'undefined' ? value : undefined;
-}
-
-function posthogConfig() {
-  const configuredHost = nonEmpty(process.env.POSTHOG_HOST);
-  const host = configuredHost ? reviewedPostHogHost(configuredHost) : REVIEWED_POSTHOG_EU_ORIGIN;
-  const pseudonymizationKey = nonEmpty(process.env.ANALYTICS_PSEUDONYMIZATION_KEY);
-  return {
-    key: host ? nonEmpty(process.env.POSTHOG_PROJECT_KEY) : undefined,
-    host: host ?? REVIEWED_POSTHOG_EU_ORIGIN,
-    ...(pseudonymizationKey ? { pseudonymizationKey } : {}),
-  };
-}
-
 export async function trackProductEvent<Name extends ProductEventName>(
   actor: AnalyticsActor,
   event: Name,
   properties: ProductEventPayloads[Name],
 ): Promise<void> {
-  await capturePostHogProductEvent(posthogConfig(), actor, event, properties);
+  await capturePostHogProductEvent(posthogServerConfig(), actor, event, properties);
 }
 
 export function trackProductEventBestEffort<Name extends ProductEventName>(
@@ -58,6 +42,10 @@ export function capturePersonlessSurfaceRequest(
   surface: PublicSurface | AppSurface,
 ): Promise<void> {
   return stream === 'public'
-    ? capturePostHogPersonlessSurfaceRequest(posthogConfig(), 'public', surface as PublicSurface)
-    : capturePostHogPersonlessSurfaceRequest(posthogConfig(), 'app', surface as AppSurface);
+    ? capturePostHogPersonlessSurfaceRequest(
+        posthogServerConfig(),
+        'public',
+        surface as PublicSurface,
+      )
+    : capturePostHogPersonlessSurfaceRequest(posthogServerConfig(), 'app', surface as AppSurface);
 }

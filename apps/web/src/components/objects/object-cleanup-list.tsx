@@ -1,11 +1,11 @@
 'use client';
 
+import type * as objects from '@timeline/shared/objects/types';
+import { objectActivityRank } from '@timeline/shared/objects/types';
 import { Archive, GitMerge, Shapes, SquareCheckBig } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useReducer, useState, useTransition } from 'react';
-
-import type * as objects from '@timeline/shared/objects/types';
 
 import {
   bulkArchiveObjectsAction,
@@ -18,12 +18,14 @@ import { CollectionStatus } from '@/components/collections/collection-status';
 import { priorityTone, statusTone } from '@/components/collections/collection-status-tone';
 import { EditableMetadata } from '@/components/collections/editable-metadata';
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
+import { MetadataDueDateEditor } from '@/components/collections/metadata-date-editor';
 import { SelectionBar } from '@/components/collections/selection-bar';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
 import { EmptyState } from '@/components/empty-state';
 import { DiscussionCountBadge } from '@/components/objects/discussion-count-badge';
 import { useObjectListScrollElement } from '@/components/objects/object-list-viewport';
+import { ObjectRowAge } from '@/components/objects/object-row-age';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
 import {
   LiveTaskCategoryBadge,
@@ -35,28 +37,25 @@ import { ItemActionGroup } from '@/components/ui/item-actions';
 import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
 import { displayText } from '@/lib/display-dates';
 import { isSchedulableObjectType } from '@/lib/due-dates';
-import { dateInputValue, toDateOrNull } from '@/lib/iso-timestamp';
+import { capitalizeLabel } from '@/lib/humanize';
+import { toDateOrNull } from '@/lib/iso-timestamp';
 import { notifyAction } from '@/lib/notify';
 import { MAX_OBJECT_MERGE_SELECTION, objectMergeHref } from '@/lib/object-merge';
-import { statusOptionsForType } from '@/lib/object-status-options';
+import { displayStatusForType, statusOptionsForType } from '@/lib/object-status-options';
+import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
+import { EMPTY_FILTER_PARAMS, filterParamsKey } from '@/lib/work-href';
 
 type PinnableObjectRow = objects.ObjectRow & { pinned?: boolean };
-const EMPTY_FILTER_PARAMS: Record<string, string> = {};
 
-function objectFilterKey(filterParams: Record<string, string>): string {
-  return Object.entries(filterParams)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, value]) => `${key}=${value}`)
-    .join('&');
-}
+const DIRECTORY_OBJECT_TYPES: ReadonlySet<string> = new Set(['person', 'company']);
+const DIRECTORY_DEFAULT_STATUSES: ReadonlySet<string> = new Set(['open', 'active']);
 
 interface Props {
   rows: PinnableObjectRow[];
   typeLabels: Record<string, string>;
   nextCursor?: string | null;
   filterParams?: Record<string, string>;
-  sectionMoreHrefs?: Record<string, string>;
   returnTo?: string;
   selectedObjectId?: string;
 }
@@ -68,7 +67,7 @@ interface CleanupListState {
   appendedRows: PinnableObjectRow[];
   cursor: string | null;
   paginationKey: string | null;
-  loadError: string | null;
+  loadError: { paginationKey: string; message: string } | null;
 }
 
 type CleanupListAction =
@@ -121,7 +120,12 @@ function cleanupListReducer(state: CleanupListState, action: CleanupListAction):
       };
     }
     case 'load-error':
-      return { ...state, paginationKey: action.paginationKey, loadError: action.message };
+      return {
+        ...state,
+        loadError: action.message
+          ? { paginationKey: action.paginationKey, message: action.message }
+          : null,
+      };
   }
 }
 
@@ -130,7 +134,6 @@ export function ObjectCleanupList({
   typeLabels,
   nextCursor = null,
   filterParams = EMPTY_FILTER_PARAMS,
-  sectionMoreHrefs,
   returnTo = '/app/objects',
   selectedObjectId,
 }: Props) {
@@ -139,7 +142,7 @@ export function ObjectCleanupList({
   const timezone = useWorkspaceTimezone();
   const router = useRouter();
   const dialog = useAppDialog();
-  const paginationKey = objectFilterKey(filterParams);
+  const paginationKey = filterParamsKey(filterParams);
   const [
     { selecting, selected, archivedIds, appendedRows, cursor, paginationKey: loadedKey, loadError },
     dispatchCleanupList,
@@ -158,7 +161,7 @@ export function ObjectCleanupList({
     [appendedRows, loadedKey, paginationKey],
   );
   const pageCursor = loadedKey === paginationKey ? cursor : nextCursor;
-  const pageLoadError = loadedKey === paginationKey ? loadError : null;
+  const pageLoadError = loadError?.paginationKey === paginationKey ? loadError.message : null;
   const [isPending, startTransition] = useTransition();
   const activeRows = useMemo(() => {
     const firstPageIds = new Set(rows.map((row) => row.id));
@@ -176,22 +179,20 @@ export function ObjectCleanupList({
   const selectedCount = selectedIds.length;
   const canMergeSelected =
     selectedCount >= 2 && selectedCount <= MAX_OBJECT_MERGE_SELECTION && !isPending;
-  const grouped = useMemo(() => {
-    const map = new Map<string, PinnableObjectRow[]>();
+  const groups = useMemo(() => {
+    const map = new Map<
+      string,
+      { key: string; type: objects.ObjectType; rank: number; rows: PinnableObjectRow[] }
+    >();
     for (const row of visibleRows) {
-      const list = map.get(row.type) ?? [];
-      list.push(row);
-      map.set(row.type, list);
+      const rank = objectActivityRank(row.status);
+      const key = `${row.type}:${rank}`;
+      const group = map.get(key) ?? { key, type: row.type, rank, rows: [] };
+      group.rows.push(row);
+      map.set(key, group);
     }
-    return map;
+    return Array.from(map.values()).sort((a, b) => b.rank - a.rank);
   }, [visibleRows]);
-  const typeKeys = useMemo(
-    () =>
-      Array.from(grouped.keys()).sort((a, b) =>
-        (typeLabels[a] ?? a).localeCompare(typeLabels[b] ?? b),
-      ),
-    [grouped, typeLabels],
-  );
   const categoryPollingTasks = useMemo(
     () =>
       visibleRows.flatMap((row) =>
@@ -209,20 +210,29 @@ export function ObjectCleanupList({
     if (!pageCursor || loadingMore) return;
     dispatchCleanupList({ type: 'load-error', message: null, paginationKey });
     startLoadMore(async () => {
-      const page = await loadObjectRowsAction({
-        cursor: pageCursor,
-        ...(Object.keys(filterParams).length > 0 ? { filters: filterParams } : {}),
-      });
-      if (page.error) {
-        dispatchCleanupList({ type: 'load-error', message: page.error, paginationKey });
-        return;
+      try {
+        const page = await loadObjectRowsAction({
+          cursor: pageCursor,
+          ...(Object.keys(filterParams).length > 0 ? { filters: filterParams } : {}),
+        });
+        if (page.error) {
+          dispatchCleanupList({ type: 'load-error', message: page.error, paginationKey });
+          return;
+        }
+        dispatchCleanupList({
+          type: 'append-page',
+          rows: page.rows,
+          nextCursor: page.nextCursor,
+          paginationKey,
+        });
+      } catch (error) {
+        if (recoverFromStaleServerAction(error)) return;
+        dispatchCleanupList({
+          type: 'load-error',
+          message: 'Couldn’t load more objects',
+          paginationKey,
+        });
       }
-      dispatchCleanupList({
-        type: 'append-page',
-        rows: page.rows,
-        nextCursor: page.nextCursor,
-        paginationKey,
-      });
     });
   }
 
@@ -302,7 +312,7 @@ export function ObjectCleanupList({
         />
         {dialog.node}
         {selecting && selectedCount > MAX_OBJECT_MERGE_SELECTION ? (
-          <p className="border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
+          <p role="status" className="notice-badge">
             Select {MAX_OBJECT_MERGE_SELECTION} or fewer objects to merge.
           </p>
         ) : null}
@@ -315,45 +325,32 @@ export function ObjectCleanupList({
           />
         ) : (
           <div>
-            {typeKeys.map((typeKey) => {
-              const list = grouped.get(typeKey) ?? [];
+            {groups.map((group) => {
+              const typeLabel = typeLabels[group.type] ?? group.type;
+              const title = group.rank === 0 ? `${typeLabel} · Closed` : typeLabel;
               return (
                 <CollectionGroup
-                  key={typeKey}
-                  title={typeLabels[typeKey] ?? typeKey}
-                  count={list.length}
+                  key={group.key}
+                  title={title}
+                  count={group.rows.length}
                   actions={
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          dispatchCleanupList(
-                            selecting ? { type: 'clear-selection' } : { type: 'begin-selecting' },
-                          );
-                        }}
-                        className="inline-flex size-8 items-center justify-center rounded-sm text-fg-muted hover:bg-surface-2"
-                        aria-label={
-                          selecting
-                            ? 'Cancel selection'
-                            : `Select ${typeLabels[typeKey] ?? typeKey}`
-                        }
-                        title={selecting ? 'Cancel selection' : 'Select objects'}
-                      >
-                        <SquareCheckBig className="size-4" aria-hidden="true" />
-                      </button>
-                      {sectionMoreHrefs?.[typeKey] ? (
-                        <Link
-                          href={sectionMoreHrefs[typeKey]}
-                          className="min-h-10 px-2 py-3 text-xs text-signal hover:underline"
-                        >
-                          View all
-                        </Link>
-                      ) : null}
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dispatchCleanupList(
+                          selecting ? { type: 'clear-selection' } : { type: 'begin-selecting' },
+                        );
+                      }}
+                      className="inline-flex size-8 items-center justify-center rounded-sm text-fg-muted hover:bg-surface-2"
+                      aria-label={selecting ? 'Cancel selection' : `Select ${title}`}
+                      title={selecting ? 'Cancel selection' : 'Select objects'}
+                    >
+                      <SquareCheckBig className="size-4" aria-hidden="true" />
+                    </button>
                   }
                 >
                   <VirtualList
-                    items={list}
+                    items={group.rows}
                     getItemKey={(object) => object.id}
                     estimateSize={48}
                     getScrollElement={getScrollElement}
@@ -387,7 +384,6 @@ export function ObjectCleanupList({
           error={pageLoadError}
           onLoadMore={loadMoreObjects}
           boundLabel="No more matching objects"
-          hideBound={!pageCursor && Boolean(sectionMoreHrefs)}
         />
       </div>
     </TaskCategoryPollingProvider>
@@ -399,15 +395,13 @@ type ObjectEditableValue = PinnableObjectRow[ObjectEditableKey];
 interface ObjectFieldOverlay {
   value: ObjectEditableValue;
   pendingValues: ObjectEditableValue[];
+  /** When this view made the edit, shown as the row age until server rows catch up. */
+  editedAt: Date;
 }
 
 function objectFieldLabel(key: ObjectEditableKey): string {
   if (key === 'dueAt') return 'due date';
   return key;
-}
-
-function capitalizeLabel(value: string): string {
-  return value.slice(0, 1).toUpperCase() + value.slice(1);
 }
 
 function sameObjectFieldValue(left: ObjectEditableValue, right: ObjectEditableValue): boolean {
@@ -418,6 +412,55 @@ function sameObjectFieldValue(left: ObjectEditableValue, right: ObjectEditableVa
     );
   }
   return left === right;
+}
+
+type ObjectFieldOverlays = Partial<Record<ObjectEditableKey, ObjectFieldOverlay>>;
+
+function effectiveObjectField(
+  object: PinnableObjectRow,
+  overlay: ObjectFieldOverlay | undefined,
+  key: ObjectEditableKey,
+): ObjectEditableValue {
+  const serverValue = object[key];
+  if (!overlay || sameObjectFieldValue(serverValue, overlay.value)) return serverValue;
+  return overlay.pendingValues.some((value) => sameObjectFieldValue(serverValue, value))
+    ? overlay.value
+    : serverValue;
+}
+
+/** The edit time of an overlay that is still shown in place of the server value. */
+function shownOverlayEditTime(
+  object: PinnableObjectRow,
+  overlay: ObjectFieldOverlay | undefined,
+  key: ObjectEditableKey,
+): Date | null {
+  if (!overlay) return null;
+  return sameObjectFieldValue(effectiveObjectField(object, overlay, key), object[key])
+    ? null
+    : overlay.editedAt;
+}
+
+function latestShownEditTime(
+  object: PinnableObjectRow,
+  overlays: ObjectFieldOverlays,
+): Date | null {
+  let latest: Date | null = null;
+  for (const key of ['status', 'priority', 'dueAt'] as const) {
+    const at = shownOverlayEditTime(object, overlays[key], key);
+    if (at && (!latest || at > latest)) latest = at;
+  }
+  return latest;
+}
+
+/** Row age times, preferring this view's pending edits until server rows catch up. */
+function rowAgeTimes(
+  object: PinnableObjectRow,
+  overlays: ObjectFieldOverlays,
+): Pick<PinnableObjectRow, 'updatedAt' | 'completedAt'> {
+  return {
+    updatedAt: latestShownEditTime(object, overlays) ?? object.updatedAt,
+    completedAt: shownOverlayEditTime(object, overlays.status, 'status') ?? object.completedAt,
+  };
 }
 
 function ObjectCollectionItem({
@@ -438,21 +481,15 @@ function ObjectCollectionItem({
   onToggle: () => void;
 }) {
   const router = useRouter();
-  const [overlays, setOverlays] = useState<Partial<Record<ObjectEditableKey, ObjectFieldOverlay>>>(
-    {},
-  );
+  const [overlays, setOverlays] = useState<ObjectFieldOverlays>({});
   const [saving, setSaving] = useState<ObjectEditableKey | null>(null);
 
   function effectiveValue(key: ObjectEditableKey): ObjectEditableValue {
-    const overlay = overlays[key];
-    const serverValue = object[key];
-    if (!overlay || sameObjectFieldValue(serverValue, overlay.value)) return serverValue;
-    return overlay.pendingValues.some((value) => sameObjectFieldValue(serverValue, value))
-      ? overlay.value
-      : serverValue;
+    return effectiveObjectField(object, overlays[key], key);
   }
 
-  const status = String(effectiveValue('status'));
+  const status = displayStatusForType(object.type, String(effectiveValue('status')));
+  const age = rowAgeTimes(object, overlays);
   const priority = effectiveValue('priority') as number | null;
   const dueAt = effectiveValue('dueAt') as Date | null;
 
@@ -465,6 +502,7 @@ function ObjectCollectionItem({
       ...existing,
       [key]: {
         value,
+        editedAt: new Date(),
         pendingValues: [
           ...(previous?.pendingValues ?? []),
           current,
@@ -491,7 +529,7 @@ function ObjectCollectionItem({
         run: async () => {
           setOverlays((existing) => ({
             ...existing,
-            [key]: { value: current, pendingValues: [] },
+            [key]: { value: current, pendingValues: [], editedAt: new Date() },
           }));
           const result = await updateObjectAction({
             id: object.id,
@@ -509,6 +547,10 @@ function ObjectCollectionItem({
   }
 
   const statusOptions = statusOptionsForType(object.type, status);
+  // People and companies have no lifecycle; their default status is noise in the directory.
+  const showStatus = !(
+    DIRECTORY_OBJECT_TYPES.has(object.type) && DIRECTORY_DEFAULT_STATUSES.has(status)
+  );
   const previewParams = new URLSearchParams(returnTo.split('?')[1] ?? '');
   previewParams.set('object', object.id);
   const previewHref = `/app/objects?${previewParams.toString()}`;
@@ -537,7 +579,7 @@ function ObjectCollectionItem({
           <Link
             href={previewHref}
             scroll={false}
-            className="block whitespace-normal [overflow-wrap:anywhere] hover:underline"
+            className="whitespace-normal [overflow-wrap:anywhere] hover:underline"
           >
             {displayText(object.canonicalName)}
           </Link>
@@ -566,37 +608,17 @@ function ObjectCollectionItem({
                 </EditableMetadata.Editor>
               </EditableMetadata>
             ) : null}
-            <EditableMetadata
-              label={`Status for ${displayText(object.canonicalName)}`}
-              pending={saving === 'status'}
-            >
-              <EditableMetadata.Value>
-                <CollectionStatus
-                  value={status}
-                  label={statusLabel(status)}
-                  tone={statusTone(status)}
-                />
-              </EditableMetadata.Value>
-              <EditableMetadata.Editor>
-                <select
-                  aria-label="Status"
-                  value={status}
-                  onChange={(event) => {
-                    save('status', event.currentTarget.value);
-                  }}
-                  className="h-10 w-full rounded-sm border border-border bg-bg px-2 text-xs"
-                >
-                  {statusOptions.map((option) => (
-                    <option key={option} value={option}>
-                      {statusLabel(option)}
-                    </option>
-                  ))}
-                  {!statusOptions.includes(status) ? (
-                    <option value={status}>{statusLabel(status)}</option>
-                  ) : null}
-                </select>
-              </EditableMetadata.Editor>
-            </EditableMetadata>
+            {showStatus ? (
+              <ObjectStatusMetadata
+                title={displayText(object.canonicalName)}
+                status={status}
+                options={statusOptions}
+                pending={saving === 'status'}
+                onChange={(value) => {
+                  save('status', value);
+                }}
+              />
+            ) : null}
             {priority !== null || isSchedulableObjectType(object.type) ? (
               <EditableMetadata
                 label={`Priority for ${displayText(object.canonicalName)}`}
@@ -645,15 +667,17 @@ function ObjectCollectionItem({
                   />
                 </EditableMetadata.Value>
                 <EditableMetadata.Editor>
-                  <ObjectDueDateEditor
+                  <MetadataDueDateEditor
                     value={dueAt}
-                    onSave={(value) => {
+                    timezone={timezone}
+                    onApply={(value) => {
                       save('dueAt', value);
                     }}
                   />
                 </EditableMetadata.Editor>
               </EditableMetadata>
             ) : null}
+            <ObjectRowAge status={status} updatedAt={age.updatedAt} completedAt={age.completedAt} />
           </>
         </CollectionRow.Metadata>
         <CollectionRow.Actions>
@@ -670,36 +694,42 @@ function ObjectCollectionItem({
   );
 }
 
-function ObjectDueDateEditor({
-  value,
-  onSave,
+// react-doctor-disable-next-line react-doctor/no-multi-comp -- The status editor is private to object directory rows.
+function ObjectStatusMetadata({
+  title,
+  status,
+  options,
+  pending,
+  onChange,
 }: {
-  value: Date | string | null;
-  onSave: (value: Date | null) => void;
+  title: string;
+  status: string;
+  options: string[];
+  pending: boolean;
+  onChange: (status: string) => void;
 }) {
-  const [draft, setDraft] = useState(() => dateInputValue(value));
   return (
-    <form
-      className="flex items-center gap-2"
-      action={() => {
-        onSave(draft ? new Date(`${draft}T00:00:00.000Z`) : null);
-      }}
-    >
-      <input
-        aria-label="Due date"
-        type="date"
-        value={draft}
-        onChange={(event) => {
-          setDraft(event.currentTarget.value);
-        }}
-        className="h-10 rounded-sm border border-border bg-bg px-2 text-xs"
-      />
-      <button
-        type="submit"
-        className="min-h-10 rounded-sm bg-signal px-3 text-xs font-medium text-signal-fg"
-      >
-        Apply
-      </button>
-    </form>
+    <EditableMetadata label={`Status for ${title}`} pending={pending}>
+      <EditableMetadata.Value>
+        <CollectionStatus value={status} label={statusLabel(status)} tone={statusTone(status)} />
+      </EditableMetadata.Value>
+      <EditableMetadata.Editor>
+        <select
+          aria-label="Status"
+          value={status}
+          onChange={(event) => {
+            onChange(event.currentTarget.value);
+          }}
+          className="h-10 w-full rounded-sm border border-border bg-bg px-2 text-xs"
+        >
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {statusLabel(option)}
+            </option>
+          ))}
+          {!options.includes(status) ? <option value={status}>{statusLabel(status)}</option> : null}
+        </select>
+      </EditableMetadata.Editor>
+    </EditableMetadata>
   );
 }

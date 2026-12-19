@@ -1,6 +1,7 @@
 'use client';
 
 import { truncateFilenameMiddle } from '@timeline/shared/documents/presentation';
+import type { ObjectDetail } from '@timeline/shared/objects/types';
 import {
   ExternalLink,
   FileText,
@@ -10,11 +11,9 @@ import {
   Paperclip,
 } from 'lucide-react';
 import Link from 'next/link';
-
-import type { ObjectDetail } from '@timeline/shared/objects/types';
 import type { ReactNode } from 'react';
 
-import { useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import { displayText, formatDisplayDateTime } from '@/lib/display-dates';
 
 type ConnectedWork = ObjectDetail['connectedWork'];
@@ -43,7 +42,7 @@ export function ObjectRelatedContext({
   connectedWork: ConnectedWork | null | undefined;
   compact?: boolean;
 }) {
-  const timezone = useWorkspaceTimezone();
+  const region = useRegionalFormat();
   if (!connectedWork || contextCount(connectedWork) === 0) return null;
 
   return (
@@ -67,7 +66,7 @@ export function ObjectRelatedContext({
           items={connectedWork.documents.slice(0, compact ? 3 : 6).map((document) => ({
             key: document.id,
             label: truncateFilenameMiddle(document.name),
-            detail: `updated ${formatDisplayDateTime(document.updatedAt, { timezone })}`,
+            detail: `updated ${formatDisplayDateTime(document.updatedAt, region)}`,
             href: `/app/documents/${document.id}`,
           }))}
         />
@@ -86,18 +85,36 @@ export function ObjectRelatedContext({
             };
           })}
         />
-        <ContextGroup
-          title="Timeline"
-          icon={<MessageSquareText className="size-3.5" aria-hidden="true" />}
-          items={connectedWork.timelineEvents.slice(0, compact ? 3 : 6).map((event) => ({
-            key: event.id,
-            label: timelinePreview(event.contentText),
-            detail: `${event.source} · ${formatDisplayDateTime(event.occurredAt, { timezone })}`,
-            href: `/app/timeline?event=${event.id}#ev-${event.id}`,
-          }))}
-        />
+        <RelatedTimelineEvents events={connectedWork.timelineEvents.slice(0, compact ? 3 : 6)} />
       </div>
     </section>
+  );
+}
+
+function formatOffset(ms: number) {
+  const seconds = Math.floor(ms / 1000);
+  return String(Math.floor(seconds / 60)) + ':' + String(seconds % 60).padStart(2, '0');
+}
+export function RelatedTimelineEvents({ events }: { events: ConnectedWork['timelineEvents'] }) {
+  const region = useRegionalFormat();
+  return (
+    <ContextGroup
+      title="Timeline"
+      icon={<MessageSquareText className="size-3.5" aria-hidden="true" />}
+      items={events.map((event) => ({
+        key: event.id,
+        label: timelinePreview(event.contentText),
+        detail: [
+          event.reason,
+          event.startMs === undefined ? null : formatOffset(event.startMs),
+          event.source,
+          formatDisplayDateTime(event.occurredAt, region),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        href: `/app/timeline?event=${event.id}#ev-${event.id}`,
+      }))}
+    />
   );
 }
 
@@ -154,7 +171,7 @@ function ContextGroup({
                 {displayText(item.label)}
               </span>
             )}
-            <div className="truncate text-xs font-normal text-fg-dim">
+            <div className="break-words text-xs font-normal text-fg-dim">
               {displayText(item.detail)}
             </div>
           </li>

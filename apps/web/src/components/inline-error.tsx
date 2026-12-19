@@ -1,8 +1,7 @@
 'use client';
 
-import { AlertTriangle, ChevronDown, RotateCw } from 'lucide-react';
+import { AlertTriangle, ChevronDown } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 interface InlineErrorProps {
@@ -19,15 +18,6 @@ interface InlineErrorProps {
   className?: string;
 }
 
-/**
- * Inline error banner for actionable errors. Replaces raw `res.text()` in
- * dialogs and label-only error chips. Shows a human sentence, an optional
- * "Try again" button bound to a retry handler, and a collapsible "Details"
- * for the raw error string so power users and logs lose nothing.
- *
- * Uses the danger token (the design system's single destructive hue), no
- * shadow, `rounded-sm`. Not a modal — sits inline where the error matters.
- */
 export function InlineError({
   message,
   details,
@@ -36,42 +26,40 @@ export function InlineError({
   retrying = false,
   className,
 }: InlineErrorProps) {
+  if (!onRetry && !details) {
+    return (
+      <div role="alert" className={cn('notice-badge', className)}>
+        <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0" />
+        <p className="min-w-0">{message}</p>
+      </div>
+    );
+  }
+
   return (
-    <div
-      role="alert"
-      className={cn(
-        'flex flex-col gap-2 rounded-sm border border-danger/40 bg-danger/10 p-3',
-        className,
-      )}
-    >
+    <div role="alert" className={cn('inline-error-panel', className)}>
       <div className="flex items-start gap-2">
         <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger" />
-        <p className="min-w-0 flex-1 text-sm text-danger">{message}</p>
+        <p className="min-w-0 text-sm font-medium text-fg">{message}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="inline-error-actions">
         {onRetry ? (
-          <Button
+          <button
             type="button"
-            variant="outline"
-            size="sm"
             disabled={retrying}
-            onClick={() => {
-              onRetry();
-            }}
-            className="gap-1.5"
+            onClick={onRetry}
+            className="min-h-6 cursor-pointer rounded-sm text-left text-xs font-medium text-fg underline underline-offset-2 focus-visible:outline-2 disabled:opacity-50"
           >
-            <RotateCw aria-hidden="true" className="size-3.5" />
             {retrying ? 'Retrying…' : retryLabel}
-          </Button>
+          </button>
         ) : null}
         {details ? (
-          <details className="group min-w-0 basis-full">
-            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm text-xs text-fg-muted transition-colors marker:hidden hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
+          <details className="group min-w-0 open:basis-full">
+            <summary className="inline-flex min-h-6 cursor-pointer list-none items-center gap-1 rounded-sm text-xs text-fg-muted transition-colors marker:hidden hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-bg">
+              Technical details
               <ChevronDown
                 aria-hidden="true"
                 className="size-3 transition-transform group-open:rotate-180"
               />
-              Technical details
             </summary>
             <pre className="mt-2 max-w-full whitespace-pre-wrap break-words rounded-sm bg-bg/60 p-2 font-mono text-[11px] text-fg-muted">
               {details}

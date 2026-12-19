@@ -3,11 +3,8 @@ import { z } from 'zod';
 import { inboundEmailSchema, type InboundEmail } from '#src/email/inbound-schema.js';
 import { getEnv } from '#src/env.js';
 import { externalFetch, ExternalHttpError } from '#src/http/external-fetch.js';
-import { validateMcpUrl } from '#src/mcp/auth.js';
-
-export type EmailFetch = (
-  ...args: Parameters<typeof globalThis.fetch>
-) => ReturnType<typeof globalThis.fetch>;
+import type { FetchRequest } from '#src/http/fetch.js';
+import { validatePublicUrl } from '#src/http/public-url.js';
 
 export class ResendError extends Error {
   readonly code: string;
@@ -34,7 +31,7 @@ export function retryAfterMilliseconds(value: string | null): number {
 export async function resendRequest(
   path: string,
   init: RequestInit = {},
-  fetchImpl: EmailFetch = fetch,
+  fetchImpl: FetchRequest = fetch,
 ): Promise<unknown> {
   const key = getEnv().RESEND_API_KEY;
   if (!key) throw new ResendError('not_configured', false);
@@ -113,9 +110,9 @@ function address(value: string): { email: string; name: string } {
 async function downloadAttachment(
   url: string,
   remaining: number,
-  fetchImpl: EmailFetch,
+  fetchImpl: FetchRequest,
 ): Promise<Buffer | null> {
-  const invalid = validateMcpUrl(url);
+  const invalid = validatePublicUrl(url);
   if (invalid || new URL(url).protocol !== 'https:')
     throw new ResendError('unsafe_attachment_url', false);
   let response: Response;
@@ -171,7 +168,7 @@ async function downloadAttachment(
 
 export async function retrieveInboundEmailMetadata(
   emailId: string,
-  fetchImpl: EmailFetch = fetch,
+  fetchImpl: FetchRequest = fetch,
 ): Promise<InboundEmail> {
   const path = `/emails/receiving/${encodeURIComponent(emailId)}`;
   const email = receivedSchema.parse(await resendRequest(`${path}?html_format=cid`, {}, fetchImpl));
@@ -202,7 +199,7 @@ export async function retrieveInboundEmailMetadata(
 
 export async function hydrateInboundEmailAttachments(
   email: InboundEmail,
-  fetchImpl: EmailFetch = fetch,
+  fetchImpl: FetchRequest = fetch,
 ): Promise<InboundEmail> {
   const path = `/emails/receiving/${encodeURIComponent(email.providerId)}`;
   const normalized = { ...email, attachments: [], attachmentsDropped: [] } as InboundEmail;
@@ -254,7 +251,7 @@ export async function hydrateInboundEmailAttachments(
 
 export async function retrieveInboundEmail(
   emailId: string,
-  fetchImpl: EmailFetch = fetch,
+  fetchImpl: FetchRequest = fetch,
 ): Promise<InboundEmail> {
   return hydrateInboundEmailAttachments(
     await retrieveInboundEmailMetadata(emailId, fetchImpl),

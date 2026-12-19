@@ -1,3 +1,5 @@
+import { nativeProviderLabel } from '#src/integrations/provider-labels.js';
+import { recordFromUnknown } from '#src/objects/row.js';
 import {
   payloadDigestFromMetadata,
   sourcePayloadRefFromMetadata,
@@ -9,10 +11,6 @@ export interface RawEventForAiInput {
   source: string;
   contentText: string | null;
   sourceMetadata: unknown;
-}
-
-function metadataObject(value: unknown): Metadata {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Metadata) : {};
 }
 
 function metadataString(meta: Metadata, key: string, max = 120): string | null {
@@ -37,7 +35,7 @@ function metadataStringFrom(meta: Metadata, keys: string[], max = 120): string |
 function metadataPathString(meta: Metadata, path: string[], max = 120): string | null {
   let value: unknown = meta;
   for (const key of path) {
-    value = metadataObject(value)[key];
+    value = recordFromUnknown(value)[key];
   }
   return metadataString({ value }, 'value', max);
 }
@@ -45,7 +43,7 @@ function metadataPathString(meta: Metadata, path: string[], max = 120): string |
 function metadataPerson(value: unknown): string | null {
   if (typeof value === 'string' || typeof value === 'number')
     return metadataString({ value }, 'value');
-  const meta = metadataObject(value);
+  const meta = recordFromUnknown(value);
   const name = metadataStringFrom(meta, ['name', 'display_name']);
   const email = metadataString(meta, 'email');
   if (name && email) return `${name} <${email}>`;
@@ -90,7 +88,7 @@ function renderMondayColumns(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value
     .map((column) => {
-      const meta = metadataObject(column);
+      const meta = recordFromUnknown(column);
       const title = metadataStringFrom(meta, ['title', 'id'], 60);
       if (!title) return null;
       const type = metadataString(meta, 'type', 30);
@@ -115,7 +113,7 @@ function renderSentryDetails(meta: Metadata): string[] {
   if (count) parts.push(`Sentry events ${count}`);
   const userCount = metadataStringFrom(meta, ['user_count', 'userCount', 'users'], 60);
   if (userCount) parts.push(`Sentry users ${userCount}`);
-  const metadata = metadataObject(meta.metadata);
+  const metadata = recordFromUnknown(meta.metadata);
   const errorType = metadataString(metadata, 'type', 80);
   if (errorType) parts.push(`Sentry error type ${errorType}`);
   const errorValue = metadataString(metadata, 'value', 160);
@@ -126,7 +124,7 @@ function renderSentryDetails(meta: Metadata): string[] {
 }
 
 function renderGithubDetails(meta: Metadata): string[] {
-  const github = metadataObject(meta.github);
+  const github = recordFromUnknown(meta.github);
   const parts: string[] = [];
   const type = metadataString(github, 'type');
   if (type) parts.push(`GitHub type ${type}`);
@@ -156,7 +154,7 @@ function renderGithubDetails(meta: Metadata): string[] {
 }
 
 function renderDriveDetails(meta: Metadata): string[] {
-  const drive = metadataObject(meta.drive);
+  const drive = recordFromUnknown(meta.drive);
   const parts: string[] = [];
   const name = metadataString(drive, 'name');
   if (name) parts.push(`Drive file ${name}`);
@@ -296,7 +294,7 @@ function renderEmailContext(meta: Metadata): string | null {
   const from = metadataPerson(meta.from);
   if (from) parts.push(`from ${from}`);
 
-  const forwardedFrom = metadataObject(meta.forwarded_from);
+  const forwardedFrom = recordFromUnknown(meta.forwarded_from);
   const forwardedSender = metadataPerson(forwardedFrom.from ?? meta.forwarded_from);
   if (forwardedSender) parts.push(`forwarded from ${forwardedSender}`);
 
@@ -305,15 +303,6 @@ function renderEmailContext(meta: Metadata): string | null {
 
   return parts.length > 1 ? parts.join(' | ') : null;
 }
-
-const PROVIDER_LABELS: Record<string, string> = {
-  github: 'GitHub',
-  google_drive: 'Google Drive',
-  linear: 'Linear',
-  monday: 'Monday.com',
-  sentry: 'Sentry',
-  slack: 'Slack',
-};
 
 const PROVIDER_CONTEXT_FIELDS: [string, string][] = [
   ['monday_workspace_name', 'Monday workspace'],
@@ -337,7 +326,7 @@ const PROVIDER_CONTEXT_FIELDS: [string, string][] = [
 
 function renderIntegrationContext(meta: Metadata): string | null {
   const provider = metadataString(meta, 'provider');
-  const parts = [provider ? (PROVIDER_LABELS[provider] ?? provider) : 'Integration'];
+  const parts = [provider ? nativeProviderLabel(provider) : 'Integration'];
 
   const eventType = metadataString(meta, 'event_type');
   if (eventType) parts.push(`event ${eventType}`);
@@ -366,7 +355,7 @@ function renderIntegrationContext(meta: Metadata): string | null {
   parts.push(...renderSentryDetails(meta));
   parts.push(...renderGithubDetails(meta));
 
-  const linear = metadataObject(meta.linear);
+  const linear = recordFromUnknown(meta.linear);
   const linearKind = metadataString(linear, 'kind');
   if (linearKind) parts.push(`Linear kind ${linearKind}`);
   const linearIdentifier =
@@ -420,7 +409,7 @@ export function renderRawEventForAi(input: RawEventForAiInput): string | null {
   const body = input.contentText?.trim();
   if (!body) return null;
 
-  const meta = metadataObject(input.sourceMetadata);
+  const meta = recordFromUnknown(input.sourceMetadata);
   let context: string | null;
   switch (input.source) {
     case 'telegram':

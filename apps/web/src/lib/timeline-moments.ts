@@ -1,8 +1,10 @@
-import type { TimelineArtifactCluster, TimelineEvent } from '@/lib/timeline-types';
 import type { TimelineMoment as SharedTimelineMoment } from '@timeline/shared/timeline-moments';
+
+import type { TimelineArtifactCluster, TimelineEvent } from '@/lib/timeline-types';
 
 export {
   actorLabelsByTelegramUserId,
+  buildTimelineMomentFromGroup,
   buildTimelineMoments,
   displayMeta,
   filterTimelineMomentsByImpact,

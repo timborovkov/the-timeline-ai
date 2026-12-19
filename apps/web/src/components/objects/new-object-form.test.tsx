@@ -35,15 +35,15 @@ await vi.mock(
   () => import('@/lib/notify'),
 );
 await vi.mock(
-  import.meta.resolve('@/hooks/use-project-search'),
+  import.meta.resolve('@/hooks/use-object-search'),
   () => ({
-    useProjectSearch: () => ({
+    useObjectSearch: () => ({
       query: fakes.query,
       setQuery: fakes.setQuery,
-      projects: fakes.projects,
+      options: fakes.projects,
     }),
   }),
-  () => import('@/hooks/use-project-search'),
+  () => import('@/hooks/use-object-search'),
 );
 
 const { cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');

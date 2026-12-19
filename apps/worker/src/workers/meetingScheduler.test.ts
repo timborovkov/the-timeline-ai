@@ -190,6 +190,7 @@ describe('processMeetingSchedulerTick', () => {
         teamId: TEAM_ID,
         meetingUrl: 'https://meet.google.com/due-now-test',
         botName: "Team A's thetimeline.cc bot",
+        maxRecordingDurationSeconds: 7_200,
       }),
     );
     const row = (await db.select().from(meetings).where(eq(meetings.id, meeting.id)))[0];
@@ -199,7 +200,7 @@ describe('processMeetingSchedulerTick', () => {
       source: 'test',
       scheduler_claimed: true,
       billing_operation_id: `recall:${meeting.id}`,
-      reserved_recall_minutes: 60,
+      reserved_recall_minutes: 120,
     });
     const startedAt = (row?.metadata as { reserved_recall_started_at?: unknown } | null)
       ?.reserved_recall_started_at;
@@ -480,9 +481,9 @@ describe('processMeetingSchedulerTick', () => {
       INSERT INTO team_billing_accounts (
         team_id, plan_id, billing_state, spend_cap_cents, wallet_balance_cents, shadow_billing
       )
-      VALUES ('${TEAM_ID}', 'payg', 'read_only', 0, 0, false)
+      VALUES ('${TEAM_ID}', 'team', 'read_only', 0, 0, false)
       ON CONFLICT (team_id) DO UPDATE SET
-        plan_id = 'payg',
+        plan_id = 'team',
         billing_state = 'read_only',
         spend_cap_cents = 0,
         wallet_balance_cents = 0,

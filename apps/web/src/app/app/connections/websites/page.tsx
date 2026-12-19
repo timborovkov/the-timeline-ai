@@ -1,11 +1,7 @@
 import { getEnv } from '@timeline/shared/env';
-import { withTeam } from '@timeline/shared/team-scope';
-import { redirect } from 'next/navigation';
 
 import { WebsiteManager } from '@/app/app/connections/websites/website-manager';
-import { resolveActiveTeam } from '@/lib/active-team';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { requirePageScope } from '@/lib/action-scope';
 export const metadata = { title: 'Website sources' };
 export default async function WebsitesPage({
   searchParams,
@@ -14,11 +10,7 @@ export default async function WebsitesPage({
 }) {
   const { source } = await searchParams;
   const initialSourceId = source && /^[a-f0-9-]{36}$/i.test(source) ? source : undefined;
-  const session = await auth();
-  if (!session?.user.id) redirect('/sign-in');
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) redirect('/app');
-  const scope = withTeam(db, active.teamId, session.user.id);
+  const { scope } = await requirePageScope();
   const [role, settings] = await Promise.all([
     scope.requireMembership(),
     scope.calendar.getCalendarSettings(),

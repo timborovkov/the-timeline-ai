@@ -20,27 +20,35 @@ export async function createAgentProvisioningAction(
   _previous: { token?: string; error?: string },
   data: FormData,
 ): Promise<{ token?: string; error?: string }> {
-  return runSentryServerAction('create_agent_provisioning', async () => {
-    try {
-      const grant = await createProvisioningGrant(db, await ownerId(), {
-        name: data.get('name'),
-        allowance: Number(data.get('allowance')),
-        days: Number(data.get('days')),
-        allowCapture: data.get('allowCapture') === 'on',
-      });
-      revalidatePath('/app/agent-provisioning');
-      return { token: grant.token };
-    } catch {
-      return {
-        error:
-          'Could not create grant. You must be a verified workspace owner. Check the name, allowance, and expiry.',
-      };
-    }
-  });
+  return runSentryServerAction(
+    'create_agent_provisioning',
+    async () => {
+      try {
+        const grant = await createProvisioningGrant(db, await ownerId(), {
+          name: data.get('name'),
+          allowance: Number(data.get('allowance')),
+          days: Number(data.get('days')),
+          allowCapture: data.get('allowCapture') === 'on',
+        });
+        revalidatePath('/app/agent-provisioning');
+        return { token: grant.token };
+      } catch {
+        return {
+          error:
+            'Could not create grant. You must be a verified workspace owner. Check the name, allowance, and expiry.',
+        };
+      }
+    },
+    { blockDuringImpersonation: true },
+  );
 }
 export async function revokeAgentProvisioningAction(data: FormData) {
-  return runSentryServerAction('revoke_agent_provisioning', async () => {
-    await revokeProvisioningGrant(db, await ownerId(), z.uuid().parse(data.get('id')));
-    revalidatePath('/app/agent-provisioning');
-  });
+  return runSentryServerAction(
+    'revoke_agent_provisioning',
+    async () => {
+      await revokeProvisioningGrant(db, await ownerId(), z.uuid().parse(data.get('id')));
+      revalidatePath('/app/agent-provisioning');
+    },
+    { blockDuringImpersonation: true },
+  );
 }

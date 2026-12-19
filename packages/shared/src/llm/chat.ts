@@ -64,8 +64,25 @@ export interface ChatStructuredInput<TSchema extends z.ZodType> {
    * needs more headroom than `DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS`.
    */
   maxOutputTokens?: number;
+  /** Optional reasoning effort for bounded structured extraction; defaults remain provider-owned. */
+  reasoningEffort?: 'low';
   /** AbortSignal wired to the request lifecycle for bounded evals/workers. */
   abortSignal?: AbortSignal;
+  /**
+   * Total time budget across the primary attempt and its fallbacks. Each attempt
+   * gets its own slice, so a hung first attempt cannot starve the fallbacks.
+   */
+  timeoutMs?: number;
+}
+
+/** Smallest slice (up to a quarter of the budget) any attempt gets under `timeoutMs`. */
+const STRUCTURED_ATTEMPT_MIN_TIMEOUT_MS = 20_000;
+
+/** An attempt ran out of its own slice; a different model may still answer in time. */
+class StructuredAttemptTimeoutError extends Error {
+  constructor(cause: unknown) {
+    super('llm.chatStructured attempt exceeded its time budget', { cause });
+  }
 }
 
 export interface ChatDeps {
@@ -156,15 +173,19 @@ Return only a JSON object matching this JSON Schema:
 ${jsonSchema}`;
 }
 
-function openRouterRequireParametersOptions(): GenerateObjectProviderOptions {
+function openRouterRequireParametersOptions(
+  reasoningEffort?: 'low',
+): GenerateObjectProviderOptions {
   return openRouterPrivateProviderOptions({
     provider: { require_parameters: true },
+    ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
   });
 }
 
-function openRouterJsonObjectOptions(): GenerateObjectProviderOptions {
+function openRouterJsonObjectOptions(reasoningEffort?: 'low'): GenerateObjectProviderOptions {
   return openRouterPrivateProviderOptions({
     provider: { require_parameters: true },
+    ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
     response_format: { type: 'json_object' },
   });
 }
@@ -331,6 +352,7 @@ async function generateStructuredObject<TSchema extends z.ZodType>({
   modelId,
   operation,
   maxOutputTokens,
+  reasoningEffort,
   abortSignal,
 }: {
   schema: TSchema;
@@ -341,6 +363,7 @@ async function generateStructuredObject<TSchema extends z.ZodType>({
   modelId: string;
   operation: 'chat_structured' | 'chat_structured_json_object_fallback';
   maxOutputTokens: number;
+  reasoningEffort?: 'low';
   abortSignal?: AbortSignal;
 }) {
   // generateObject is the right primitive for structured-output extraction;
@@ -356,13 +379,16 @@ async function generateStructuredObject<TSchema extends z.ZodType>({
     maxRetries: 0,
     ...(abortSignal ? { abortSignal } : {}),
     repairText: repairStructuredOutput(schema, normalizeOutput),
-    providerOptions: withLangSmithProviderOptions(openRouterRequireParametersOptions(), {
-      name: 'llm.chatStructured',
-      model: modelId,
-      metadata: {
-        operation,
+    providerOptions: withLangSmithProviderOptions(
+      openRouterRequireParametersOptions(reasoningEffort),
+      {
+        name: 'llm.chatStructured',
+        model: modelId,
+        metadata: {
+          operation,
+        },
       },
-    }),
+    ),
   });
 }
 
@@ -374,6 +400,7 @@ async function generateJsonObjectFallback<TSchema extends z.ZodType>({
   model,
   modelId,
   maxOutputTokens,
+  reasoningEffort,
   abortSignal,
 }: {
   schema: TSchema;
@@ -383,6 +410,7 @@ async function generateJsonObjectFallback<TSchema extends z.ZodType>({
   model: LanguageModel;
   modelId: string;
   maxOutputTokens: number;
+  reasoningEffort?: 'low';
   abortSignal?: AbortSignal;
 }) {
   const result = await generateText({
@@ -392,7 +420,7 @@ async function generateJsonObjectFallback<TSchema extends z.ZodType>({
     maxOutputTokens,
     maxRetries: 0,
     ...(abortSignal ? { abortSignal } : {}),
-    providerOptions: withLangSmithProviderOptions(openRouterJsonObjectOptions(), {
+    providerOptions: withLangSmithProviderOptions(openRouterJsonObjectOptions(reasoningEffort), {
       name: 'llm.chatStructured',
       model: modelId,
       metadata: {
@@ -479,10 +507,34 @@ export async function chatStructured<TSchema extends z.ZodType>(
           }
           throw err;
         };
+        const deadline = input.timeoutMs === undefined ? undefined : Date.now() + input.timeoutMs;
+        // Share of the remaining budget for one attempt, with a floor for fallbacks
+        // that never extends past the deadline.
+        const attempt = (share: number) => {
+          if (deadline === undefined)
+            return { abortSignal: input.abortSignal, timedOut: () => false };
+          const remaining = deadline - Date.now();
+          // No attempt may outlive the caller's overall deadline.
+          if (remaining <= 0) return fail(new Error('llm.chatStructured exceeded its deadline'));
+          const floor = Math.min(STRUCTURED_ATTEMPT_MIN_TIMEOUT_MS, (input.timeoutMs ?? 0) / 4);
+          const timeout = AbortSignal.timeout(
+            Math.min(remaining, Math.max(floor, Math.floor(remaining * share))),
+          );
+          return {
+            abortSignal: input.abortSignal
+              ? AbortSignal.any([input.abortSignal, timeout])
+              : timeout,
+            timedOut: () => timeout.aborted && !input.abortSignal?.aborted,
+          };
+        };
         const runModel = async (
           candidateModelId: string,
+          lastModel: boolean,
         ): Promise<ChatStructuredResult<TSchema>> => {
           const model = deps.model ?? buildOpenRouterLanguageModel(candidateModelId, deps);
+          // A timed-out attempt never reaches the JSON fallback, so the last
+          // model's structured attempt may use the whole remaining budget.
+          const structured = attempt(lastModel ? 1 : 0.5);
           try {
             const result = await generateStructuredObject({
               schema: input.schema,
@@ -493,7 +545,8 @@ export async function chatStructured<TSchema extends z.ZodType>(
               modelId: candidateModelId,
               operation: 'chat_structured',
               maxOutputTokens,
-              ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
+              ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
+              ...(structured.abortSignal ? { abortSignal: structured.abortSignal } : {}),
             });
             captureFinish(
               openRouterFinishFromAiResult({
@@ -507,7 +560,9 @@ export async function chatStructured<TSchema extends z.ZodType>(
           } catch (err) {
             if (isBillingAdmissionError(err)) throw err;
             captureFinish(openRouterFinishFromCaughtError(err));
+            if (structured.timedOut()) return fail(new StructuredAttemptTimeoutError(err));
             if (deps.model || !shouldFallbackToJsonObject(err)) return fail(err);
+            const unstructured = attempt(lastModel ? 1 : 0.5);
             const fallbackModel = buildOpenRouterLanguageModel(candidateModelId, deps, {
               supportsStructuredOutputs: false,
             });
@@ -519,10 +574,13 @@ export async function chatStructured<TSchema extends z.ZodType>(
               model: fallbackModel,
               modelId: candidateModelId,
               maxOutputTokens,
-              ...(input.abortSignal ? { abortSignal: input.abortSignal } : {}),
+              ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
+              ...(unstructured.abortSignal ? { abortSignal: unstructured.abortSignal } : {}),
             }).catch((fallbackErr: unknown) => {
               if (isBillingAdmissionError(fallbackErr)) throw fallbackErr;
               captureFinish(openRouterFinishFromCaughtError(fallbackErr));
+              if (unstructured.timedOut())
+                return fail(new StructuredAttemptTimeoutError(fallbackErr));
               return fail(
                 new AggregateError(
                   [err, fallbackErr],
@@ -542,18 +600,22 @@ export async function chatStructured<TSchema extends z.ZodType>(
         };
 
         try {
-          const value = await runModel(modelId);
+          const value = await runModel(modelId, false);
           const finish = finishEvent();
           const titled = accumulatedUsd > 0 ? { ...value, openRouterUsd: accumulatedUsd } : value;
           return finish ? { value: titled, finish } : { value: titled };
         } catch (err) {
           if (isBillingAdmissionError(err)) throw err;
           const fallbackModelId = TIMELINE_MODELS.structuredFallback.id;
-          if (deps.model || fallbackModelId === modelId || !shouldFallbackToAlternateModel(err)) {
+          if (
+            deps.model ||
+            fallbackModelId === modelId ||
+            !(err instanceof StructuredAttemptTimeoutError || shouldFallbackToAlternateModel(err))
+          ) {
             return fail(err);
           }
           try {
-            const value = await runModel(fallbackModelId);
+            const value = await runModel(fallbackModelId, true);
             const finish = finishEvent();
             const titled = accumulatedUsd > 0 ? { ...value, openRouterUsd: accumulatedUsd } : value;
             return finish ? { value: titled, finish } : { value: titled };

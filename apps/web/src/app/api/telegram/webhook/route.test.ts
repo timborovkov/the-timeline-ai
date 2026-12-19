@@ -113,7 +113,7 @@ function telegramRequest(secret = 'telegram-secret'): Request {
 beforeEach(() => {
   process.env.TELEGRAM_WEBHOOK_SECRET = 'telegram-secret';
   resetEnvForTests();
-  fakes.handleUpdate.mockResolvedValue(undefined);
+  fakes.handleUpdate.mockResolvedValue({ ok: true });
   fakes.requireRedisQueue.mockResolvedValue({
     enqueueExtractJob: fakes.enqueueExtractJob,
     enqueueEmbedJob: fakes.enqueueEmbedJob,
@@ -147,6 +147,27 @@ describe('POST /api/telegram/webhook', () => {
     expect(fakes.handleUpdate).not.toHaveBeenCalled();
   });
 
+  it('rejects an oversized streamed update before dispatch', async () => {
+    const response = await POST(
+      new Request('https://timeline.test/api/telegram/webhook', {
+        method: 'POST',
+        headers: { 'x-telegram-bot-api-secret-token': 'telegram-secret' },
+        body: 'x'.repeat(2 * 1024 * 1024 + 1),
+      }),
+    );
+    expect(response.status).toBe(413);
+    expect(fakes.handleUpdate).not.toHaveBeenCalled();
+  });
+
+  it('requests redelivery for infrastructure failures but acknowledges malformed updates', async () => {
+    fakes.handleUpdate.mockResolvedValueOnce({ ok: false, retryable: true });
+    expect((await POST(telegramRequest())).status).toBe(503);
+    fakes.handleUpdate.mockRejectedValueOnce(new Error('database unavailable'));
+    expect((await POST(telegramRequest())).status).toBe(503);
+    fakes.handleUpdate.mockResolvedValueOnce({ ok: false });
+    expect((await POST(telegramRequest())).status).toBe(200);
+  });
+
   it('routes valid Telegram updates to the dispatcher', async () => {
     const response = await POST(telegramRequest());
 
@@ -165,6 +186,7 @@ describe('POST /api/telegram/webhook', () => {
       await deps.extract?.enqueueExtract({ rawEventId: 'raw-1', teamId: 'team-1' });
       await deps.embed?.enqueueEmbed({ rawEventId: 'raw-1', teamId: 'team-1' });
       await deps.suggestions?.enqueueSuggestion({ rawEventId: 'raw-1', teamId: 'team-1' });
+      return { ok: true };
     });
 
     const response = await POST(telegramRequest());
@@ -204,6 +226,7 @@ describe('POST /api/telegram/webhook', () => {
         teamId: 'team-1',
         audioKey: key ?? 'missing',
       });
+      return { ok: true };
     });
 
     const response = await POST(telegramRequest());
@@ -240,6 +263,7 @@ describe('POST /api/telegram/webhook', () => {
         documentVersionId: 'version-1',
         teamId: 'team-1',
       });
+      return { ok: true };
     });
 
     const response = await POST(telegramRequest());
@@ -270,6 +294,7 @@ describe('POST /api/telegram/webhook', () => {
       await deps.extract?.enqueueExtract({ rawEventId: 'raw-1', teamId: 'team-1' });
       await deps.embed?.enqueueEmbed({ rawEventId: 'raw-1', teamId: 'team-1' });
       await deps.suggestions?.enqueueSuggestion({ rawEventId: 'raw-1', teamId: 'team-1' });
+      return { ok: true };
     });
 
     const response = await POST(telegramRequest());

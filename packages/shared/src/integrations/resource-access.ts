@@ -13,6 +13,10 @@ export interface ResourceSelection {
 
 export interface ResourceAccessContext {
   persistTokens(tokens: Record<string, unknown>): Promise<void>;
+  /** Serialize refresh across processes and persist before releasing the credential lock. */
+  refreshTokens?: (
+    refresh: (current: Record<string, unknown>) => Promise<Record<string, unknown>>,
+  ) => Promise<Record<string, unknown>>;
 }
 
 export interface ResourceBrowseContext extends ResourceAccessContext {

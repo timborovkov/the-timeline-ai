@@ -6,10 +6,10 @@ import {
   documentProcessingSteps,
   firstCaptureJustLanded,
   orderChecklistItems,
+  orderChooserSources,
+  parseOnboardingSourceIntent,
   parsePublicWebsiteUrl,
-  guidedAskEmptyHint,
   listedWebsiteSourceEvents,
-  prefilledAskQuestion,
   recommendedGoLiveChannel,
   scanFailureCopy,
   shouldRedirectToSetup,
@@ -26,30 +26,6 @@ describe('first-run helpers', () => {
     expect(recommendedGoLiveChannel('delivery')).toBe('slack');
     expect(recommendedGoLiveChannel('other')).toBeNull();
     expect(recommendedGoLiveChannel(null)).toBeNull();
-  });
-
-  it('prefills Ask from the starter path', () => {
-    expect(prefilledAskQuestion({ path: 'email', workStyle: 'email' })).toBe(
-      'What did this thread ask for, and who owns the next step?',
-    );
-    expect(prefilledAskQuestion({ path: 'website', workStyle: null })).toBe(
-      'What does this site say the company offers, and who is named?',
-    );
-    expect(prefilledAskQuestion({ path: 'document', workStyle: 'dealflow' })).toBe(
-      'What is this document asking for, and who are the named counterparts?',
-    );
-  });
-
-  it('explains the prefilled Ask in path-specific English', () => {
-    expect(guidedAskEmptyHint('document')).toBe(
-      'We filled in a question your upload can answer. Edit it or send it as it is.',
-    );
-    expect(guidedAskEmptyHint('website')).toBe(
-      'We filled in a question this site can answer. Edit it or send it as it is.',
-    );
-    expect(guidedAskEmptyHint('email')).toBe(
-      'We filled in a question this thread can answer. Edit it or send it as it is.',
-    );
   });
 
   it('numbers website citations from listed pages, not a prepended capture id', () => {
@@ -141,6 +117,30 @@ describe('first-run helpers', () => {
     expect(firstCaptureJustLanded(processing, landed)).toBe('document');
     expect(firstCaptureJustLanded(landed, landed)).toBeNull();
     expect(firstCaptureJustLanded(processing, { ...landed, starterPath: 'skip' })).toBeNull();
+    expect(
+      firstCaptureJustLanded(
+        { firstCaptureLandedAt: null, starterPath: 'slack' },
+        { firstCaptureLandedAt: landed.firstCaptureLandedAt, starterPath: 'slack' },
+      ),
+    ).toBe('slack');
+  });
+
+  it('parses marketing source intent and orders chooser tabs', () => {
+    expect(parseOnboardingSourceIntent('slack')).toBe('slack');
+    expect(parseOnboardingSourceIntent('TELEGRAM')).toBe('telegram');
+    expect(parseOnboardingSourceIntent('email')).toBeNull();
+    expect(orderChooserSources({ connectors: ['slack', 'telegram'], preferred: 'slack' })).toEqual([
+      'slack',
+      'telegram',
+      'document',
+      'email',
+      'website',
+    ]);
+    expect(orderChooserSources({ connectors: [], preferred: 'telegram' })).toEqual([
+      'document',
+      'email',
+      'website',
+    ]);
   });
 
   it('only sends the starter back to setup for welcome and choose', () => {

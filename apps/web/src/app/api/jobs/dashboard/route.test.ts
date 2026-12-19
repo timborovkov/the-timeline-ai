@@ -26,7 +26,7 @@ await vi.mock(
       createdAt: 'created_at',
     },
     facts: { rawEventId: 'raw_event_id' },
-    integrations: { teamId: 'team_id', lastError: 'last_error' },
+    integrations: { teamId: 'team_id', provider: 'provider', lastError: 'last_error' },
     meetings: { teamId: 'team_id', status: 'status' },
     rawEvents: {
       id: 'id',
@@ -47,6 +47,7 @@ await vi.mock(
     count: () => ({ op: 'count' }),
     eq: (...args: unknown[]) => ({ op: 'eq', args }),
     isNotNull: (arg: unknown) => ({ op: 'isNotNull', arg }),
+    ne: (...args: unknown[]) => ({ op: 'ne', args }),
     lt: (...args: unknown[]) => ({ op: 'lt', args }),
     notExists: (arg: unknown) => ({ op: 'notExists', arg }),
     sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values }),
@@ -163,6 +164,7 @@ describe('/api/jobs/dashboard', () => {
     expect(serializedWheres).toContain('extraction_skipped_at');
     expect(serializedWheres).toContain('embedding_skipped_at');
     expect(serializedWheres).toContain('visibility');
+    expect(serializedWheres).toContain(JSON.stringify({ op: 'ne', args: ['provider', 'mcp'] }));
     expect(serializedWheres).toContain('provider_rate_limited');
     expect(serializedWheres).toContain('daily_limit_exceeded');
     expect(serializedWheres).toContain('retry after');

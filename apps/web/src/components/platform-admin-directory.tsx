@@ -1,6 +1,7 @@
-import Link from 'next/link';
-
+import { FULL_MEMBER_ROLES } from '@timeline/db/contracts/workspace-access';
 import type { DirectoryOptions } from '@timeline/shared/platform-admin';
+
+import { OffsetPageNav } from '@/components/offset-pagination';
 
 export function AdminSearch({
   query,
@@ -45,7 +46,7 @@ export function AdminSearch({
           Plan
           <select name="plan" defaultValue={options.plan ?? ''} className={`${field} block`}>
             <option value="">All plans</option>
-            {['free', 'payg', 'team', 'business', 'enterprise'].map((plan) => (
+            {['free', 'team', 'enterprise'].map((plan) => (
               <option key={plan}>{plan}</option>
             ))}
           </select>
@@ -114,11 +115,15 @@ export function AdminPagination({
     return `?${params}`;
   };
   return (
-    <nav aria-label="Pagination" className="flex items-center gap-4 text-sm">
-      {page > 1 && <Link href={href(page - 1)}>Previous</Link>}
-      <span>Page {page}</span>
-      {hasNext && <Link href={href(page + 1)}>Next</Link>}
-    </nav>
+    <OffsetPageNav
+      label="Pagination"
+      page={page}
+      hasNext={hasNext}
+      href={href}
+      previousLabel="Previous"
+      nextLabel="Next"
+      showPageNumber
+    />
   );
 }
 
@@ -130,7 +135,7 @@ export function AdminMembershipFilters({ options }: { options: DirectoryOptions 
         Role
         <select name="role" defaultValue={options.role ?? ''} className={`${field} block`}>
           <option value="">All roles</option>
-          {['owner', 'admin', 'member'].map((role) => (
+          {FULL_MEMBER_ROLES.map((role) => (
             <option key={role}>{role}</option>
           ))}
         </select>

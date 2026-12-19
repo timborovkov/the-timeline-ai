@@ -1,5 +1,3 @@
-import { createHmac } from 'node:crypto';
-
 import { expect, vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
 
@@ -22,12 +20,11 @@ const db = new Proxy(
 
 await vi.mock(
   import.meta.resolve('@timeline/shared/env'),
-  () => ({
+  async () => ({
+    ...(await import('@timeline/shared/env')),
     getEnv: () => ({
       POLAR_WEBHOOK_SECRET: 'whsec_dGVzdC1zZWNyZXQ=',
-      POLAR_PRODUCT_ID_PAYG: 'prod_payg',
       POLAR_PRODUCT_ID_TEAM: 'prod_team',
-      POLAR_PRODUCT_ID_BUSINESS: 'prod_business',
       BILLING_CHARGES_ENABLED: false,
     }),
   }),
@@ -107,9 +104,7 @@ describe('POST /api/webhooks/polar', () => {
       expect.objectContaining({
         chargesEnabled: false,
         products: {
-          payg: 'prod_payg',
           team: 'prod_team',
-          business: 'prod_business',
         },
         provider: configuredProvider,
       }),
@@ -248,18 +243,5 @@ describe('POST /api/webhooks/polar', () => {
     await expect(res.json()).resolves.toMatchObject({ reason: 'payload_too_large' });
     expect(verifyPolarWebhookSignature).not.toHaveBeenCalled();
     expect(handlePolarWebhookEvent).not.toHaveBeenCalled();
-  });
-});
-
-describe('signature helper wiring', () => {
-  it('documents expected header names for fixtures', () => {
-    const secretRaw = Buffer.from('test-secret');
-    const body = '{}';
-    const webhookId = 'msg_1';
-    const timestamp = '1';
-    const signature = createHmac('sha256', secretRaw)
-      .update(`${webhookId}.${timestamp}.${body}`)
-      .digest('base64');
-    expect(signature.length).toBeGreaterThan(10);
   });
 });

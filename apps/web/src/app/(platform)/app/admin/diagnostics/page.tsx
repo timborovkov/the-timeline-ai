@@ -1,8 +1,8 @@
 import { diagnosticPage, DIAGNOSTIC_PAGE_SIZE } from '@timeline/shared/diagnostics/contract';
 import { listDiagnosticReports } from '@timeline/shared/diagnostics/operator';
-import Link from 'next/link';
 
 import { DiagnosticReportReview } from '@/components/diagnostic-report-review';
+import { OffsetPageNav } from '@/components/offset-pagination';
 import { PageHeader } from '@/components/page-header';
 import { db } from '@/lib/db';
 import { requireAdmin } from '@/lib/platform-admin';
@@ -36,18 +36,14 @@ export default async function AdminDiagnosticReportsPage({
         ))}
       </ul>
       {reports.length === 0 && <p>No active reports.</p>}
-      <nav aria-label="Report pages" className="flex gap-4 text-sm">
-        {page > 1 && (
-          <Link className="underline" href={`/app/admin/diagnostics?page=${page - 1}`}>
-            Newer reports
-          </Link>
-        )}
-        {reports.length > DIAGNOSTIC_PAGE_SIZE && (
-          <Link className="underline" href={`/app/admin/diagnostics?page=${page + 1}`}>
-            Older reports
-          </Link>
-        )}
-      </nav>
+      <OffsetPageNav
+        label="Report pages"
+        page={page}
+        hasNext={reports.length > DIAGNOSTIC_PAGE_SIZE}
+        href={(target) => `/app/admin/diagnostics?page=${target}`}
+        previousLabel="Newer reports"
+        nextLabel="Older reports"
+      />
     </div>
   );
 }

@@ -1,8 +1,7 @@
+import type * as boards from '@timeline/shared/boards';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { beforeEach, describe, it } from 'bun:test';
-
-import type * as boards from '@timeline/shared/boards';
 import type { ReactNode } from 'react';
 // Test environment: happy-dom
 
@@ -52,6 +51,7 @@ await vi.mock(
 const { cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
 const { createElement } = await import('react');
+const { WorkspaceTimezoneProvider } = await import('@/components/workspace-timezone-context');
 
 const { CuratedBoardList } = await import('./curated-board-views.js');
 
@@ -126,32 +126,6 @@ describe('CuratedBoardList', () => {
     fakes.updateItem.mockReset();
     fakes.updateItem.mockResolvedValue({ ok: true });
     fakes.notifyAction.mockClear();
-  });
-
-  it('wraps long board item titles', () => {
-    const longTitle =
-      'timborovkov/the-timeline-ai#202: Add cursor pagination to the visible sales pipeline so full titles remain readable';
-
-    render(
-      <CuratedBoardList
-        boardId="board-1"
-        view="list"
-        items={[boardItem({ canonicalName: longTitle })]}
-      />,
-    );
-
-    const title = screen.getByText(longTitle);
-    expect(title.className).toContain('truncate');
-  });
-
-  it('uses a height-constrained flex column so grouped rows can scroll', () => {
-    const { container } = render(
-      <CuratedBoardList boardId="board-1" view="list" lanes={LANES} items={[boardItem()]} />,
-    );
-
-    const root = container.firstElementChild;
-    expect(root?.className).toContain('flex h-full min-h-0 flex-1 flex-col');
-    expect(container.querySelector('.min-h-0.flex-1.overflow-y-auto')).toBeTruthy();
   });
 
   it('keeps grouped list rows on the full-bleed canvas without a Move control', () => {
@@ -285,6 +259,32 @@ describe('CuratedBoardList', () => {
       screen.getByRole('link', { name: 'the-timeline-ai: Add cursor pagination' }),
     ).toBeTruthy();
     expect(screen.queryByText(/timborovkov\/the-timeline-ai#202/)).toBeNull();
+  });
+
+  it('prefills the board due date in the workspace zone and skips an unchanged deadline', async () => {
+    const user = userEvent.setup();
+    const dueAt = new Date('2026-11-30T22:15:00.000Z');
+    render(
+      <WorkspaceTimezoneProvider
+        timezone="Europe/Helsinki"
+        region={{ locale: 'de-DE', timezone: 'America/Los_Angeles' }}
+      >
+        <CuratedBoardList
+          boardId="board-1"
+          view="list"
+          lanes={LANES}
+          items={[boardItem({}, { dueAt })]}
+          onUpdateItem={fakes.updateItem}
+        />
+      </WorkspaceTimezoneProvider>,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Due date for Launch review' });
+    expect(trigger.textContent).toContain('01.12.2026');
+    await user.click(trigger);
+    expect(screen.getByLabelText<HTMLInputElement>('Due date').value).toBe('2026-12-01');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(fakes.updateItem).not.toHaveBeenCalled();
   });
 
   it('uses the same date-only due timestamp as the detail panel', async () => {

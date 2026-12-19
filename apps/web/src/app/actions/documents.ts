@@ -1,6 +1,8 @@
 'use server';
+
 import { bucketDocumentSize, classifyDocumentContentType } from '@timeline/shared/analytics';
 import { getEnv } from '@timeline/shared/env';
+import { UUID_RE } from '@timeline/shared/identifiers';
 import { childLogger } from '@timeline/shared/logger';
 import * as rateLimit from '@timeline/shared/rate-limit';
 import {
@@ -11,13 +13,10 @@ import {
   getSignedPutObjectUrl,
   headObject,
 } from '@timeline/shared/s3';
-import { withTeam } from '@timeline/shared/team-scope';
 import { z } from 'zod';
 
-import { resolveActiveTeam } from '@/lib/active-team';
+import { resolveScope } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
-import { auth } from '@/lib/auth';
-import { db } from '@/lib/db';
 import { safeMarkOnboardingStep } from '@/lib/onboarding';
 import { publicActionError } from '@/lib/public-error';
 import { requireRedisQueue } from '@/lib/queue';
@@ -26,8 +25,6 @@ import { runSentryServerAction } from '@/lib/sentry-action';
 import { visibilitySchema, type Visibility } from '@/lib/visibility';
 
 const log = childLogger('web:actions:documents');
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Cap incoming uploads. 25 MiB matches the worker's processing cap so we
 // reject early rather than waste a presigned PUT on a file the worker will
@@ -64,15 +61,6 @@ interface PreviewVersion {
   contentType: string | null;
 }
 
-async function withScopeOrError() {
-  const session = await auth();
-  if (!session?.user) return { error: 'Not signed in' as const };
-  const { active } = await resolveActiveTeam(session.user.id);
-  if (!active) return { error: 'No active team' as const };
-  const scope = withTeam(db, active.teamId, session.user.id);
-  return { scope, teamId: active.teamId, userId: session.user.id };
-}
-
 const createFolderSchema = z.object({
   name: z.string().trim().min(1).max(200),
   parentFolderId: folderIdSchema.nullable().optional(),
@@ -84,8 +72,8 @@ export async function createFolderAction(
   input: z.input<typeof createFolderSchema>,
 ): Promise<CreateFolderResult> {
   return runSentryServerAction('create_folder', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const parsed = createFolderSchema.safeParse(input);
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid' };
     let folder: { id: string };
@@ -123,8 +111,8 @@ export async function createFolderAction(
 
 export async function deleteFolderAction(id: string): Promise<Result> {
   return runSentryServerAction('delete_folder', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     if (!UUID_RE.test(id)) return { ok: false, error: 'Invalid id' };
     try {
       await got.scope.documents.softDeleteFolder(id);
@@ -148,14 +136,24 @@ export async function deleteFolderAction(id: string): Promise<Result> {
 }
 
 const requestUploadSchema = z.object({
+  resumeVersionId: z.never().optional(),
   documentId: documentIdSchema.optional(),
   folderId: folderIdSchema.nullable().optional(),
   name: z.string().trim().min(1).max(400),
   filename: z.string().trim().min(1).max(400),
+  captureId: z.uuid().optional(),
   contentType: z.string().trim().min(1).max(200),
+  byteSize: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(MAX_UPLOAD_BYTES, 'Choose a file up to 25 MiB.')
+    .optional(),
   visibility: visibilitySchema.default('team'),
   visibilityUserIds: z.array(z.string().regex(UUID_RE)).optional(),
 });
+
+const resumeUploadSchema = z.object({ resumeVersionId: versionIdSchema });
 
 interface RequestUploadResult {
   ok: boolean;
@@ -168,11 +166,12 @@ interface RequestUploadResult {
 }
 
 /**
- * Two paths:
+ * Upload reservations:
  *   - new document: omit `documentId`, pass `name` + `folderId` →
  *     creates documents row + version 1, returns presigned PUT.
  *   - new version of existing document: pass `documentId` + `filename` →
  *     allocates version N+1, returns presigned PUT.
+ *   - expired pending upload: the original uploader can renew the PUT for resumeVersionId.
  *
  * The bytes are still in transit when this returns; finalize on
  * completion. If the client abandons the upload, the document/version
@@ -182,11 +181,11 @@ interface RequestUploadResult {
  * pending rows older than N days.
  */
 export async function requestDocumentUploadAction(
-  input: z.input<typeof requestUploadSchema>,
+  input: z.input<typeof requestUploadSchema> | z.input<typeof resumeUploadSchema>,
 ): Promise<RequestUploadResult> {
   return runSentryServerAction('request_document_upload', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const env = getEnv();
     if (env.NODE_ENV === 'production' && !env.S3_PUBLIC_ENDPOINT) {
       return {
@@ -205,13 +204,30 @@ export async function requestDocumentUploadAction(
         error: `Too many upload attempts. Try again in ${Math.ceil(rl.retryAfterMs / 1000)} seconds.`,
       };
     }
-    const parsed = requestUploadSchema.safeParse(input);
+    const resume = resumeUploadSchema.safeParse(input);
+    const parsed = resume.success ? resume : requestUploadSchema.safeParse(input);
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid' };
     try {
       let documentId: string;
       let versionId: string;
       let objectKey: string;
-      if (parsed.data.documentId) {
+      let contentType: string;
+      if (parsed.data.resumeVersionId !== undefined) {
+        const version = await got.scope.documents.getDocumentVersion(parsed.data.resumeVersionId);
+        if (
+          version?.uploadedByUserId !== got.userId ||
+          version.sourceEventId ||
+          version.byteSize !== null ||
+          !version.contentType ||
+          !(await got.scope.documents.getDocument(version.documentId))
+        ) {
+          return { ok: false, error: 'This upload can no longer be resumed.' };
+        }
+        documentId = version.documentId;
+        versionId = version.id;
+        objectKey = version.objectKey;
+        contentType = version.contentType;
+      } else if (parsed.data.documentId) {
         const v = await got.scope.documents.addDocumentVersion({
           documentId: parsed.data.documentId,
           filename: parsed.data.filename,
@@ -220,9 +236,11 @@ export async function requestDocumentUploadAction(
         documentId = parsed.data.documentId;
         versionId = v.id;
         objectKey = v.objectKey;
+        contentType = parsed.data.contentType;
       } else {
         const created = await got.scope.documents.createDocument({
           name: parsed.data.name,
+          captureId: parsed.data.captureId,
           folderId: parsed.data.folderId ?? null,
           filename: parsed.data.filename,
           contentType: parsed.data.contentType,
@@ -232,12 +250,13 @@ export async function requestDocumentUploadAction(
         documentId = created.document.id;
         versionId = created.version.id;
         objectKey = created.version.objectKey;
+        contentType = parsed.data.contentType;
       }
       const url = await getSignedPutObjectUrl(
         getS3PresignClient(),
         getDocumentsBucket(),
         objectKey,
-        parsed.data.contentType,
+        contentType,
       );
       return {
         ok: true,
@@ -269,8 +288,8 @@ export async function finalizeDocumentVersionAction(
   input: z.input<typeof finalizeSchema>,
 ): Promise<Result & { documentId?: string; processingStatus?: string }> {
   return runSentryServerAction('finalize_document_version', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const rl = await rateLimit.checkRateLimit({
       key: rateLimit.rateLimitKey('document_finalize', 'user', got.userId),
       ...rateLimit.RATE_LIMITS.documentFinalize,
@@ -284,6 +303,7 @@ export async function finalizeDocumentVersionAction(
     const parsed = finalizeSchema.safeParse(input);
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid' };
 
+    let savedDocumentId: string | undefined;
     try {
       // Confirm RustFS actually received the bytes before we finalize the
       // row + write the timeline event. Without this, an abandoned PUT
@@ -298,15 +318,14 @@ export async function finalizeDocumentVersionAction(
       if (head.contentLength > MAX_UPLOAD_BYTES) {
         return { ok: false, error: 'File exceeds size limit' };
       }
-      const [finalized, queue] = await Promise.all([
-        got.scope.documents.finalizeDocumentVersion({
-          versionId: parsed.data.versionId,
-          byteSize: head.contentLength,
-          sourceMetadata: { object_suggestions_enabled: parsed.data.suggestObjects },
-          contentType: head.contentType ?? version.contentType ?? 'application/octet-stream',
-        }),
-        requireRedisQueue(),
-      ]);
+      const finalized = await got.scope.documents.finalizeDocumentVersion({
+        versionId: parsed.data.versionId,
+        byteSize: head.contentLength,
+        sourceMetadata: { object_suggestions_enabled: parsed.data.suggestObjects },
+        contentType: head.contentType ?? version.contentType ?? 'application/octet-stream',
+      });
+      savedDocumentId = finalized.document.id;
+      const queue = await requireRedisQueue();
       await queue.enqueueDocumentExtractJob({
         documentVersionId: finalized.version.id,
         teamId: got.teamId,
@@ -338,8 +357,15 @@ export async function finalizeDocumentVersionAction(
       };
     } catch (err) {
       log.error({ err }, 'finalizeDocumentVersion failed');
+      if (savedDocumentId) {
+        refreshMutation(
+          { kind: 'documents-changed', id: savedDocumentId, timeline: true },
+          'revalidate_document_upload',
+        );
+      }
       return {
         ok: false,
+        ...(savedDocumentId ? { documentId: savedDocumentId } : {}),
         error: publicActionError(err, {
           operation: 'finalize_document_version',
           fallback: 'Failed to finalize document.',
@@ -366,8 +392,8 @@ export async function renameDocumentAction(
   input: z.input<typeof renameDocumentSchema>,
 ): Promise<Result> {
   return runSentryServerAction('rename_document', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const parsed = renameDocumentSchema.safeParse(input);
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid' };
     try {
@@ -400,8 +426,8 @@ export async function renameDocumentAction(
 
 export async function deleteDocumentAction(id: string): Promise<Result> {
   return runSentryServerAction('delete_document', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     if (!UUID_RE.test(id)) return { ok: false, error: 'Invalid id' };
     try {
       await got.scope.documents.softDeleteDocument(id);
@@ -428,8 +454,8 @@ export async function promoteCapturedFileAction(
   input: z.input<typeof promoteCapturedFileSchema>,
 ): Promise<Result & { documentId?: string }> {
   return runSentryServerAction('promote_captured_file', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const parsed = promoteCapturedFileSchema.safeParse(input);
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid' };
     try {
@@ -480,8 +506,8 @@ export async function getDocumentDownloadUrlAction(input: {
   versionId: string;
 }): Promise<{ ok: boolean; error?: string; url?: string; filename?: string }> {
   return runSentryServerAction('get_document_download_url', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     if (!UUID_RE.test(input.versionId)) return { ok: false, error: 'Invalid id' };
     const version = await got.scope.documents.getDocumentVersion(input.versionId);
     if (!version) return { ok: false, error: 'Version not found' };
@@ -548,8 +574,8 @@ export async function getDocumentPreviewUrlAction(input: {
   mediaKind?: 'image' | 'audio' | 'pdf';
 }> {
   return runSentryServerAction('get_document_preview_url', async () => {
-    const got = await withScopeOrError();
-    if ('error' in got) return { ok: false, error: got.error };
+    const got = await resolveScope();
+    if (!got.ok) return { ok: false, error: got.error };
     const parsed = documentPreviewSchema.safeParse(input);
     if (!parsed.success) {
       return { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid id' };
@@ -614,8 +640,8 @@ export async function getDocumentPreviewUrlAction(input: {
 export async function suggestDocumentObjectsAction(
   versionId: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const got = await withScopeOrError();
-  if ('error' in got) return { ok: false, error: got.error };
+  const got = await resolveScope();
+  if (!got.ok) return { ok: false, error: got.error };
   if (!versionIdSchema.safeParse(versionId).success)
     return { ok: false, error: 'Invalid document version' };
   const version = await got.scope.documents.getDocumentVersion(versionId);

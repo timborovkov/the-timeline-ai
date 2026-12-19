@@ -1,19 +1,8 @@
 import Link from 'next/link';
-
 import type { ReactNode } from 'react';
 
-import {
-  createCollectionSlot,
-  readCollectionSlots,
-} from '@/components/collections/collection-slot';
+import { RegionalNumber } from '@/components/regional-number';
 import { cn } from '@/lib/utils';
-
-const PageHeaderLeading = createCollectionSlot('leading');
-const PageHeaderTrailing = createCollectionSlot('trailing');
-const PAGE_HEADER_SLOTS = {
-  leading: PageHeaderLeading,
-  trailing: PageHeaderTrailing,
-};
 
 interface PageHeaderMetadataBase {
   /** Optional dim label (e.g. "team", "members"). */
@@ -54,7 +43,6 @@ function metadataKey(seg: PageHeaderMetadata, index: number): string {
 }
 
 interface PageHeaderProps {
-  children?: ReactNode;
   /** The page <h1>. Sentence-case, Switzer 600. One per page. */
   title: ReactNode;
   /** Optional one-line description below the title. */
@@ -85,20 +73,16 @@ interface PageHeaderProps {
  * Explicit audit/operator surfaces may keep IndexStrip.
  */
 export function PageHeader({
-  children,
   title,
   subtitle,
   metadata,
-  leading: leadingProp,
-  trailing: trailingProp,
+  leading,
+  trailing,
   titleId,
   srLabel,
   className,
   variant = 'default',
 }: PageHeaderProps) {
-  const slots = readCollectionSlots(children, PAGE_HEADER_SLOTS);
-  const leading = slots.leading ?? leadingProp;
-  const trailing = slots.trailing ?? trailingProp;
   const metadataList = metadata ?? [];
   const hasMetadata = metadataList.length > 0;
   return (
@@ -205,6 +189,7 @@ function HeaderMetadata({
   segment: PageHeaderMetadata;
   compact?: boolean;
 }) {
+  const value = typeof seg.value === 'number' ? <RegionalNumber value={seg.value} /> : seg.value;
   return (
     <div
       className={cn(
@@ -233,15 +218,12 @@ function HeaderMetadata({
               compact ? 'min-h-8' : 'min-h-10 min-w-10',
             )}
           >
-            {seg.value}
+            {value}
           </Link>
         ) : (
-          seg.value
+          value
         )}
       </dd>
     </div>
   );
 }
-
-PageHeader.Leading = PageHeaderLeading;
-PageHeader.Trailing = PageHeaderTrailing;

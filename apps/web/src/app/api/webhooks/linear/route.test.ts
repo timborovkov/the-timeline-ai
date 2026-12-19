@@ -80,8 +80,8 @@ const { resetEnvForTests } = await import('@timeline/shared/env');
 
 const { POST } = await import('./route.js');
 
-function signedRequest(payload: unknown, signature = true): Request {
-  const body = JSON.stringify(payload);
+function signedRequest(payload: Record<string, unknown>, signature = true): Request {
+  const body = JSON.stringify({ webhookTimestamp: Date.now(), ...payload });
   const digest = createHmac('sha256', 'linear-secret').update(body).digest('hex');
   return new Request('https://timeline.test/api/webhooks/linear', {
     method: 'POST',
@@ -120,6 +120,29 @@ afterEach(() => {
 });
 
 describe('POST /api/webhooks/linear', () => {
+  it('rejects signed replays and malformed send timestamps before persisting', async () => {
+    for (const webhookTimestamp of [
+      undefined,
+      null,
+      '123',
+      Date.now() - 120_000,
+      Date.now() + 120_000,
+    ]) {
+      const response = await POST(
+        signedRequest({
+          organizationId: 'org-1',
+          type: 'Issue',
+          webhookTimestamp,
+          data: { team: { id: 'team-linear-1' } },
+        }),
+      );
+      expect(response.status).toBe(401);
+      await expect(response.json()).resolves.toMatchObject({ reason: 'invalid_timestamp' });
+    }
+    expect(fakes.recordWebhookDeliveryTargets).not.toHaveBeenCalled();
+    expect(fakes.requireRedisQueue).not.toHaveBeenCalled();
+  });
+
   it('rejects bad signatures before routing', async () => {
     const response = await POST(signedRequest({ organizationId: 'org-1' }, false));
 

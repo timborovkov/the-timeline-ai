@@ -27,16 +27,15 @@ describe('Trust page', () => {
 
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(html).toContain('Trust, security &amp; data privacy.');
-    expect(html).toContain('ZDR by role');
     expect(html).toContain('Prohibited by policy');
     expect(html).not.toContain('evidence remains pending');
     expect(html).toContain('ZDR-required roles reject endpoints with weaker retention terms');
     expect(html).toContain('data_collection: deny');
     expect(html).toContain('zdr: true');
     expect(html).toContain('cache-disable control');
-    expect(html).toContain('openai/gpt-4o-transcribe');
-    expect(html).toContain('Retained transcription; no training');
-    expect(html).toContain('up to 30 days');
+    expect(html).toContain('nvidia/nemotron-3.5-transcribe');
+    expect(html).toContain('ZDR for every AI role');
+    expect(html).not.toContain('Retained transcription; no training');
     expect(html).toContain('SOC 2 report, ISO 27001 certification');
     expect(html).toContain('Browser analytics is confined to');
     expect(html).toContain('protected workspace');
@@ -55,10 +54,31 @@ describe('Trust page', () => {
     expect(html).toContain('href="/cookies"');
     expect(html).toContain('href="/terms"');
     expect(html).toContain('href="https://github.com/timborovkov/the-timeline-ai"');
+    expect(html).toContain('Deployment options');
+    expect(html).toContain('Hosted Timeline cloud');
+    expect(html).toContain('Self-hosted by you');
+    expect(html).toContain('Managed on-premise by us');
+    expect(html).toContain('source-available');
+    expect(html).toContain('Elastic License 2.0');
+    expect(html).toContain('OpenAI-compatible');
+    expect(html).toContain(
+      'href="https://github.com/timborovkov/the-timeline-ai/blob/main/docs/self-hosting.md"',
+    );
+    expect(html).toContain(
+      'href="https://github.com/timborovkov/the-timeline-ai/blob/main/LICENSE"',
+    );
+    expect(html).toContain(
+      'href="/contact/enterprise?topics=on_premise_deployment&amp;from=trust"',
+    );
+    expect(html).not.toMatch(/\bopen source\b/i);
+    expect(html).not.toContain('href="/help/support">Discuss a controlled deployment');
     expect(html).toContain('Firecrawl');
-    expect(html).toContain('public pages of a website URL submitted during first-run onboarding');
+    expect(html).toContain(
+      'public pages for requested website scans, including onboarding and configured recurring scans',
+    );
     expect(html).toContain('What Timeline preserves');
-    expect(html).toContain('human review instead of applying it on its own');
+    expect(html).toContain('apply automatically under workspace policy');
+    expect(html).toContain('go to authorized reviewers');
     expect(html).toContain('Kept as received');
     expect(html).toContain('Placed on one chronology');
   });

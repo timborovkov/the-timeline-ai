@@ -1,10 +1,13 @@
 import { getEnv } from '@timeline/shared/env';
-import { directoryPage, listPlatformTeams } from '@timeline/shared/platform-admin';
+import {
+  directoryPage,
+  listPlatformTeams,
+  PLATFORM_DIRECTORY_PAGE_SIZE,
+} from '@timeline/shared/platform-admin';
+import type { DirectoryOptions } from '@timeline/shared/platform-admin';
 import Link from 'next/link';
 
-import type { DirectoryOptions } from '@timeline/shared/platform-admin';
-
-import { CopyButton } from '@/components/copy-button';
+import { CopyableCodeValue } from '@/components/copyable-code-value';
 import { PageHeader } from '@/components/page-header';
 import { AdminSearch, AdminPagination } from '@/components/platform-admin-directory';
 import { db } from '@/lib/db';
@@ -59,10 +62,7 @@ export default async function AdminTeamsPage({
                     {team.name}
                   </Link>
                   <p className="text-fg-muted">{team.slug}</p>
-                  <div className="flex items-center gap-2 text-xs">
-                    <code>{team.id}</code>
-                    <CopyButton value={team.id} label="Copy ID" />
-                  </div>
+                  <CopyableCodeValue value={team.id} copyLabel="Copy team ID" />
                 </td>
                 <td className="p-3">{team.memberCount}</td>
                 <td className="p-3">
@@ -112,7 +112,12 @@ export default async function AdminTeamsPage({
           <p className="p-4 text-sm text-fg-muted">No teams match this search.</p>
         )}
       </div>
-      <AdminPagination page={page} hasNext={page * 50 < total} query={query} options={params} />
+      <AdminPagination
+        page={page}
+        hasNext={page * PLATFORM_DIRECTORY_PAGE_SIZE < total}
+        query={query}
+        options={params}
+      />
     </div>
   );
 }

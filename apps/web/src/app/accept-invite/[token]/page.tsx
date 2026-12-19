@@ -1,8 +1,8 @@
 import { teamInvites, teams } from '@timeline/db';
+import { PENDING_TEAM_CHECKOUT_RETRY_MESSAGE } from '@timeline/shared/billing/errors';
 import { and, eq, isNull } from 'drizzle-orm';
-import Link from 'next/link';
-
 import type { Metadata } from 'next';
+import Link from 'next/link';
 
 import { acceptInviteAction } from '@/app/actions/invites';
 import { AuthShell } from '@/components/auth-shell';
@@ -10,6 +10,7 @@ import { SignOutButton } from '@/components/sign-out-button';
 import { Button } from '@/components/ui/button';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { hashInviteToken } from '@/lib/invite-token';
 
 export const metadata: Metadata = {
   title: 'Accept invite',
@@ -24,6 +25,43 @@ interface Props {
 
 export default async function AcceptInvitePage({ params, searchParams }: Props) {
   const [{ token }, { error }, session] = await Promise.all([params, searchParams, auth()]);
+
+  // Look up the invite to render the confirmation page; the actual join
+  // only happens when the user POSTs the form below (via acceptInviteAction).
+  // This prevents email-preview crawlers and prefetchers from burning the
+  // invite by merely visiting the URL.
+  const invites = await db
+    .select({
+      inviteId: teamInvites.id,
+      teamId: teamInvites.teamId,
+      email: teamInvites.email,
+      role: teamInvites.role,
+      expiresAt: teamInvites.expiresAt,
+      teamName: teams.name,
+    })
+    .from(teamInvites)
+    .innerJoin(teams, eq(teams.id, teamInvites.teamId))
+    .where(
+      and(
+        eq(teamInvites.tokenHash, hashInviteToken(token)),
+        isNull(teamInvites.acceptedAt),
+        isNull(teamInvites.revokedAt),
+      ),
+    )
+    .limit(1);
+  const invite = invites[0];
+
+  if (!invite || invite.expiresAt <= new Date() || invite.role === 'owner' || error === 'invalid') {
+    return (
+      <AuthShell title="Invite invalid" subtitle="Ask the person who invited you for a fresh link.">
+        <Button asChild>
+          <Link href={session?.user ? '/app' : '/sign-in'}>
+            {session?.user ? 'Go to Home' : 'Sign in'}
+          </Link>
+        </Button>
+      </AuthShell>
+    );
+  }
 
   if (!session?.user) {
     // Show a choice: existing users sign in (and come back here), new users
@@ -50,52 +88,11 @@ export default async function AcceptInvitePage({ params, searchParams }: Props) 
   }
 
   const sessionEmail = session.user.email?.toLowerCase();
-
-  // Look up the invite to render the confirmation page; the actual join
-  // only happens when the user POSTs the form below (via acceptInviteAction).
-  // This prevents email-preview crawlers and prefetchers from burning the
-  // invite by merely visiting the URL.
-  const invites = await db
-    .select({
-      inviteId: teamInvites.id,
-      teamId: teamInvites.teamId,
-      email: teamInvites.email,
-      role: teamInvites.role,
-      expiresAt: teamInvites.expiresAt,
-      teamName: teams.name,
-    })
-    .from(teamInvites)
-    .innerJoin(teams, eq(teams.id, teamInvites.teamId))
-    .where(
-      and(
-        eq(teamInvites.token, token),
-        isNull(teamInvites.acceptedAt),
-        isNull(teamInvites.revokedAt),
-      ),
-    )
-    .limit(1);
-  const invite = invites[0];
-
-  if (!invite || invite.expiresAt < new Date() || invite.role === 'owner' || error === 'invalid') {
-    return (
-      <AuthShell
-        title="Invite invalid"
-        subtitle="This invite link has expired or has already been used. Ask the team owner for a new one."
-      >
-        <Button asChild>
-          <Link href="/app/timeline">Continue</Link>
-        </Button>
-      </AuthShell>
-    );
-  }
-
   if (!sessionEmail || sessionEmail !== invite.email.toLowerCase() || error === 'wrong-account') {
     return (
       <AuthShell title="Wrong account">
         <p className="text-sm text-muted-foreground">
-          This invite was sent to{' '}
-          <span className="font-medium text-foreground">{invite.email}</span>. Sign in with that
-          email to accept.
+          Sign in with the email address that received the invitation.
         </p>
         <SignOutButton
           label="Switch account"
@@ -132,6 +129,11 @@ export default async function AcceptInvitePage({ params, searchParams }: Props) 
       {error === 'member-limit' ? (
         <p className="text-sm text-destructive">
           This plan’s member limit is reached. Ask an owner to upgrade before you join.
+        </p>
+      ) : null}
+      {error === 'checkout-pending' ? (
+        <p role="alert" className="text-sm text-destructive">
+          {PENDING_TEAM_CHECKOUT_RETRY_MESSAGE}
         </p>
       ) : null}
       <form action={acceptInviteAction} className="flex items-center gap-3">

@@ -47,7 +47,7 @@ function patchHistory(): void {
   patchHistoryMethod('replaceState', originalReplaceState);
   window.addEventListener('popstate', syncUrlAndNotify);
   window.addEventListener('hashchange', syncUrlAndNotify);
-  navigationApi()?.addEventListener('currententrychange', syncUrlAndNotify);
+  navigationApi()?.addEventListener('currententrychange', notifyIfUrlChanged);
   urlWatchTimer = window.setInterval(notifyIfUrlChanged, URL_WATCH_INTERVAL_MS);
   patched = true;
 }
@@ -62,7 +62,7 @@ function unpatchHistory(): void {
   if (originalReplaceState) window.history.replaceState = originalReplaceState;
   window.removeEventListener('popstate', syncUrlAndNotify);
   window.removeEventListener('hashchange', syncUrlAndNotify);
-  navigationApi()?.removeEventListener('currententrychange', syncUrlAndNotify);
+  navigationApi()?.removeEventListener('currententrychange', notifyIfUrlChanged);
   originalPushState = null;
   originalReplaceState = null;
   patched = false;

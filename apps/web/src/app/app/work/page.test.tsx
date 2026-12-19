@@ -1,7 +1,6 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
-
 import type { ReactNode } from 'react';
 const USER_ID = 'user-1';
 const TEAM_ID = 'team-1';
@@ -270,7 +269,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fakes.auth.mockResolvedValue({ user: { id: USER_ID } });
   fakes.resolveActiveTeam.mockResolvedValue({
-    active: { teamId: TEAM_ID, teamName: 'AuditAI' },
+    active: { teamId: TEAM_ID, teamName: 'CedarAI' },
   });
   fakes.getApprovalItemCounts.mockResolvedValue({ failed: 0, pending: 0 });
   fakes.countObjects.mockResolvedValue(0);

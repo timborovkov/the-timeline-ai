@@ -1,3 +1,5 @@
+import type { entities } from '@timeline/db';
+
 import type { ObjectRow } from '#src/objects/types.js';
 import type {
   TaskCategory,
@@ -5,7 +7,6 @@ import type {
   TaskCategorySource,
   TaskCategoryStatus,
 } from '#src/task-categories/types.js';
-import type { entities } from '@timeline/db';
 type EntityRow = typeof entities.$inferSelect;
 
 export function recordFromUnknown(value: unknown): Record<string, unknown> {
@@ -36,6 +37,7 @@ export function toObjectRow(row: EntityRow): ObjectRow {
     ownerUserId: row.ownerUserId,
     assigneeUserId: row.assigneeUserId,
     dueAt: row.dueAt,
+    plannedDate: row.plannedDate,
     taskCategory: row.taskCategory as TaskCategory | null,
     taskCategoryMode: row.taskCategoryMode as TaskCategoryMode | null,
     taskCategorySource: row.taskCategorySource as TaskCategorySource | null,

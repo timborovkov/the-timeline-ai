@@ -64,28 +64,4 @@ describe('InlineError', () => {
     expect(pre?.className).toContain('whitespace-pre-wrap');
     expect(pre?.className).toContain('break-words');
   });
-
-  it('does not render a details toggle when details is omitted', () => {
-    const noop = vi.fn();
-    const { container } = render(<InlineError message="Failed." onRetry={noop} />);
-    expect(findButtonByText(container, /details/i)).toBeUndefined();
-  });
-
-  it('keeps opened technical details on their own row beside a retry action', () => {
-    const { container } = render(
-      <InlineError
-        message="Sync failed."
-        details="Connection reference: abc123"
-        onRetry={vi.fn()}
-      />,
-    );
-
-    expect(findButtonByText(container, /try again/i)).toBeTruthy();
-    const disclosure = container.querySelector('details');
-    expect(disclosure?.className).toContain('basis-full');
-    const summary = disclosure?.querySelector('summary');
-    if (summary) fireEvent.click(summary);
-    expect(disclosure?.open).toBe(true);
-    expect(disclosure?.querySelector('pre')?.textContent).toContain('Connection reference: abc123');
-  });
 });

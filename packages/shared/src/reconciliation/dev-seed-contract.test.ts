@@ -45,6 +45,8 @@ function shouldScanSourceFile(path: string): boolean {
     '/packages/shared/src/evals/',
     // Disposable erasure fixtures are not production event writers.
     '/scripts/testing/team-deletion-rehearsal.ts',
+    // Restore drills seed newly created local containers, never application stores.
+    '/scripts/restore-drill.ts',
   ].some((excluded) => path.includes(excluded));
 }
 
@@ -200,25 +202,7 @@ function statementCarriesField(source: string, statement: string, field: string)
   );
 }
 
-function functionSignature(source: string, name: string): string {
-  const start = source.indexOf(`export async function ${name}`);
-  if (start < 0) throw new Error(`missing function ${name}`);
-  const end = source.indexOf('): Promise<', start);
-  if (end < 0) throw new Error(`missing return type for ${name}`);
-  return source.slice(start, end);
-}
-
 describe('reconciliation cutover contracts', () => {
-  it('does not stamp canonical object provenance with legacy sourceEventId writes', () => {
-    const source = repoFile('scripts/seed-dev.ts');
-
-    expect(source).not.toMatch(/sourceEventId:\s*IDS\.event/);
-    expect(source).not.toContain('sourceEventId: sql`excluded.source_event_id`');
-    expect(source).toContain('reconciliationEvidence');
-    expect(source).toContain('artifactEvidenceAssociations');
-    expect(source).toContain('reconciliationOutputs');
-  });
-
   it('keeps task-category demo fixtures convergent across seed upgrades and reruns', () => {
     const source = repoFile('scripts/seed-dev.ts');
     const entitySeed = statementSlices(source, '.insert(entities)').find((statement) =>
@@ -256,40 +240,6 @@ describe('reconciliation cutover contracts', () => {
     expect(assignmentSeed).toContain('target: taskCategoryAssignments.id');
   });
 
-  it('does not use legacy sourceEventId payload hints as accepted provenance', () => {
-    const objects = repoFile('packages/shared/src/objects/index.ts');
-    const boards = repoFile('packages/shared/src/boards/index.ts');
-
-    expect(objects).not.toContain('function sourceEventIdFromPayload');
-    expect(boards).not.toContain('function sourceEventIdFromPayload');
-    expect(objects).not.toContain('recordFromUnknown(value).sourceEventId');
-    expect(boards).not.toContain('jsonObject(value).sourceEventId');
-  });
-
-  it('keeps direct-write source context inputs on raw-event terminology', () => {
-    const objects = repoFile('packages/shared/src/objects/index.ts');
-    const boards = repoFile('packages/shared/src/boards/index.ts');
-    for (const [source, alias] of [
-      [objects, 'buildObjectDirectWriteSourceContext'],
-      [boards, 'buildBoardDirectWriteSourceContext'],
-    ] as const) {
-      expect(source).toContain(
-        `export { buildDirectWriteSourceContext as ${alias} } from '#src/reconciliation/direct-write-source.js'`,
-      );
-      expect(source).toMatch(
-        new RegExp(
-          `import\\s*\\{[^}]*buildDirectWriteSourceContext as ${alias}[^}]*\\} from '#src/reconciliation/direct-write-source\\.js'`,
-        ),
-      );
-    }
-    const signature = functionSignature(
-      repoFile('packages/shared/src/reconciliation/direct-write-source.ts'),
-      'buildDirectWriteSourceContext',
-    );
-    expect(signature).toContain('sourceRawEventId: string');
-    expect(signature).not.toContain('sourceEventId: string');
-  });
-
   it('keeps old reconciliation writer paths out of application code', () => {
     const forbidden = [
       'createSuggestion(',
@@ -323,7 +273,6 @@ describe('reconciliation cutover contracts', () => {
       'packages/shared/src/ingest-webhooks/accept.ts',
       'packages/shared/src/integrations/event-writer.ts',
       'packages/shared/src/objects/index.ts',
-      'packages/shared/src/reconciliation/mcp-capture.ts',
       'packages/shared/src/slack/dispatcher.ts',
       'packages/shared/src/team-scope.ts',
       'packages/shared/src/telegram/dispatcher.ts',

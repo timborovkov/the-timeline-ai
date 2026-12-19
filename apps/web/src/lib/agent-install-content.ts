@@ -100,7 +100,7 @@ export const TIMELINE_AGENT_ACCESS_FAQS = [
   {
     question: 'Can the plugin change canonical work?',
     answer:
-      'Not for canonical records. The default grant includes capture so timeline.remember can store cited ingest evidence; unchecking capture makes the token read-only and remember returns insufficient_scope. A current team owner or admin can separately approve agent:ask for paid, stateless Timeline agent turns. It may call enabled team-shared custom MCP tools and create proposals for human review, but cannot write canonical Timeline state directly. Third-party tools may have external side effects.',
+      'Not for canonical records. The default grant includes capture so timeline.remember can store cited ingest evidence; unchecking capture makes the token read-only and remember returns insufficient_scope. A current team owner or admin can separately approve agent:ask for paid, stateless Timeline agent turns. It may create proposals for human review, but cannot write canonical Timeline state directly.',
   },
   {
     question: 'What about self-hosted Timeline?',
@@ -118,6 +118,7 @@ export const TIMELINE_AGENT_HELP_SEARCH_TEXT = [
   'Connect your agent to what actually happened.',
   'Install one general Timeline skill that teaches agents how to retrieve, verify, and cite workspace evidence visible to the authorizing member.',
   'Install The Timeline plugin in Codex or Claude Code. One bundle adds the Timeline skill and the hosted Timeline MCP connection.',
+  'Gemini CLI: gemini mcp add --transport http timeline https://thetimeline.cc/api/mcp/server. VS Code / GitHub Copilot: Command Palette → MCP: Add Server → HTTP at that URL.',
   'Prefer a narrower setup? Install only the skill, or connect the MCP endpoint without the plugin.',
   'Skill only. Best for self-hosted Timeline or agents that already have an MCP connection.',
   'MCP only. Add the hosted Timeline URL, then sign in, choose a team, and approve the requested OAuth scopes in the browser.',

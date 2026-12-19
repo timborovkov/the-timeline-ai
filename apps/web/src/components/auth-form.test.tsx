@@ -1,7 +1,6 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
-
 import type * as ReactModule from 'react';
 // Test environment: happy-dom
 
@@ -24,8 +23,7 @@ await vi.mock(
   () => ({
     signInAction: vi.fn(),
     signUpAction: vi.fn(),
-    signInWithGoogleAction: vi.fn(),
-    signInWithGitHubAction: vi.fn(),
+    signInWithOAuthProviderAction: vi.fn(),
   }),
   () => import('@/app/actions/auth'),
 );

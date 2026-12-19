@@ -11,6 +11,7 @@ import {
   applyOwnedTeamFreeGrant,
   insertRestrictedFreeBillingAccount,
 } from '#src/billing/capacity.js';
+import { getEnv } from '#src/env.js';
 import { insertDefaultDigestDestination } from '#src/messaging/index.js';
 import { buildInboundEmail, randomSlugSuffix, slugify } from '#src/slug.js';
 
@@ -25,7 +26,7 @@ export async function createOwnedWorkspace(
     ownerId: input.ownerId,
     name: input.name,
     slug,
-    inboundEmail: buildInboundEmail(slug, process.env.INBOUND_EMAIL_DOMAIN),
+    inboundEmail: buildInboundEmail(slug, getEnv().INBOUND_EMAIL_DOMAIN),
     timezone: input.timezone,
   });
   if (!team) throw new Error('Workspace creation failed');

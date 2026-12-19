@@ -22,11 +22,12 @@ import {
   type BillingReserveFailureCode,
 } from '#src/billing/admission.js';
 import { scopedAiOperationId } from '#src/billing/ai-call.js';
+import { reconcileTeamPaidSeats } from '#src/billing/capacity.js';
 import {
   BACKGROUND_AI_RESERVE_CUSTOMER_CHARGE_CENTS,
   type BillingMeterId,
   type BillingPlanId,
-  PLAN_CATALOG,
+  isBillingPlanId,
   customerAiChargeCentsFromOpenRouterUsd,
   recallChargeCents,
   storageGbFromBytes,
@@ -43,6 +44,7 @@ import {
   type BillingAlsContext,
 } from '#src/billing/context.js';
 import { BillingAdmissionError } from '#src/billing/errors.js';
+import { FULL_MEMBER_ROLES } from '#src/billing/membership.js';
 import {
   openRouterFinishFromCaughtError,
   openRouterUsdCostFromFinishEvent,
@@ -54,7 +56,11 @@ import {
   resolveTeamCommercialTerms,
   type BillingOperatorAccount,
 } from '#src/billing/operator.js';
-import { billingPlanIdOnDay, rollIncludedDiscountIfElapsed } from '#src/billing/plan-history.js';
+import {
+  billingPlanIdOnDay,
+  historicalTeamSeatPricingOnDay,
+  rollIncludedDiscountIfElapsed,
+} from '#src/billing/plan-history.js';
 import { applyElapsedScheduledCancellations } from '#src/billing/polar-webhook.js';
 import { createPolarBillingProvider } from '#src/billing/polar.js';
 import { leaveOverdueRecallBots } from '#src/billing/recall-leave.js';
@@ -64,7 +70,9 @@ import {
 } from '#src/billing/reservations.js';
 import { createBillingScope, flushPendingPolarUsageIngest } from '#src/billing/scope.js';
 import { shadowBillingFromChargesEnabled } from '#src/billing/shadow.js';
+import { VISION_BUDGET_ESTIMATE_CENTS } from '#src/billing/vision-budget.js';
 import { childLogger } from '#src/logger.js';
+import { BILLING_ENRICHMENT_DEFERRED } from '#src/raw-events/billing-deferral.js';
 
 const log = childLogger('billing:runtime');
 
@@ -89,6 +97,81 @@ function billingScope(ctx: Pick<BillingAlsContext, 'db' | 'teamId' | 'userId'>) 
     ensureMember: () => Promise.resolve('owner'),
     ...(provider ? { provider } : {}),
   });
+}
+
+/** Whether the next costly action in this workspace would be refused. For sweeps that re-queue AI work. */
+export async function teamCostBearingPaused(db: Db, teamId: string): Promise<boolean> {
+  const dashboard = await billingScope({
+    db,
+    teamId,
+    userId: BILLING_SYSTEM_USER_ID,
+  }).getDashboard();
+  return dashboard.costBearingPaused;
+}
+
+export interface CostBearingPauseReader {
+  isPaused(teamId: string): Promise<boolean>;
+  /** Workspaces already read as paused, for excluding their rows from a sweep's next page. */
+  pausedTeamIds(): string[];
+  /** Records a pause the caller learned from a refused job, ahead of the next billing read. */
+  markPaused(teamId: string): void;
+}
+
+/**
+ * Remembers each workspace's answer so a sweep asks once per workspace, not
+ * once per row. A long-lived caller passes `maxAgeMs` so a workspace is read
+ * again and its waiting work resumes once usage returns.
+ */
+export function createCostBearingPauseReader(
+  db: Db,
+  options: { maxAgeMs?: number; now?: () => number } = {},
+): CostBearingPauseReader {
+  const now = options.now ?? Date.now;
+  const known = new Map<string, { paused: boolean; readAt: number }>();
+  const fresh = (entry: { readAt: number }) =>
+    options.maxAgeMs === undefined || now() - entry.readAt < options.maxAgeMs;
+  return {
+    async isPaused(teamId) {
+      const entry = known.get(teamId);
+      if (entry && fresh(entry)) return entry.paused;
+      let paused = false;
+      try {
+        paused = await teamCostBearingPaused(db, teamId);
+      } catch (err: unknown) {
+        // An unreadable billing state must not strand work; the job itself is still gated.
+        log.warn({ err, teamId }, 'could not read billing state; treating usage as available');
+      }
+      known.set(teamId, { paused, readAt: now() });
+      return paused;
+    },
+    pausedTeamIds() {
+      return [...known].filter(([, entry]) => entry.paused && fresh(entry)).map(([id]) => id);
+    },
+    markPaused(teamId) {
+      known.set(teamId, { paused: true, readAt: now() });
+    },
+  };
+}
+
+/**
+ * One page of a cross-workspace sweep without the rows of paused workspaces.
+ * Their rows are left out of the next read rather than skipped in place, so a
+ * paused workspace's old work cannot fill the page ahead of everyone else.
+ */
+export async function readSweepPageWithUsage<T extends { teamId: string }>(
+  usage: CostBearingPauseReader,
+  read: (excludeTeamIds: string[]) => Promise<T[]>,
+  maxPasses = 3,
+): Promise<T[]> {
+  for (let pass = 0; pass < maxPasses; pass++) {
+    const rows = await read(usage.pausedTeamIds());
+    const runnable: T[] = [];
+    for (const row of rows) {
+      if (!(await usage.isPaused(row.teamId))) runnable.push(row);
+    }
+    if (runnable.length > 0 || rows.length === 0) return runnable;
+  }
+  return [];
 }
 
 async function currentMeterNativeUnits(
@@ -315,7 +398,7 @@ export async function admitAcceptedSourceEnrichment(input: {
       'accepted-source billing admission failed; storing raw event without AI enrichment',
     );
     await mergeRawEventMetadata(input.db, input.rawEventId, {
-      billing_enrichment_deferred: true,
+      [BILLING_ENRICHMENT_DEFERRED]: true,
     });
     return false;
   }
@@ -346,7 +429,7 @@ export async function admitMeetingSourceEnrichment(input: {
     );
     if (input.rawEventId) {
       await mergeRawEventMetadata(input.db, input.rawEventId, {
-        billing_enrichment_deferred: true,
+        [BILLING_ENRICHMENT_DEFERRED]: true,
       });
     }
     return false;
@@ -496,7 +579,6 @@ function reservationMetadataRecord(
 }
 
 interface StoredFailedAttempt {
-  admittedMeteredDiscountPercent?: number;
   operationId: string;
   openRouterUsd: number;
   usageAt: string;
@@ -507,14 +589,19 @@ interface StoredFailedAttempt {
   billable: boolean;
 }
 
-function storedFailedAttempts(metadata: Record<string, unknown>): StoredFailedAttempt[] {
+function storedFailedAttempts(metadata: Record<string, unknown>): {
+  attempts: StoredFailedAttempt[];
+  observedIds: string[];
+} {
   const raw = metadata.pending_failed_attempts;
-  if (!Array.isArray(raw)) return [];
   const attempts: StoredFailedAttempt[] = [];
-  for (const item of raw) {
+  const observedIds: string[] = [];
+  for (const item of Array.isArray(raw) ? raw : []) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const row = item as Record<string, unknown>;
-    if (typeof row.operation_id !== 'string' || row.operation_id.length === 0) continue;
+    if (typeof row.operation_id !== 'string') continue;
+    observedIds.push(row.operation_id);
+    if (row.operation_id.length === 0) continue;
     const usd = metadataNumber({ openrouter_usd: row.openrouter_usd }, 'openrouter_usd');
     if (usd === undefined || usd <= 0) continue;
     if (typeof row.usage_at !== 'string' || Number.isNaN(new Date(row.usage_at).getTime())) {
@@ -527,31 +614,12 @@ function storedFailedAttempts(metadata: Record<string, unknown>): StoredFailedAt
       operationClass: typeof row.operation_class === 'string' ? row.operation_class : 'worker_ai',
       billable: row.billable !== false,
     };
-    const discount = metadataNumber(row, 'admitted_metered_discount_percent');
-    if (discount !== undefined && discount >= 0 && discount <= 100)
-      attempt.admittedMeteredDiscountPercent = discount;
     if (typeof row.model === 'string') attempt.model = row.model;
     if (typeof row.source === 'string') attempt.source = row.source;
     if (typeof row.delivery_surface === 'string') attempt.deliverySurface = row.delivery_surface;
     attempts.push(attempt);
   }
-  return attempts;
-}
-
-function failedAttemptMetadata(attempt: StoredFailedAttempt): Record<string, unknown> {
-  return {
-    ...(attempt.admittedMeteredDiscountPercent !== undefined
-      ? { admitted_metered_discount_percent: attempt.admittedMeteredDiscountPercent }
-      : {}),
-    operation_id: attempt.operationId,
-    openrouter_usd: attempt.openRouterUsd,
-    usage_at: attempt.usageAt,
-    operation_class: attempt.operationClass,
-    billable: attempt.billable,
-    ...(attempt.model ? { model: attempt.model } : {}),
-    ...(attempt.source ? { source: attempt.source } : {}),
-    ...(attempt.deliverySurface ? { delivery_surface: attempt.deliverySurface } : {}),
-  };
+  return { attempts, observedIds };
 }
 
 /**
@@ -577,27 +645,15 @@ async function commitStoredFailedAttempts(input: {
     .limit(1);
   if (!row) return;
   const metadata = reservationMetadataRecord(row.metadata);
-  const attempts = storedFailedAttempts(metadata);
-  if (attempts.length === 0) {
-    if (metadata.pending_failed_attempt_settlement === true) {
-      await reviveReservationForSettlement(input.db, row);
-      await input.billing.patchReservationMetadata(input.operationId, {
-        pending_failed_attempts: [],
-        pending_failed_attempt_settlement: false,
-      });
-    }
-    return;
-  }
-  await reviveReservationForSettlement(input.db, row);
+  if (metadata.pending_failed_attempt_settlement !== true) return;
+  const { attempts, observedIds } = storedFailedAttempts(metadata);
   for (const attempt of attempts) {
     const { providerCostCents, customerChargeExactCents } = customerAiChargeCentsFromOpenRouterUsd(
       attempt.openRouterUsd,
     );
     await input.billing.settle({
       operationId: attempt.operationId,
-      ...(attempt.admittedMeteredDiscountPercent !== undefined
-        ? { pricingAiDiscountPercent: attempt.admittedMeteredDiscountPercent }
-        : {}),
+      failedAiAttemptFor: input.operationId,
       meterId: 'ai',
       nativeUnits: customerChargeExactCents,
       customerChargeCents: Math.round(customerChargeExactCents),
@@ -611,14 +667,35 @@ async function commitStoredFailedAttempts(input: {
       usageAt: new Date(attempt.usageAt),
       metadata: {
         openrouter_usd: attempt.openRouterUsd,
-        failed_attempt_for: input.operationId,
       },
     });
   }
-  await input.billing.patchReservationMetadata(input.operationId, {
-    pending_failed_attempts: [],
-    pending_failed_attempt_settlement: false,
-  });
+  // Remove only the observed attempts. Another provider call can append
+  // while this pass writes the ledger.
+  const pending = sql`${billingUsageReservations.metadata}->'pending_failed_attempts'`;
+  await input.db
+    .update(billingUsageReservations)
+    .set({
+      metadata: sql`
+        ${billingUsageReservations.metadata} || (
+          SELECT jsonb_build_object(
+            'pending_failed_attempts', coalesce(jsonb_agg(attempt), '[]'::jsonb),
+            'pending_failed_attempt_settlement', count(*) > 0
+          )
+          FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(${pending}) = 'array' THEN ${pending} ELSE '[]'::jsonb END
+          ) AS saved(attempt)
+          WHERE NOT (${JSON.stringify(observedIds)}::jsonb ? (attempt->>'operation_id'))
+        )
+      `,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(billingUsageReservations.teamId, input.teamId),
+        eq(billingUsageReservations.operationId, input.operationId),
+      ),
+    );
 }
 
 /**
@@ -669,11 +746,11 @@ export async function withAiMetering<T>(
      */
     callMaterial?: readonly string[];
   },
-  fn: () => Promise<{ value: T; finish?: OpenRouterFinishEvent }>,
+  fn: (visionBudgetEnforced: boolean) => Promise<{ value: T; finish?: OpenRouterFinishEvent }>,
 ): Promise<T> {
   const ctx = getBillingContext();
   if (!ctx || ctx.skipMeters?.has('ai')) {
-    return (await fn()).value;
+    return (await fn(false)).value;
   }
   const operationClass = input.operationClass ?? ctx.operationClass;
   const operationId = aiMeteringOperationId(ctx, {
@@ -696,8 +773,10 @@ export async function withAiMetering<T>(
     meterId: 'ai',
     reservedNativeUnits: reservedChargeCents,
     reservedChargeCents,
+    fitAiToFreeAllowance: input.reservedChargeCents === undefined,
     metadata: {
       operation_class: operationClass,
+      ...(operationClass === 'vision' ? { vision_budget_cents: VISION_BUDGET_ESTIMATE_CENTS } : {}),
       source: ctx.source ?? 'worker',
     },
   });
@@ -739,41 +818,18 @@ export async function withAiMetering<T>(
   let value: T;
   let finish: OpenRouterFinishEvent | undefined;
   try {
-    ({ value, finish } = await fn());
+    ({ value, finish } = await fn(existingMeta.vision_budget_enforced === true));
   } catch (err) {
     const failedFinish = openRouterFinishFromCaughtError(err);
     const failedUsd = failedFinish ? openRouterUsdCostFromFinishEvent(failedFinish) : 0;
     if (failedUsd > 0) {
-      const attemptId = await nextFailedAttemptOperationId(ctx.db, ctx.teamId, operationId);
-      const [current] = await ctx.db
-        .select({ metadata: billingUsageReservations.metadata })
-        .from(billingUsageReservations)
-        .where(
-          and(
-            eq(billingUsageReservations.teamId, ctx.teamId),
-            eq(billingUsageReservations.operationId, operationId),
-          ),
-        )
-        .limit(1);
-      const existing = storedFailedAttempts(reservationMetadataRecord(current?.metadata));
-      const attempt: StoredFailedAttempt = {
-        operationId: attemptId,
+      await reserved.recordFailedAiAttempt({
         openRouterUsd: failedUsd,
-        usageAt: new Date().toISOString(),
         operationClass,
         billable: ctx.billable !== false,
-      };
-      const admittedDiscount = metadataNumber(existingMeta, 'admitted_metered_discount_percent');
-      if (admittedDiscount !== undefined) attempt.admittedMeteredDiscountPercent = admittedDiscount;
-      if (input.model) attempt.model = input.model;
-      if (ctx.source) attempt.source = ctx.source;
-      if (ctx.deliverySurface) attempt.deliverySurface = ctx.deliverySurface;
-      const attempts = existing.some((row) => row.operationId === attemptId)
-        ? existing
-        : [...existing, attempt];
-      await billing.patchReservationMetadata(operationId, {
-        pending_failed_attempts: attempts.map(failedAttemptMetadata),
-        pending_failed_attempt_settlement: true,
+        ...(input.model ? { model: input.model } : {}),
+        ...(ctx.source ? { source: ctx.source } : {}),
+        ...(ctx.deliverySurface ? { deliverySurface: ctx.deliverySurface } : {}),
       });
       try {
         await commitStoredFailedAttempts({
@@ -790,7 +846,10 @@ export async function withAiMetering<T>(
     throw err;
   }
   const usd = finish ? openRouterUsdCostFromFinishEvent(finish) : 0;
-  const providerValue = jsonSafeProviderValue(value);
+  // Guest answers are only delivered after the caller rechecks sharing. Keep
+  // settlement recoverable without retaining or replaying the answer.
+  const providerValue =
+    ctx.operationClass === 'guest_ask' ? undefined : jsonSafeProviderValue(value);
   await billing.patchReservationMetadata(operationId, {
     provider_completed: true,
     worker_settlement_pending: true,
@@ -807,20 +866,6 @@ export async function withAiMetering<T>(
   // and pay the provider a second time while the first call stays uncharged.
   await settleUsd(operationId, usd);
   return value;
-}
-
-async function nextFailedAttemptOperationId(
-  db: Db,
-  teamId: string,
-  operationId: string,
-): Promise<string> {
-  const rows = await db
-    .select({ operationId: billingUsageLedger.operationId })
-    .from(billingUsageLedger)
-    .where(eq(billingUsageLedger.teamId, teamId));
-  const prefix = `${operationId}:failed:`;
-  const count = rows.filter((row) => row.operationId.startsWith(prefix)).length;
-  return `${prefix}${count + 1}`;
 }
 
 export async function snapshotTeamStorageGbMonth(input: {
@@ -1019,10 +1064,6 @@ function membersActiveOnDay<
   });
 }
 
-function isBillingPlanId(value: string): value is BillingPlanId {
-  return value in PLAN_CATALOG;
-}
-
 async function planEntitlementForMemberDay(input: {
   db: Db;
   teamId: string;
@@ -1030,6 +1071,7 @@ async function planEntitlementForMemberDay(input: {
   account: BillingOperatorAccount;
 }): Promise<{
   planId: BillingPlanId;
+  hasRecordedMemberDays: boolean;
   included: number | null;
   additionalMemberCents: number | null;
   meteredDiscountPercent: number | null;
@@ -1054,6 +1096,7 @@ async function planEntitlementForMemberDay(input: {
   if (stampedPlanId && existing?.pricingTerms) {
     return {
       planId: stampedPlanId,
+      hasRecordedMemberDays: true,
       included: existing.pricingTerms.includedActiveMembers,
       additionalMemberCents: existing.pricingTerms.additionalMemberCents,
       meteredDiscountPercent: existing.pricingTerms.meteredDiscountPercent,
@@ -1130,6 +1173,7 @@ async function planEntitlementForMemberDay(input: {
   );
   return {
     planId,
+    hasRecordedMemberDays: stampedPlanId !== null,
     included: terms.includedActiveMembers,
     additionalMemberCents: terms.additionalMemberCents,
     meteredDiscountPercent: terms.meteredDiscountPercent,
@@ -1233,7 +1277,7 @@ async function accrueMemberDays(
       priorIntervals: teamMembers.priorIntervals,
     })
     .from(teamMembers)
-    .where(eq(teamMembers.teamId, input.teamId));
+    .where(and(eq(teamMembers.teamId, input.teamId), inArray(teamMembers.role, FULL_MEMBER_ROLES)));
 
   let extraMembers = 0;
   let chargeCents = 0;
@@ -1264,7 +1308,14 @@ async function accrueMemberDays(
         additionalMemberCents: terms.additionalMemberCents,
         meteredDiscountPercent: terms.meteredDiscountPercent,
       };
-      for (const member of members) {
+      const seatPricing =
+        terms.planId === 'team' &&
+        ((await historicalTeamSeatPricingOnDay({ db, teamId: input.teamId, day })) ??
+          Boolean(account?.teamSeatTerms));
+      if (seatPricing && !terms.hasRecordedMemberDays) return null;
+      // Previously stamped legacy facts need settlement even if the workspace
+      // started seat pricing later that day. New seats get no legacy facts.
+      for (const member of seatPricing ? [] : members) {
         await db
           .insert(billingMemberDayLedger)
           .values({
@@ -1292,6 +1343,7 @@ async function accrueMemberDays(
         );
       return terms;
     });
+    if (!entitlement) continue;
     const result = await accrueTeamMemberDaysForDay({
       db: input.db,
       teamId: input.teamId,
@@ -1393,21 +1445,16 @@ export async function settlePendingBillingReservations(db: Db, teamId?: string):
             or(
               sql`coalesce(${billingUsageReservations.metadata}->>'worker_settlement_pending', '') = 'true'`,
               sql`coalesce(${billingUsageReservations.metadata}->>'provider_completed', '') = 'true'`,
-              sql`coalesce(${billingUsageReservations.metadata}->>'pending_failed_attempt_settlement', '') = 'true'`,
             ),
           ),
+          sql`coalesce(${billingUsageReservations.metadata}->>'pending_failed_attempt_settlement', '') = 'true'`,
         ),
       ),
     );
   let settled = 0;
   for (const row of rows) {
     const metadata = reservationMetadataRecord(row.metadata);
-    const billing = createBillingScope({
-      db,
-      teamId: row.teamId,
-      userId: BILLING_SYSTEM_USER_ID,
-      ensureMember: () => Promise.resolve('owner'),
-    });
+    const billing = billingScope({ db, teamId: row.teamId, userId: BILLING_SYSTEM_USER_ID });
     if (metadata.pending_failed_attempt_settlement === true) {
       try {
         await commitStoredFailedAttempts({
@@ -1541,9 +1588,16 @@ export async function runBillingMaintenanceTick(db: Db): Promise<{ teams: number
   if (polarProvider) {
     await flushPendingPolarUsageIngest({ db, provider: polarProvider });
   }
-  await applyElapsedScheduledCancellations(db);
+  await applyElapsedScheduledCancellations(db, new Date(), { provider: polarProvider });
   const rows = await db.select({ id: teams.id }).from(teams);
   for (const team of rows) {
+    if (polarProvider) {
+      try {
+        await reconcileTeamPaidSeats({ db, teamId: team.id, provider: polarProvider });
+      } catch {
+        log.warn({ teamId: team.id }, 'Team seat reconciliation failed; will retry');
+      }
+    }
     try {
       await resetIncludedDiscountIfPeriodElapsed({ db, teamId: team.id });
       await snapshotTeamStorageGbMonth({ db, teamId: team.id });

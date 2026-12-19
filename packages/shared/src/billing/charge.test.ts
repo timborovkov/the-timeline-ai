@@ -10,7 +10,6 @@ import {
   memberDaysChargeCents,
   includedDiscountWindowContaining,
   nextIncludedDiscountPeriod,
-  paygOverageCustomerChargeCents,
   metersPlusPendingReservations,
   pendingCapEligibleChargeCents,
   pendingCapEligibleChargeCentsInPeriod,
@@ -55,79 +54,6 @@ describe('billing charge split', () => {
         meterId: 'member_days',
       }),
     ).toEqual({ discountCents: 0, invoiceCents: 80 });
-  });
-
-  it('keeps the PAYG Free floor off the Polar invoice', () => {
-    expect(
-      paygOverageCustomerChargeCents({
-        planId: 'payg',
-        meterId: 'recall_minutes',
-        nativeUnits: 10,
-        listChargeCents: 30,
-        meters: {},
-      }),
-    ).toBe(0);
-    expect(
-      paygOverageCustomerChargeCents({
-        planId: 'payg',
-        meterId: 'recall_minutes',
-        nativeUnits: 70,
-        listChargeCents: 210,
-        meters: { recall_minutes: { nativeUnits: 0, customerChargeCents: 0 } },
-      }),
-    ).toBe(30);
-    expect(
-      paygOverageCustomerChargeCents({
-        planId: 'team',
-        meterId: 'recall_minutes',
-        nativeUnits: 10,
-        listChargeCents: 30,
-        meters: {},
-      }),
-    ).toBe(30);
-  });
-
-  it('uses gross AI native units for the PAYG Free floor', () => {
-    expect(
-      paygOverageCustomerChargeCents({
-        planId: 'payg',
-        meterId: 'ai',
-        nativeUnits: 40,
-        listChargeCents: 40,
-        meters: { ai: { nativeUnits: 0, customerChargeCents: 0 } },
-      }),
-    ).toBe(0);
-    expect(
-      paygOverageCustomerChargeCents({
-        planId: 'payg',
-        meterId: 'ai',
-        nativeUnits: 40,
-        listChargeCents: 40,
-        meters: { ai: { nativeUnits: 180, customerChargeCents: 0 } },
-      }),
-    ).toBe(20);
-  });
-
-  it('rounds PAYG AI overage from cumulative post-allowance totals', () => {
-    const nearFloor = paygOverageCustomerChargeCents({
-      planId: 'payg',
-      meterId: 'ai',
-      nativeUnits: 0.2,
-      listChargeCents: 1,
-      meters: { ai: { nativeUnits: 199.4, customerChargeCents: 0 } },
-    });
-    expect(nearFloor).toBe(0);
-    expect(Number.isInteger(nearFloor)).toBe(true);
-
-    const crossed = paygOverageCustomerChargeCents({
-      planId: 'payg',
-      meterId: 'ai',
-      nativeUnits: 1.2,
-      listChargeCents: 2,
-      meters: { ai: { nativeUnits: 199.4, customerChargeCents: 0 } },
-    });
-    expect(crossed).toBe(1);
-    expect(Number.isInteger(crossed)).toBe(true);
   });
 
   it('charges accepted sources on the cumulative cent boundary', () => {
@@ -277,9 +203,7 @@ describe('polar catalog units and cumulative discounts', () => {
 
 describe('polar subscription price guard', () => {
   const products = {
-    payg: 'prod_payg',
     team: 'prod_team',
-    business: 'prod_business',
     enterprise: 'prod_enterprise',
   };
   const pricedEventNames = [
@@ -369,7 +293,7 @@ describe('polar subscription price guard', () => {
       {
         planId: 'team',
         billingState: 'team_active',
-        productId: 'prod_payg',
+        productId: 'prod_wrong',
         subscriptionId: 'sub',
       },
       { planId: 'team', billingState: 'canceled', productId: 'prod_team', subscriptionId: 'sub' },
@@ -385,9 +309,7 @@ describe('polar subscription price guard', () => {
         productId: 'prod_enterprise',
         subscriptionId: 'sub',
         products: {
-          payg: 'prod_payg',
           team: 'prod_team',
-          business: 'prod_business',
         },
       },
     ] as const;
@@ -972,6 +894,49 @@ describe('settlement period attribution', () => {
     ]);
   });
 
+  it('preserves a UTC month’s charge when renewal falls within the final minute', () => {
+    const startedAt = new Date('2026-10-31T23:58:40.000Z');
+    const endedAt = new Date('2026-11-01T00:00:20.000Z');
+    const renewal = new Date('2026-10-31T23:59:30.000Z');
+    const periodEndsAt = new Date('2026-11-30T23:59:30.000Z');
+    const segments = settlementSegmentsForMeter({
+      meterId: 'recall_minutes',
+      nativeUnits: 2,
+      startedAt,
+      endedAt,
+    }).map((segment) => ({ ...segment, actualChargeCents: segment.nativeUnits * 3 }));
+
+    expect(segments).toEqual([
+      { periodYm: '2026-10', nativeUnits: 1, actualChargeCents: 3 },
+      { periodYm: '2026-11', nativeUnits: 1, actualChargeCents: 3 },
+    ]);
+    expect(
+      recallDiscountWindowShares({
+        startedAt,
+        endedAt,
+        nativeUnits: 2,
+        periodStartedAt: renewal,
+        periodEndsAt,
+        segments,
+      }),
+    ).toEqual([
+      {
+        usageAt: renewal,
+        windowStartedAt: renewal,
+        windowEndsAt: periodEndsAt,
+        nativeUnits: 1,
+        chargeCents: 3,
+      },
+      {
+        usageAt: new Date('2026-11-01T00:00:00.000Z'),
+        windowStartedAt: renewal,
+        windowEndsAt: periodEndsAt,
+        nativeUnits: 1,
+        chargeCents: 3,
+      },
+    ]);
+  });
+
   it('keeps AI and other non-duration meters in the start period', () => {
     expect(
       settlementSegmentsForMeter({
@@ -1006,46 +971,6 @@ describe('costBearingPausedFromAccount', () => {
     expect(allFreeAllowancesExhausted({ ...freeRemaining, acceptedSources: 0 })).toBe(false);
   });
 
-  it('does not pause PAYG while the Free floor or spend cap remains', () => {
-    expect(
-      costBearingPausedFromAccount({
-        planId: 'payg',
-        billingState: 'payg_active',
-        shadowBilling: false,
-        spendCapCents: 2500,
-        meteredSpendCents: 10,
-        freeRemaining,
-      }),
-    ).toBe(false);
-    const exhausted = {
-      aiChargeCents: 0,
-      recallMinutes: 0,
-      emailUnits: 0,
-      storageGb: 0,
-      acceptedSources: 0,
-    };
-    expect(
-      costBearingPausedFromAccount({
-        planId: 'payg',
-        billingState: 'payg_active',
-        shadowBilling: false,
-        spendCapCents: 2500,
-        meteredSpendCents: 10,
-        freeRemaining: exhausted,
-      }),
-    ).toBe(false);
-    expect(
-      costBearingPausedFromAccount({
-        planId: 'payg',
-        billingState: 'past_due',
-        shadowBilling: false,
-        spendCapCents: 2500,
-        meteredSpendCents: 10,
-        freeRemaining: exhausted,
-      }),
-    ).toBe(true);
-  });
-
   it('treats a paid spend cap of 0 as a hard stop', () => {
     expect(
       costBearingPausedFromAccount({
@@ -1070,10 +995,10 @@ describe('shortfall freeze recovery', () => {
     ).toBe('team_active');
     expect(
       restoredPaidBillingStateAfterWalletOrCapRecovery({
-        planId: 'payg',
+        planId: 'team',
         billingState: 'balance_exhausted',
       }),
-    ).toBe('payg_active');
+    ).toBe('team_active');
     expect(
       restoredPaidBillingStateAfterWalletOrCapRecovery({
         planId: 'team',
@@ -1089,11 +1014,11 @@ describe('shortfall freeze recovery', () => {
   });
 
   it('restores a positive catalog spend cap after a shortfall freeze', () => {
-    expect(restoredSpendCapCentsAfterShortfallUnfreeze({ planId: 'payg', spendCapCents: 0 })).toBe(
-      2_500,
+    expect(restoredSpendCapCentsAfterShortfallUnfreeze({ planId: 'team', spendCapCents: 0 })).toBe(
+      10_000,
     );
     expect(
-      restoredSpendCapCentsAfterShortfallUnfreeze({ planId: 'payg', spendCapCents: 1_000 }),
+      restoredSpendCapCentsAfterShortfallUnfreeze({ planId: 'team', spendCapCents: 1_000 }),
     ).toBeNull();
     expect(
       restoredSpendCapCentsAfterShortfallUnfreeze({ planId: 'enterprise', spendCapCents: 0 }),
@@ -1121,7 +1046,7 @@ describe('cap-eligible spend', () => {
     ).toBe(500);
     expect(
       capEligibleCustomerChargeCents({
-        entitlementsPlanId: 'payg',
+        entitlementsPlanId: 'team',
         comped: false,
         enterpriseContract: false,
         chargeCents: 250,

@@ -8,18 +8,19 @@ The full local stack runs in Docker Compose; the app and workers run on the host
 
 ## Prerequisites
 
-- Bun 1.4.4 (see `.bun-version`)
+- Bun canary matching `.bun-version` (required for `bun lint`; also provides `bun fmt` and `bun check`)
 - Docker Desktop (or compatible)
 
 <span id="first-time-setup"></span>
 
 ## First-time setup
 
-    curl -fsSL https://bun.com/install | bash -s "bun-v1.4.4"
+    curl -fsSL https://bun.com/install | bash
+    bun upgrade --canary
 
 Open a new shell after installing Bun. For a checkout previously installed with another package manager, remove generated root and workspace `node_modules` directories before running `bun run deps --frozen-lockfile`. Preserve `.env` and Docker volumes. Stop old Node development processes before starting the Bun app and workers.
 
-    bun --version # must match .bun-version
+    bun --revision # must include canary when .bun-version is canary
     cp .env.example .env
     # Next.js dev server reads env from the app dir, so symlink:
     ln -sf ../../.env apps/web/.env
@@ -28,29 +29,47 @@ Fill in at minimum:
 
 - `AUTH_SECRET` — `openssl rand -base64 32`
 - `OPENROUTER_API_KEY` — a funded development key for demo indexing, semantic search, and AI features.
-- `FIRECRAWL_API_KEY` — required before the web app or full worker boots. Get a key at [firecrawl.dev](https://firecrawl.dev); the free plan works.
-- `SECRETS_ENCRYPTION_KEY` — 32-byte base64 key required as soon as you connect any integration or custom MCP server. Generate with `openssl rand -base64 32`. See [integrations setup](integrations.md).
+- Firecrawl Cloud needs its API key, webhook signing secret and a reachable HTTPS app origin; follow [website completion setup](../websites.md#provider-completion). Firecrawl Local accepts a loopback origin outside production (see below).
+- `SECRETS_ENCRYPTION_KEY` — 32-byte base64 key required as soon as you connect any integration. Generate with `openssl rand -base64 32`. See [integrations setup](integrations.md).
 
 Other third-party service keys can stay empty for the demo.
 
-The rest of the defaults already match `docker-compose.yml`. When you use `docker compose --profile app up`, Compose forwards `TELEGRAM_BOT_TOKEN` and `SECRETS_ENCRYPTION_KEY` to the worker so Telegram and Slack direct-agent replies use the production-parity external-chat profile.
+The rest of the defaults already match `docker-compose.yml`. When you use `docker compose --profile app up`, Compose forwards `TELEGRAM_BOT_TOKEN` and `SECRETS_ENCRYPTION_KEY` to the worker so Telegram and Slack direct-agent replies use the production-parity external-chat profile. Those containers also run with `NODE_ENV=production` and forward `TIMELINE_DEPLOYMENT_MODE`, `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`, and `FIRECRAWL_API_KEY` from `.env`. Set `TIMELINE_DEPLOYMENT_MODE=self-managed` (and your chosen `OPENROUTER_BASE_URL`) before that path so an operator-selected OpenAI-compatible endpoint works without Timeline-hosted OpenRouter guardrail requirements. See [self-hosting](../self-hosting.md).
 
 `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, and `SUPPORT_EMAIL` can stay empty locally. Empty Turnstile secrets fail open outside production so developers can create email/password accounts without a Cloudflare widget. Optional GitHub sign-in uses `AUTH_GITHUB_ID` / `AUTH_GITHUB_SECRET` with callback `http://localhost:3000/api/auth/callback/github`. Optional Google sign-in reuses the Drive OAuth client (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`) with callback `http://localhost:3000/api/auth/callback/google` and scopes `openid email profile` only — never Drive. See [Google sign-in setup](google-sign-in.md).
 
 For local document parsing without Daytona, set `DOCUMENT_EXTRACT_ALLOW_INPROCESS=true`. This development-only option is rejected in production; leave it false when using a Daytona extractor.
 
-Web and full worker startup require `FIRECRAWL_API_KEY`; missing configuration fails immediately. The document-extract-only worker does not require it. See the [website scan lifecycle](../relational-memory.md#website-scans). Team inbound addresses use `INBOUND_EMAIL_DOMAIN` from config.
+The web app and worker start without Cloud credentials. Website scanning requires the key or a supported Firecrawl Local configuration. See the [website scan lifecycle](../relational-memory.md#website-scans). Team inbound addresses use `INBOUND_EMAIL_DOMAIN` from config.
 
-Local Compose uses PostgreSQL 18. For an existing PostgreSQL 16 volume, follow the [data-preserving PostgreSQL upgrade procedure](postgres18.md) before startup. Keep `POSTGRES_DATA_VOLUME=postgres_data` until the documented migration; the image refuses old data rather than silently replacing it. Never use a volume reset to resolve this upgrade error.
+<span id="firecrawl-local"></span>
 
-When upgrading an existing Qdrant container, check its running image with `docker compose ps qdrant` before starting the updated Compose stack. Back up the stopped container's `/qdrant/storage` directory and upgrade through the latest patch of each intermediate minor version; a persisted 1.12 collection must not jump directly to 1.20.0. See the [Qdrant upgrade guide](https://qdrant.tech/documentation/operations/upgrades/). Recreating the container keeps its data volume and existing collection layout. After the server upgrade, use the collection-copy command below to adopt on-disk vectors without re-embedding; keep the source collection until the copy and demo verification pass.
+### Firecrawl Local (optional)
+
+Production website scans stay pinned to Firecrawl Cloud (`https://api.firecrawl.dev`). For local development and the live website-scan eval you can run [Firecrawl Local](https://docs.firecrawl.dev/quickstarts/firecrawl-local) instead — a Rust binary that serves the Firecrawl v2 API on loopback:
+
+    cargo install firecrawl-local
+    firecrawl-local serve
+
+Then in `.env` (non-production only):
+
+    FIRECRAWL_API_ORIGIN=http://localhost:3002
+    FIRECRAWL_API_KEY=
+
+Leave the key empty or set a dummy, and leave `FIRECRAWL_WEBHOOK_SECRET` unset. This loopback mode uses bounded polling because it cannot receive public callbacks. `FIRECRAWL_API_ORIGIN` may only be loopback `http` (`localhost`, `127.0.0.1`, `[::1]`) or an `https` origin outside production; production refuses any value other than `https://api.firecrawl.dev`. Do not set this override on Railway or other production hosts.
+
+For the opt-in live scan with Firecrawl Local, export the origin (and `OPENROUTER_API_KEY`), start local RustFS, then run `bun run test:website-scan:live`.
+
+Local Compose uses PostgreSQL 19. For an existing PostgreSQL 16 or 18 volume, follow the [data-preserving PostgreSQL upgrade procedure](postgres-upgrade.md) before startup.
+
+When upgrading an existing Qdrant container, check its running image with `docker compose ps qdrant` before starting the updated Compose stack. Back up the stopped container's `/qdrant/storage` directory and upgrade through the latest patch of each intermediate minor version; a persisted 1.12 collection must not jump directly to 1.20.2. See the [Qdrant upgrade guide](https://qdrant.tech/documentation/operations/upgrades/). Recreating the container keeps its data volume and existing collection layout. After the server upgrade, use the collection-copy command below to adopt on-disk vectors without re-embedding; keep the source collection until the copy and demo verification pass.
 
 Start infra:
 
     docker compose up -d
     docker compose ps           # all services should be "healthy"
 
-This brings up Postgres (5432), Redis (6379), Qdrant (6333/6334), RustFS (9000 S3 API, 9001 console). RustFS uses `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY`, matching the app's local S3 credentials. The `rustfs-init` container uses the pinned `rustfs/rc:v0.1.37` client to create the required buckets, enable versioning, and allow direct browser document uploads from any local `localhost` or `127.0.0.1` port, including isolated worktree and E2E servers. Compose keeps Qdrant snapshots on the data volume (`QDRANT__STORAGE__SNAPSHOTS_PATH=/qdrant/storage/snapshots`) so snapshot create does not fail with overlayfs `EXDEV` / CrossesDevices on some Cloud Agent hosts. New collections store original vectors and payload on disk with scalar int8 quantization in RAM. An existing in-RAM `events` collection is not rewritten in place; copy it with `bun run --filter @timeline/worker qdrant-migrate-collection` (see [OpenRouter setup](../runbooks/reindex.md#qdrant-storage)) before expecting the lower memory footprint.
+This brings up Postgres (5432), Redis (6379), Qdrant (6333/6334), RustFS (9000 S3 API, 9001 console). RustFS uses `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY`, matching the app's local S3 credentials. The `rustfs-init` container uses the [pinned RustFS client](../../docker-compose.yml) to create the required buckets, enable versioning, and allow direct browser document uploads from any local `localhost` or `127.0.0.1` port, including isolated worktree and E2E servers. Compose keeps Qdrant snapshots on the data volume (`QDRANT__STORAGE__SNAPSHOTS_PATH=/qdrant/storage/snapshots`) so snapshot create does not fail with overlayfs `EXDEV` / CrossesDevices on some Cloud Agent hosts. New collections store original vectors and payload on disk with scalar int8 quantization in RAM. An existing in-RAM `events` collection is not rewritten in place; copy it with `bun run --filter @timeline/worker qdrant-migrate-collection` (see [OpenRouter setup](../runbooks/reindex.md#qdrant-storage)) before expecting the lower memory footprint.
 
 Install deps, run migrations, and optionally seed demo data:
 
@@ -80,7 +99,9 @@ Open <http://localhost:3000>.
 
 ## Verify a capture
 
-1.  Sign up as user A — you land on `/app` with a default team.
+1.  Sign up as user A — you land on `/onboarding` to name your team (slug and
+    inbound email are minted then). Invite-only signup joins the inviting team
+    with no owned workspace.
 2.  Post a text note — appears in the timeline.
 3.  Go to **Team settings** → invite user B by email. If `RESEND_API_KEY` and `TRANSACTIONAL_EMAIL_FROM` are set, user B receives the invite email. Otherwise the invite is still created with a visible send error and copyable fallback URL.
 4.  Open the invite URL in an incognito window, sign up as user B → user B is added to the team. If user B is already signed in with an account whose email matches the invite, the invite also appears in the team switcher modal with accept and decline actions; email verification is encouraged but not required for invite acceptance.
@@ -146,7 +167,7 @@ This is a command reference, not a required local checklist. Follow the [validat
     # release-gate failures for audit runs.
     bun run check:web-bundle                 # scan built Next server chunks after a web build
     bun run e2e                              # Playwright core journeys; requires compose infra + migrations + 4 GiB free disk space
-    bun run e2e:prod-smoke                   # build + standalone-server smoke; requires compose infra + migrations
+    bun run e2e:prod-smoke                   # build + standalone-server smoke; requires Postgres + Redis (+ migrations). GitHub's Production-ish web smoke job starts both as Actions services.
     bun run e2e:setup / bun run e2e:cleanup     # seed/remove deterministic e2e users and team
     bun run dev:seed                         # seed local demo data with disabled fake integrations and reconciliation provenance
     bun run demo:seed                        # seed, production-path index, and verify the private/local fictional demo corpus
@@ -156,20 +177,41 @@ This is a command reference, not a required local checklist. Follow the [validat
     bun run demo:verify                      # verify logins, downloaded document bytes, scoped Qdrant points, and corpus floors
     bun run lint && bun run typecheck           # quick static checks
     bun run knip                             # dead code / unused deps
-    bun run format                           # prettier write
+    bun run format                           # bun fmt write
     bun run db:studio                        # drizzle studio at localhost:4983
     docker compose logs -f postgres       # tail a service
     bun run demo:reset                  # disposable demo fixtures only
 
 Local E2E commands auto-detect published ports from a running `timeline-e2e-*` isolated Docker stack before falling back to the standard `localhost:5432`, `6379`, `9000`, and `6333` ports. Set `DATABASE_URL`, `REDIS_URL`, `S3_ENDPOINT`, or `QDRANT_URL` explicitly to override this, or set `E2E_USE_DOCKER_PORTS=0` to force the fallback defaults. Remote fixture services require the explicit `E2E_REMOTE_FIXTURES=isolated` opt-in; use only disposable synthetic data. Ordinary exported application secrets are replaced with fixture defaults. Configure custom fixture secrets with `E2E_AUTH_SECRET`, `E2E_SECRETS_ENCRYPTION_KEY`, `E2E_S3_ACCESS_KEY_ID`, `E2E_S3_SECRET_ACCESS_KEY`, and `E2E_QDRANT_API_KEY`. Setup and cleanup enforce the service guard before opening a database transaction. Keep `apps/web/bunfig.toml`: it prevents Bun subprocesses from loading the developer environment before the isolated E2E environment reaches Next.js. The E2E launcher separately disables Next.js environment-file loading.
 
-The static CI job runs formatting, TypeScript compilation, linting, Knip, the offline Bun suite, runtime smoke checks, React Doctor, deterministic reconciliation evaluations, environment contracts, and compiled-package import checks. Compilation uses TypeScript 7's `tsc` from `@typescript/native`; ESLint and other tools that import the compiler API use the TypeScript 6 compatibility package under the `typescript` package name. Shared `compilerOptions` in `tsconfig.base.json` include `erasableSyntaxOnly` for Bun type stripping. The web `lib` list uses `dom`, which includes `dom.iterable` in TypeScript 6. The separate production browser smoke job builds the web application. Run broader relevant test commands separately, including `bun run test:eval` for agent, retrieval, summary, dashboard chat, or proposal changes, and run the production build and bundle hygiene checks manually when changing deploy output, bundling, or server/client import boundaries.
+Web development and production builds explicitly use Next.js's supported Webpack bundler. With the pinned Bun/Next.js/Sentry combination, Turbopack's generated Sentry external-module aliases fail to resolve during instrumentation startup, including in standalone output. Keep instrumentation enabled; the E2E and production smoke commands exercise these same web scripts. The standalone preparation also traces Sentry with Bun export conditions: Next’s default Node trace does not include the Bun runtime entry and its dependencies. The isolated-artifact test verifies that instrumentation loads without falling back to the repository’s dependencies.
+
+Full browser CI uses a separate precompiled development fixture build so the browser server does not retain a live compiler. It uses the same disposable fixture services and deterministic integrations as development E2E. Production smoke continues to exercise the standalone build.
+
+Visual baselines in `e2e/*-snapshots` must match the Linux font rendering of the CI runner; screenshots from another Chromium build or font set differ by thousands of pixels. To check or regenerate them locally, run the browser in the official Playwright image at the pinned `@playwright/test` version and point the tests at it:
+
+    docker run -d --rm --network host --init --name pw-server --user pwuser \
+      mcr.microsoft.com/playwright:v<version>-noble \
+      npx -y playwright@<version> run-server --port 3333 --host 127.0.0.1
+    PW_TEST_CONNECT_WS_ENDPOINT=ws://127.0.0.1:3333/ bun run e2e:precompiled \
+      --project=chromium e2e/00-quiet-archive.visual.spec.ts
+
+Add `--update-snapshots=changed` only after reviewing each diff as an intended interface change.
+
+`bun run validate` is the local static gate:
+
+1. `bun fmt --check`
+2. `bun run typecheck` → turbo per-workspace `bun check` (web runs `next typegen` first; db/shared builds emit `.d.ts` via TS7 `tsc` because dependents resolve `types` from `dist`)
+3. `bun run lint` → turbo per-workspace `bun lint` (web runs `next typegen` first)
+4. `bun run knip`
+
+CI Static checks run the same tools in parallel jobs. Package builds that emit `.d.ts` still use `tsc` from `@typescript/native` (`typescript@7.0.2`); `bun check` replaces every former `tsc --noEmit`. `bun lint` reads `eslint.config.js` plus `bunfig.toml` (built-in `import` plugin). The `typescript` package name stays on `@typescript/typescript6` for the compiler API (`typescript-eslint`, `scripts/testing/execution-policy.ts`). Shared `compilerOptions` in `tsconfig.base.json` already match TS6/7 expectations (`strict`, explicit `types`, no `baseUrl`, modern `moduleResolution`). The separate production browser smoke job builds the web application. Run broader relevant test commands separately, including `bun run test:eval` for agent, retrieval, summary, dashboard chat, or proposal changes, and run the production build and bundle hygiene checks manually when changing deploy output, bundling, or server/client import boundaries.
 
 <span id="resetting-local-data"></span>
 
 ## Resetting local data
 
-Use `bun run demo:reset` only for the disposable demo database configured by the local setup. It resets fixtures; it is not a PostgreSQL upgrade or production repair. For old database volumes, follow [PostgreSQL migration](postgres18.md). Never delete volumes to fix a major-version startup error.
+Use `bun run demo:reset` only for the disposable demo database configured by the local setup. It resets fixtures. For old database volumes, follow [PostgreSQL migration](postgres-upgrade.md).
 
 
 ## Troubleshooting

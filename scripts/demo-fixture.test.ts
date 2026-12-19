@@ -11,6 +11,7 @@ import {
   dateAt,
   demoSeedNowIso,
   demoTimes,
+  getDemoSeedNow,
   isoAt,
   latestDigestDayOffset,
   localDay,
@@ -37,6 +38,7 @@ import {
   DEMO_LEGAL_ACCEPTED_AT,
   EMPTY_DEMO_LOGIN,
   adoptDemoSeedClock,
+  demoBillingPeriod,
   getDemoTimes,
   hydrateDemoSeedClock,
   refreshDemoFixture,
@@ -72,6 +74,7 @@ import {
   refreshDemoCorpus,
   type ExpandedDemoCorpusSnapshot,
 } from './demo-corpus/index.js';
+import { demoProposalCreatedAt, demoSummaryGeneratedAt } from './demo-corpus/insert.js';
 
 const localEnv = {
   DATABASE_URL: 'postgres://timeline:timeline_dev@localhost:5432/timeline',
@@ -269,39 +272,6 @@ corruptionFails('customer commitment support', (snapshot) => {
   const commitment = snapshot.facts.find((row) => row.id === DEMO_IDS.factCommitment);
   if (commitment) commitment.rawEventId = DEMO_IDS.eventNote;
 });
-
-const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as {
-  scripts?: Record<string, string>;
-};
-assert.equal(
-  packageJson.scripts?.['demo:verify'],
-  'bun --conditions=development scripts/verify-demo.ts',
-);
-assert.equal(
-  packageJson.scripts?.['demo:seed'],
-  'bun run dev:seed && bun run demo:index && bun run demo:verify',
-);
-assert.equal(packageJson.scripts?.['demo:reset'], 'bun run dev:wipe && bun run demo:seed');
-assert.equal(
-  packageJson.scripts?.['dev:seed:heavy'],
-  'bun --conditions=development scripts/seed-dev.ts --heavy',
-);
-assert.equal(packageJson.scripts?.['demo:index']?.includes('fixture-version=demo-seed-v1'), true);
-
-const glossary = readFileSync('docs/demo-corpus.md', 'utf8');
-for (const person of CORPUS_PEOPLE) {
-  assert.match(glossary, new RegExp(person.email.replaceAll('.', '\\.')));
-}
-assert.match(glossary, /Customer dealflow/);
-assert.match(glossary, /Series A funding/);
-assert.match(glossary, /bun run demo:seed/);
-assert.match(glossary, /bun run demo:reset/);
-assert.match(glossary, /bun run dev:seed:heavy/);
-assert.match(glossary, /Polar Studio is inbound/);
-assert.match(glossary, /pending add-to-board/);
-assert.match(glossary, /Active lane holds the Northstar Works company/);
-assert.match(glossary, /90.100 raw events/);
-assert.match(glossary, /#hiring/);
 
 assert.ok(CORPUS_EVENTS.length + DEMO_EVENTS.length >= CORPUS_VOLUME_FLOORS.events);
 assert.ok(CORPUS_OBJECTS.length + DEMO_ENTITIES.length >= CORPUS_VOLUME_FLOORS.objects);
@@ -516,8 +486,6 @@ function createValidExpandedSnapshot(): ExpandedDemoCorpusSnapshot {
     ingestWebhookEventClass: 'pulse',
     extraProviders: ['github', 'linear', 'monday', 'sentry', 'google_drive'],
     disabledIntegrationProviders: ['github', 'linear', 'monday', 'sentry', 'google_drive'],
-    mcpEnabled: false,
-    mcpServerCount: 1,
     corpusRawEventCount: CORPUS_EVENTS.length,
     northstarRawEventCount: DEMO_EVENTS.length,
     corpusFactCount: CORPUS_FACTS.length,
@@ -580,8 +548,6 @@ assert.throws(
       ingestWebhookEventClass: null,
       extraProviders: ['github'],
       disabledIntegrationProviders: [],
-      mcpEnabled: true,
-      mcpServerCount: 0,
       corpusRawEventCount: 0,
       northstarRawEventCount: 0,
       corpusFactCount: 0,
@@ -1026,6 +992,15 @@ try {
   refreshDemoFixture();
   refreshDemoCorpus();
   const shifted = getDemoTimes();
+  assert.ok(demoTimes(shiftedNow).seedNowLegacy < new Date('2026-11-01T00:00:00.000Z'));
+  assert.deepEqual(demoBillingPeriod(shiftedNow), {
+    periodStartedAt: new Date('2026-11-01T00:00:00.000Z'),
+    periodEndsAt: new Date('2026-12-01T00:00:00.000Z'),
+  });
+  assert.deepEqual(demoBillingPeriod(new Date('2026-12-01T00:00:00.000Z')), {
+    periodStartedAt: new Date('2026-12-01T00:00:00.000Z'),
+    periodEndsAt: new Date('2027-01-01T00:00:00.000Z'),
+  });
   assert.equal(
     shifted.note,
     isoAt(DEMO_TIME_OFFSETS.note.days, DEMO_TIME_OFFSETS.note.time, shiftedNow),
@@ -1270,6 +1245,43 @@ function assertVerifyRestoresClockBeforeDocumentDownload(): void {
   }
 }
 
+function assertProposalAndSummaryTimestampsFollowEvidence(): void {
+  const root = dirname(fileURLToPath(import.meta.url));
+  const insertSource = readFileSync(join(root, 'demo-corpus', 'insert.ts'), 'utf8');
+  assert.match(insertSource, /function demoProposalCreatedAt/);
+  assert.match(insertSource, /function demoSummaryGeneratedAt/);
+  const proposalsBlock = insertSource.slice(
+    insertSource.indexOf('async function insertProposals'),
+    insertSource.indexOf('async function insertChats'),
+  );
+  assert.doesNotMatch(proposalsBlock, /createdAt:\s*seedNow\(\)/);
+  // Idempotent reseed must clear accept/reject residue or inventory counts drift
+  // from the pending list ("To review 10" vs "Select all visible 14").
+  assert.match(proposalsBlock, /resolvedAt:\s*sql`NULL`/);
+  assert.match(proposalsBlock, /resolvedByUserId:\s*sql`NULL`/);
+
+  refreshDemoCorpus();
+  const seedNow = getDemoSeedNow().getTime();
+  const proposalTimes = CORPUS_PROPOSALS.map((row, index) => {
+    const event = CORPUS_EVENTS.find((candidate) => candidate.id === row.eventId);
+    assert.ok(event, `proposal ${row.title} has evidence`);
+    const createdAt = demoProposalCreatedAt(event.occurredAt, index);
+    assert.ok(
+      createdAt.getTime() > new Date(event.occurredAt).getTime(),
+      `${row.title} should be after its evidence`,
+    );
+    assert.notEqual(createdAt.getTime(), seedNow, `${row.title} must not use the seed wall clock`);
+    return createdAt.toISOString();
+  });
+  assertUnique(proposalTimes, 'demo proposal createdAt values');
+
+  const voice = CORPUS_EVENTS.find((row) => row.contentText.includes('Voice memo from Avery'));
+  assert.ok(voice);
+  const summaryAt = demoSummaryGeneratedAt(voice.occurredAt, 28);
+  assert.ok(summaryAt.getTime() > new Date(voice.occurredAt).getTime());
+  assert.notEqual(summaryAt.getTime(), seedNow);
+}
+
 function assertDailyDigestConflictUpdatesWindows(): void {
   const root = dirname(fileURLToPath(import.meta.url));
   const source = readFileSync(join(root, 'demo-corpus', 'insert.ts'), 'utf8');
@@ -1309,3 +1321,4 @@ function assertDailyDigestConflictUpdatesWindows(): void {
 
 assertVerifyRestoresClockBeforeDocumentDownload();
 assertDailyDigestConflictUpdatesWindows();
+assertProposalAndSummaryTimestampsFollowEvidence();

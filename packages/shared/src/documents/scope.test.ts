@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { PGlite } from '@electric-sql/pglite';
+import type { Db } from '@timeline/db';
 import { expect, vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { eq, inArray } from 'drizzle-orm';
@@ -10,7 +11,6 @@ import type { EmbedResult } from '#src/llm/embed.js';
 import type { SearchHit, SearchOpts } from '#src/qdrant/client.js';
 import type * as S3Client from '#src/s3/client.js';
 import type * as S3Objects from '#src/s3/objects.js';
-import type { Db } from '@timeline/db';
 
 const s3Fakes = vi.hoisted(() => ({
   deleteObject: vi.fn().mockResolvedValue(undefined),
@@ -102,6 +102,25 @@ afterEach(async () => {
 });
 
 describe('document scope — finalizeDocumentVersion idempotency (P1 fix)', () => {
+  it('reuses a capture upload reservation if the prepare response was lost', async () => {
+    const scope = withTeam(db, TEAM_ID, USER_A).documents;
+    const input = {
+      name: 'launch.pdf',
+      filename: 'launch.pdf',
+      contentType: 'application/pdf',
+      captureId: '3e172bad-89c0-40e4-a417-171c782f2a60',
+    };
+    const first = await scope.createDocument(input);
+    const retried = await scope.createDocument(input);
+
+    expect(retried.document.id).toBe(first.document.id);
+    expect(retried.version.id).toBe(first.version.id);
+    expect(retried.version.objectKey).toBe(first.version.objectKey);
+    await expect(scope.createDocument({ ...input, visibility: 'private' })).rejects.toThrow(
+      'This upload can no longer be resumed.',
+    );
+  });
+
   it('finalize called twice for the same version writes exactly ONE raw_events row', async () => {
     // This is the P1 regression: a UI double-click or replayed server
     // action would previously write two "Uploaded foo.pdf" timeline
@@ -334,6 +353,37 @@ describe('document scope — visibility filter', () => {
     const capturedPage = await scope.listCapturedFilesPage({ limit: 10 });
     expect(capturedPage.items.map((document) => document.id)).toContain(captured.rows[0]?.id);
     expect(capturedPage.items[0]?.fileKind).toBe('captured');
+  });
+
+  it('lists captured files for timeline events only where the viewer can see them', async () => {
+    const sourceEvent = await pg.query<{ id: string }>(
+      `INSERT INTO raw_events (team_id, author_user_id, source, content_text, visibility, source_metadata)
+       VALUES ($1, $2, 'telegram', 'Photo capture', 'team', '{}'::jsonb)
+       RETURNING id`,
+      [TEAM_ID, USER_A],
+    );
+    const eventId = sourceEvent.rows[0]?.id ?? '';
+    const files = await pg.query<{ id: string; visibility: string }>(
+      `INSERT INTO documents (team_id, file_kind, folder_id, name, owner_user_id, visibility, source_raw_event_id, metadata)
+       VALUES ($1, 'captured', null, 'team.png', $2, 'team', $3, '{}'::jsonb),
+              ($1, 'captured', null, 'mine.png', $2, 'private', $3, '{}'::jsonb)
+       RETURNING id, visibility`,
+      [TEAM_ID, USER_A, eventId],
+    );
+    const teamFile = files.rows.find((row) => row.visibility === 'team')?.id;
+
+    const forA = await withTeam(db, TEAM_ID, USER_A).documents.listCapturedFilesForRawEvents([
+      eventId,
+      'not-a-uuid',
+    ]);
+    expect(forA).toHaveLength(2);
+    const forB = await withTeam(db, TEAM_ID, USER_B).documents.listCapturedFilesForRawEvents([
+      eventId,
+    ]);
+    expect(forB.map((row) => row.documentId)).toEqual([teamFile]);
+    await expect(
+      withTeam(db, TEAM_ID, randomUUID()).documents.listCapturedFilesForRawEvents([eventId]),
+    ).rejects.toThrow();
   });
 
   it('rejects captured files with folders at the database boundary', async () => {
@@ -1204,7 +1254,7 @@ describe('document scope — visibility filter', () => {
   it('listDocumentsWithProvenancePage can target one document outside the first page', async () => {
     await pg.exec(`
       INSERT INTO team_billing_accounts (team_id, plan_id, billing_state, spend_cap_cents, shadow_billing)
-      VALUES ('${TEAM_ID}', 'payg', 'payg_active', 2500, true);
+      VALUES ('${TEAM_ID}', 'team', 'team_active', 2500, true);
     `);
     const A = withTeam(db, TEAM_ID, USER_A).documents;
     const target = await A.createDocument({

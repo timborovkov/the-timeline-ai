@@ -6,7 +6,6 @@ import { enqueueWebhookDeliveryJob } from '@timeline/shared/queue';
 import * as rateLimit from '@timeline/shared/rate-limit';
 import * as slack from '@timeline/shared/slack';
 
-import { slackIngestDeps } from '@/app/api/slack/_shared';
 import { db } from '@/lib/db';
 import {
   payloadTooLargeResponse,
@@ -121,53 +120,13 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json({ ok: false, reason: 'invalid_challenge' }, { status: 200 });
   }
 
-  const deps = {
-    db,
-    ...slackIngestDeps(),
-    onAgentToolError(err: unknown, context: { tool: string }) {
-      reportCaughtError(err, {
-        surface: 'background',
-        operation: 'slack_agent_tool_call',
-        tags: { tool: context.tool },
-      });
-    },
-    onAgentError(err: unknown) {
-      reportCaughtError(err, { surface: 'background', operation: 'slack_agent_run' });
-    },
-  };
-  if (isDirectTextSlackEvent(payload)) {
-    try {
-      await slack.handleSlackEnvelope(deps, payload);
-    } catch (err) {
-      log.error({ err }, 'slack event handler failed');
-      reportCaughtError(err, { surface: 'background', operation: 'slack_event_handler' });
-    }
-  } else {
-    void Promise.resolve()
-      .then(() => slack.handleSlackEnvelope(deps, payload))
-      .catch((err: unknown) => {
-        log.error({ err }, 'slack event handler failed');
-        reportCaughtError(err, { surface: 'background', operation: 'slack_event_handler' });
-      });
+  try {
+    await slack.enqueueSlackInbound(payload);
+  } catch (err) {
+    reportCaughtError(err, { surface: 'background', operation: 'slack_event_admission' });
+    return Response.json({ ok: false, reason: 'delivery_deferred' }, { status: 503 });
   }
   return Response.json({ ok: true }, { status: 200 });
-}
-
-function isDirectTextSlackEvent(payload: unknown): boolean {
-  if (!payload || typeof payload !== 'object') return false;
-  const event = (payload as Record<string, unknown>).event;
-  if (!event || typeof event !== 'object') return false;
-  const message = event as Record<string, unknown>;
-  const files = message.files;
-  return (
-    message.type === 'message' &&
-    message.channel_type === 'im' &&
-    message.subtype !== 'message_changed' &&
-    message.subtype !== 'message_deleted' &&
-    (!Array.isArray(files) || files.length === 0) &&
-    typeof message.text === 'string' &&
-    message.text.trim().length > 0
-  );
 }
 
 function isSlackUrlVerification(payload: unknown): boolean {

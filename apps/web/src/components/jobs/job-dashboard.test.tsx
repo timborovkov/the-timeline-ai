@@ -9,11 +9,11 @@ const fakes = vi.hoisted(() => ({
 }));
 
 await vi.mock(
-  import.meta.resolve('@/lib/use-paginated-queries'),
+  import.meta.resolve('@/hooks/use-paginated-queries'),
   () => ({
     useJobDashboardQuery: fakes.useJobDashboardQuery,
   }),
-  () => import('@/lib/use-paginated-queries'),
+  () => import('@/hooks/use-paginated-queries'),
 );
 
 const { cleanup, render, screen, within } = await import('@testing-library/react');

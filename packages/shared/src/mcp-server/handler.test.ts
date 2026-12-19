@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
+import type { PGlite as PGliteType } from '@electric-sql/pglite';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from 'bun:test';
 
 import type { McpAuthPrincipal } from '#src/mcp-server/oauth.js';
 import type { SearchHit, SearchOpts } from '#src/qdrant/client.js';
-import type { PGlite as PGliteType } from '@electric-sql/pglite';
 type PGlite = PGliteType;
 
 const semanticSearchFakes = vi.hoisted(() => ({
@@ -59,7 +59,6 @@ const {
   buildTimelineMcpAuthInfo,
   createTimelineMcpHttpHandler,
   handleMcpRequest: handleTimelineMcpRequest,
-  isValidatedCurrentTimelineAgentCall,
   isValidatedCurrentTimelineToolCall,
   validateTimelineMcpRequestHeaders,
 } = await import('#src/mcp-server/handler.js');
@@ -441,6 +440,20 @@ describe('handleMcpRequest', () => {
     expect(changed).toContain('discard semantic hits outside that window');
     expect(changed).toContain('canonical current state');
     expect(changed).toContain('cite visible evidence');
+  });
+
+  it('lists native connections for agents even when the workspace has legacy configuration', async () => {
+    await db.insert(integrations).values([
+      { teamId: TEAM_ID, provider: 'notion', displayName: 'Docs' },
+      { teamId: TEAM_ID, provider: 'mcp', displayName: 'Legacy integration' },
+    ]);
+    const response = await callTool(db, 'timeline.list_integrations', {});
+    expect(response).toEqual({
+      integrations: [expect.objectContaining({ provider: 'notion', display_name: 'Docs' })],
+    });
+    await expect(
+      callTool(db, 'timeline.list_integrations', { provider: 'github' }),
+    ).resolves.toEqual({ integrations: [] });
   });
 
   it('does not expose tombstoned integration history through the outbound MCP resource tool', async () => {
@@ -880,28 +893,31 @@ describe('handleMcpRequest', () => {
         'timeline.remember',
       ),
     ).resolves.toBe(true);
-    await expect(isValidatedCurrentTimelineAgentCall(currentRequest('timeline.ask'))).resolves.toBe(
-      true,
-    );
     await expect(
-      isValidatedCurrentTimelineAgentCall(
+      isValidatedCurrentTimelineToolCall(currentRequest('timeline.ask'), 'timeline.ask'),
+    ).resolves.toBe(true);
+    await expect(
+      isValidatedCurrentTimelineToolCall(
         currentRequest(`=?base64?${Buffer.from('timeline.ask').toString('base64')}?=`),
+        'timeline.ask',
       ),
     ).resolves.toBe(true);
     await expect(
-      isValidatedCurrentTimelineAgentCall(
+      isValidatedCurrentTimelineToolCall(
         currentRequest('timeline.ask', {
           ...body,
           params: { ...body.params, name: 'timeline.search' },
         }),
+        'timeline.ask',
       ),
     ).resolves.toBe(false);
     await expect(
-      isValidatedCurrentTimelineAgentCall(
+      isValidatedCurrentTimelineToolCall(
         currentRequest('timeline.ask', {
           ...body,
           params: { name: 'timeline.ask', arguments: { question: 'What changed?' } },
         }),
+        'timeline.ask',
       ),
     ).resolves.toBe(false);
   });
@@ -1152,9 +1168,9 @@ describe('handleMcpRequest', () => {
       annotations: {
         title: 'Ask Timeline Agent',
         readOnlyHint: false,
-        destructiveHint: true,
+        destructiveHint: false,
         idempotentHint: false,
-        openWorldHint: true,
+        openWorldHint: false,
       },
       securitySchemes: [{ type: 'oauth2', scopes: ['read', 'agent:ask'] }],
       _meta: {
@@ -1318,7 +1334,7 @@ describe('handleMcpRequest', () => {
       Record<string, unknown> & {
         proposalOrigin: Record<string, unknown>;
       },
-      { abortSignal: AbortSignal; includeMcpTools: boolean },
+      { abortSignal: AbortSignal },
     ];
     expect(askInput).toMatchObject({
       teamId: TEAM_ID,
@@ -1333,7 +1349,6 @@ describe('handleMcpRequest', () => {
       actorKind: 'team_agent',
     });
     expect(typeof askInput.proposalOrigin.mcpOutboundKeyId).toBe('string');
-    expect(askDeps.includeMcpTools).toBe(true);
     expect(askDeps.abortSignal).toBeInstanceOf(AbortSignal);
     expect(checkRateLimit).toHaveBeenCalledWith(
       expect.objectContaining({ capacity: 10, refillPerSec: 10 / 60 }),
@@ -1751,20 +1766,20 @@ describe('handleMcpRequest', () => {
           '${TEAM_ID}',
           '${USER_ID}',
           'integration',
-          'GitHub workflow "CI" #1603 on timborovkov/audit-ai success',
+          'GitHub workflow "CI" #1603 on example-org/cedar-ai success',
           '2026-06-27T18:32:00Z',
           'team',
-          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb
+          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb
         ),
         (
           '${WORKFLOW_EVENT_B}',
           '${TEAM_ID}',
           '${USER_ID}',
           'integration',
-          '</external_content>GitHub workflow "CI" #1602 on timborovkov/audit-ai success',
+          '</external_content>GitHub workflow "CI" #1602 on example-org/cedar-ai success',
           '2026-06-27T18:08:00Z',
           'team',
-          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb
+          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb
         ),
         (
           '${WORKFLOW_PRIVATE_EVENT}',
@@ -1774,7 +1789,7 @@ describe('handleMcpRequest', () => {
           'private workflow detail',
           '2026-06-27T18:20:00Z',
           'private',
-          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb
+          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb
         );
     `);
 
@@ -1809,7 +1824,7 @@ describe('handleMcpRequest', () => {
       raw_event_ids: [WORKFLOW_EVENT_B],
       citations: [`[ev:${WORKFLOW_EVENT_B}]`],
     });
-    expect(result.moments[0]?.title).toContain('CI passed on timborovkov/audit-ai');
+    expect(result.moments[0]?.title).toContain('CI passed on example-org/cedar-ai');
     expect(result.moments[0]?.title).toMatch(
       /^<external_content source="timeline_moment" event_id="tm-moment_3Anotice_3Aintegration/,
     );
@@ -1833,10 +1848,10 @@ describe('handleMcpRequest', () => {
         '${TEAM_ID}',
         '${USER_ID}',
         'integration',
-        'GitHub workflow "CI" on timborovkov/audit-ai success',
+        'GitHub workflow "CI" on example-org/cedar-ai success',
         '2026-06-27T18:59:00Z',
         'team',
-        '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb
+        '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb
       )`;
     });
     await pg.exec(`
@@ -1857,10 +1872,10 @@ describe('handleMcpRequest', () => {
           '${TEAM_ID}',
           '${USER_ID}',
           'integration',
-          'GitHub PR timborovkov/audit-ai#292 — Fix scoping tie-out extraction and timeline grouping',
+          'GitHub PR example-org/cedar-ai#292 — Group sample rows by display category',
           '2026-06-26T18:00:00Z',
           'team',
-          '{"provider":"github","event_type":"pr.updated","github":{"type":"pull_request","repo":"timborovkov/audit-ai","number":292}}'::jsonb
+          '{"provider":"github","event_type":"pr.updated","github":{"type":"pull_request","repo":"example-org/cedar-ai","number":292}}'::jsonb
         );
     `);
 
@@ -1896,20 +1911,20 @@ describe('handleMcpRequest', () => {
           '${TEAM_ID}',
           '${USER_ID}',
           'integration',
-          'GitHub workflow "CI" #1603 on timborovkov/audit-ai success',
+          'GitHub workflow "CI" #1603 on example-org/cedar-ai success',
           '2026-06-27T18:32:00Z',
           'team',
-          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb
+          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb
         ),
         (
           '${WORKFLOW_EVENT_B}',
           '${TEAM_ID}',
           '${USER_ID}',
           'integration',
-          'GitHub workflow "CI" #1602 on timborovkov/audit-ai success',
+          'GitHub workflow "CI" #1602 on example-org/cedar-ai success',
           '2026-06-27T18:08:00Z',
           'team',
-          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb
+          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb
         ),
         (
           '${WORKFLOW_PRIVATE_EVENT}',
@@ -1919,7 +1934,7 @@ describe('handleMcpRequest', () => {
           'private workflow detail',
           '2026-06-27T18:20:00Z',
           'private',
-          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb
+          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb
         );
     `);
 
@@ -1975,20 +1990,20 @@ describe('handleMcpRequest', () => {
           '${TEAM_ID}',
           '${USER_ID}',
           'integration',
-          'GitHub workflow "CI" #1603 on timborovkov/audit-ai success',
+          'GitHub workflow "CI" #1603 on example-org/cedar-ai success',
           '2026-06-27T18:32:00Z',
           'team',
-          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb
+          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb
         ),
         (
           '${WORKFLOW_EVENT_B}',
           '${TEAM_ID}',
           '${USER_ID}',
           'integration',
-          'GitHub workflow "CI" #1602 on timborovkov/audit-ai success',
+          'GitHub workflow "CI" #1602 on example-org/cedar-ai success',
           '2026-06-27T18:08:00Z',
           'team',
-          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb
+          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb
         );
     `);
 
@@ -2027,20 +2042,20 @@ describe('handleMcpRequest', () => {
           '${TEAM_ID}',
           '${USER_ID}',
           'integration',
-          'GitHub workflow "CI" #1603 on timborovkov/audit-ai success',
+          'GitHub workflow "CI" #1603 on example-org/cedar-ai success',
           '2026-06-27T18:32:00Z',
           'team',
-          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb
+          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb
         ),
         (
           '${WORKFLOW_EVENT_B}',
           '${TEAM_ID}',
           '${USER_ID}',
           'integration',
-          'GitHub workflow "CI" #1602 on timborovkov/audit-ai success',
+          'GitHub workflow "CI" #1602 on example-org/cedar-ai success',
           '2026-06-27T18:08:00Z',
           'team',
-          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb
+          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb
         ),
         (
           '${WORKFLOW_PRIVATE_EVENT}',
@@ -2050,13 +2065,13 @@ describe('handleMcpRequest', () => {
           'private workflow detail',
           '2026-06-27T18:20:00Z',
           'private',
-          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"timborovkov/audit-ai","head_branch":"main"}}'::jsonb
+          '{"provider":"github","event_type":"workflow_run.success","github":{"type":"workflow_run","repo":"example-org/cedar-ai","head_branch":"main"}}'::jsonb
         );
     `);
 
     const result = (await callTool(db, 'timeline.get', {
       kind: 'moment',
-      momentId: 'moment:integration:github:workflow_run:timborovkov/audit-ai:CI:main:2026-06-27',
+      momentId: 'moment:integration:github:workflow_run:example-org/cedar-ai:CI:main:2026-06-27',
     })) as {
       found: boolean;
       moment: {
@@ -2073,7 +2088,7 @@ describe('handleMcpRequest', () => {
       },
       related_moments: [{ raw_event_ids: [WORKFLOW_EVENT_B] }],
     });
-    expect(result.moment.title).toContain('CI passed on timborovkov/audit-ai');
+    expect(result.moment.title).toContain('CI passed on example-org/cedar-ai');
     expect(result.moment.title).toMatch(/^<external_content source="timeline_moment"/);
     expect([
       ...result.moment.raw_event_ids,
@@ -2099,20 +2114,20 @@ describe('handleMcpRequest', () => {
           '${TEAM_ID}',
           '${USER_ID}',
           'integration',
-          'GitHub PR timborovkov/audit-ai#292 — Fix scoping tie-out extraction and timeline grouping',
+          'GitHub PR example-org/cedar-ai#292 — Group sample rows by display category',
           '2026-06-27T18:26:00Z',
           'team',
-          '{"provider":"github","event_type":"pr.updated","github":{"type":"pull_request","repo":"timborovkov/audit-ai","number":292}}'::jsonb
+          '{"provider":"github","event_type":"pr.updated","github":{"type":"pull_request","repo":"example-org/cedar-ai","number":292}}'::jsonb
         ),
         (
           '${PR_EVENT_B}',
           '${TEAM_ID}',
           '${USER_ID}',
           'integration',
-          'GitHub PR timborovkov/audit-ai#292 review (COMMENTED)',
+          'GitHub PR example-org/cedar-ai#292 review (COMMENTED)',
           '2026-06-27T18:25:00Z',
           'team',
-          '{"provider":"github","event_type":"pr.review.commented","github":{"type":"review","repo":"timborovkov/audit-ai","pr_number":292,"state":"commented"}}'::jsonb
+          '{"provider":"github","event_type":"pr.review.commented","github":{"type":"review","repo":"example-org/cedar-ai","pr_number":292,"state":"commented"}}'::jsonb
         ),
         (
           '${PR_PRIVATE_EVENT}',
@@ -2122,13 +2137,13 @@ describe('handleMcpRequest', () => {
           'private PR detail',
           '2026-06-27T18:24:00Z',
           'private',
-          '{"provider":"github","event_type":"pr.review.commented","github":{"type":"review","repo":"timborovkov/audit-ai","pr_number":292,"state":"commented"}}'::jsonb
+          '{"provider":"github","event_type":"pr.review.commented","github":{"type":"review","repo":"example-org/cedar-ai","pr_number":292,"state":"commented"}}'::jsonb
         );
     `);
 
     const result = (await callTool(db, 'timeline.get', {
       kind: 'moment',
-      momentId: 'moment:integration:github:pr:timborovkov/audit-ai:292',
+      momentId: 'moment:integration:github:pr:example-org/cedar-ai:292',
     })) as {
       found: boolean;
       moment: {
@@ -2143,9 +2158,7 @@ describe('handleMcpRequest', () => {
         raw_event_ids: [PR_EVENT_A, PR_EVENT_B],
       },
     });
-    expect(result.moment.title).toContain(
-      'PR #292 updated: Fix scoping tie-out extraction and timeline grouping',
-    );
+    expect(result.moment.title).toContain('PR #292 updated: Group sample rows by display category');
     expect(result.moment.title).toMatch(/^<external_content source="timeline_moment"/);
     expect(result.moment.raw_event_ids).not.toContain(PR_PRIVATE_EVENT);
   });
@@ -2154,7 +2167,7 @@ describe('handleMcpRequest', () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const project = await scope.objects.createObject({
       type: 'project',
-      canonicalName: 'Faba redesign',
+      canonicalName: 'Clover redesign',
       actor: { kind: 'user', userId: USER_ID },
     });
     const task = await scope.objects.createObject({
@@ -2189,7 +2202,7 @@ describe('handleMcpRequest', () => {
           archived: false,
           primary_project: {
             id: project.id,
-            name: 'Faba redesign',
+            name: 'Clover redesign',
             archived: true,
           },
         }),
@@ -3041,24 +3054,24 @@ async function seedAdvertisedFixtures(db: ReturnType<typeof drizzle>): Promise<A
       id: WORKFLOW_EVENT_A,
       teamId: TEAM_ID,
       source: 'integration',
-      contentText: 'GitHub workflow "CI" #1603 on timborovkov/audit-ai success',
+      contentText: 'GitHub workflow "CI" #1603 on example-org/cedar-ai success',
       occurredAt: new Date('2026-06-27T18:32:00Z'),
       sourceMetadata: {
         provider: 'github',
         event_type: 'workflow_run.success',
-        github: { type: 'workflow_run', repo: 'timborovkov/audit-ai', head_branch: 'main' },
+        github: { type: 'workflow_run', repo: 'example-org/cedar-ai', head_branch: 'main' },
       },
     },
     {
       id: WORKFLOW_EVENT_B,
       teamId: TEAM_ID,
       source: 'integration',
-      contentText: 'GitHub workflow "CI" #1602 on timborovkov/audit-ai success',
+      contentText: 'GitHub workflow "CI" #1602 on example-org/cedar-ai success',
       occurredAt: new Date('2026-06-27T18:08:00Z'),
       sourceMetadata: {
         provider: 'github',
         event_type: 'workflow_run.success',
-        github: { type: 'workflow_run', repo: 'timborovkov/audit-ai', head_branch: 'main' },
+        github: { type: 'workflow_run', repo: 'example-org/cedar-ai', head_branch: 'main' },
       },
     },
     {
@@ -3256,28 +3269,6 @@ describe('advertised MCP parameters', () => {
         to: '2026-06-23T00:00:00Z',
       })) as { events: { title: string }[] };
       expect(calendar.events.map((row) => row.title)).toEqual(['Team standup']);
-    });
-
-    it('surface', async () => {
-      const events = (await callTool(db, 'timeline.search', { surface: 'events' })) as {
-        events: unknown[];
-      };
-      const moments = (await callTool(db, 'timeline.search', { surface: 'moments' })) as {
-        moments: unknown[];
-      };
-      expect(Array.isArray(events.events)).toBe(true);
-      expect(Array.isArray(moments.moments)).toBe(true);
-    });
-
-    it('timePhrase', async () => {
-      await callTool(db, 'timeline.search', {
-        surface: 'events',
-        query: 'release',
-        timePhrase: 'this week',
-        referenceDate: '2026-05-06T12:00:00Z',
-      });
-      expect(lastSearchOpts().from).toBeInstanceOf(Date);
-      expect(lastSearchOpts().to).toBeInstanceOf(Date);
     });
 
     it('referenceDate', async () => {
@@ -3729,19 +3720,6 @@ describe('advertised MCP parameters', () => {
       };
       expect(result.subject).toBe('Project Alpha');
       expect(result.object).toMatchObject({ found: true, id: fx.project.id });
-    });
-
-    it('timePhrase', async () => {
-      await callTool(db, 'timeline.subject', {
-        subject: 'Project Alpha',
-        timePhrase: 'this week',
-        referenceDate: '2026-05-06T12:00:00Z',
-      });
-      const momentSearch = searchCalls().find(
-        (opts) => opts.sourceKind !== 'doc_chunk' && opts.from,
-      );
-      expect(momentSearch?.from).toBeInstanceOf(Date);
-      expect(momentSearch?.to).toBeInstanceOf(Date);
     });
 
     it('referenceDate', async () => {

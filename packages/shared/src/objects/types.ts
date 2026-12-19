@@ -1,9 +1,13 @@
+import type { IdentityFacetKind } from '@timeline/db/contracts/object-kinds';
+
+import type { ImportSource } from '#src/integrations/import-sources.js';
 import type {
   TaskCategory,
   TaskCategoryMode,
   TaskCategorySource,
   TaskCategoryStatus,
 } from '#src/task-categories/types.js';
+import { TASK_OPEN_STATUSES_EXCLUDED } from '#src/task-statuses.js';
 import type { DueDateRangeFilter } from '#src/time/index.js';
 
 export const OBJECT_TYPES = [
@@ -24,6 +28,24 @@ export const OBJECT_TYPES = [
 
 export type ObjectType = (typeof OBJECT_TYPES)[number] | 'link';
 export type ActorKind = 'user' | 'agent' | 'system';
+
+export const CLOSED_OBJECT_STATUSES: readonly string[] = [
+  ...TASK_OPEN_STATUSES_EXCLUDED,
+  'archived',
+  'closed',
+  'complete',
+  'completed',
+  'hired',
+  'lost',
+  'resolved',
+  'won',
+];
+
+export const TASK_PRIMARY_PROJECT_LOOKUP_LIMIT = 500;
+
+export function objectActivityRank(status: string): 0 | 1 {
+  return CLOSED_OBJECT_STATUSES.includes(status.toLowerCase()) ? 0 : 1;
+}
 
 export interface ObjectListFilter {
   id?: string | string[];
@@ -52,7 +74,7 @@ export interface ObjectListFilter {
   updatedBefore?: Date;
   updatedAfter?: Date;
   archived?: boolean;
-  order?: 'updated' | 'due';
+  order?: 'updated' | 'due' | 'active';
   limit?: number;
   offset?: number;
   cursor?: string | null;
@@ -65,6 +87,7 @@ export interface ObjectSearchFilter extends Omit<ObjectListFilter, 'cursor' | 'o
 }
 
 export interface ObjectRow {
+  statusSource?: ImportSource | 'locked';
   id: string;
   type: ObjectType;
   canonicalName: string;
@@ -74,6 +97,7 @@ export interface ObjectRow {
   ownerUserId: string | null;
   assigneeUserId: string | null;
   dueAt: Date | null;
+  plannedDate?: string | null;
   taskCategory: TaskCategory | null;
   taskCategoryMode: TaskCategoryMode | null;
   taskCategorySource: TaskCategorySource | null;
@@ -221,7 +245,7 @@ export interface ObjectDetail extends ObjectRow {
   identityFacets: {
     id: string;
     entityId: string;
-    kind: 'email' | 'phone' | 'telegram' | 'slack' | 'github' | 'timeline_user' | 'other';
+    kind: IdentityFacetKind;
     value: string;
     normalizedValue: string;
     provider: string | null;
@@ -239,9 +263,13 @@ export interface ObjectDetail extends ObjectRow {
       title: string;
       startAt: Date;
       endAt: Date;
+      allDay?: boolean;
+      timezone?: string;
       showAs: string;
     }[];
     timelineEvents: {
+      reason?: string;
+      startMs?: number | undefined;
       id: string;
       source: string;
       contentText: string | null;
@@ -385,4 +413,24 @@ export interface ObjectChangeRow {
 export interface UpdateActor {
   kind: ActorKind;
   userId: string | null;
+}
+
+export const MAINTAINED_TASK_FIELDS = [
+  'canonicalName',
+  'assigneeUserId',
+  'dueAt',
+  'status',
+] as const;
+export type MaintainedTaskField = (typeof MAINTAINED_TASK_FIELDS)[number];
+export const MAINTAINED_RECORD_FIELDS = [...MAINTAINED_TASK_FIELDS, 'stage'] as const;
+export type MaintainedRecordField = (typeof MAINTAINED_RECORD_FIELDS)[number];
+
+export function maintainedRecordFields(type: string): readonly MaintainedRecordField[] {
+  if (type === 'task' || type === 'follow_up') return MAINTAINED_TASK_FIELDS;
+  if (type === 'deal') return ['canonicalName', 'status', 'stage'];
+  if (
+    ['person', 'company', 'project', 'vendor', 'incident', 'decision', 'hiring_loop'].includes(type)
+  )
+    return ['canonicalName', 'status'];
+  return [];
 }

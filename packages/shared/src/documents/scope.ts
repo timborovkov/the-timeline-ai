@@ -4,27 +4,37 @@ import {
   type Db,
   auditLog,
   documentChunks,
+  documentExtractionAttempts,
   documents,
   documentVersions,
   folders,
   rawEvents,
   websitePages,
 } from '@timeline/db';
+import type {
+  DocumentProcessingStatus,
+  ExtractedRepresentationKind,
+} from '@timeline/db/contracts/document-kinds';
+import type { EventVisibility as Visibility } from '@timeline/db/contracts/workspace-access';
 import { type SQL, and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { assertTeamWriteCapacity } from '#src/billing/capacity.js';
-import { getBillingContext, runWithBillingContext } from '#src/billing/context.js';
 import { isBillingAdmissionError } from '#src/billing/errors.js';
+import { VISION_BUDGET_DEFERRED } from '#src/billing/vision-budget.js';
+import { chunkText } from '#src/chunk.js';
 import { sourceMetadataWithConversationArtifacts } from '#src/conversational/contact-artifacts.js';
 import { reconcileLinkArtifactsForRawEvent } from '#src/conversational/link-artifacts.js';
-import { buildDocumentObjectKey } from '#src/documents/object-key.js';
+import { buildDocumentObjectKey, sanitiseFilename } from '#src/documents/object-key.js';
 import { documentPresentation } from '#src/documents/presentation.js';
 import { documentVisibleToUser } from '#src/documents/visibility.js';
-import { embed as defaultEmbed, type EmbedResult } from '#src/llm/embed.js';
+import { UUID_RE } from '#src/identifiers.js';
+import type { EmbedResult } from '#src/llm/embed.js';
 import { childLogger } from '#src/logger.js';
 import { decodeCursor, pageWindow } from '#src/pagination.js';
 import { operatorContext, recordScopedReadAudit } from '#src/platform-admin/runtime.js';
-import { getQdrantClient, type SearchHit, type SearchOpts } from '#src/qdrant/client.js';
+import type { SearchHit, SearchOpts } from '#src/qdrant/client.js';
+import type { QdrantOperationContext } from '#src/qdrant/operation.js';
+import { createSemanticSearch, type QdrantSearchFn } from '#src/qdrant/search.js';
 import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
 import {
   payloadDigestFromMetadata,
@@ -43,10 +53,9 @@ import {
 } from '#src/retrieval/ranking.js';
 import { getDocumentsBucket, getS3Client } from '#src/s3/client.js';
 import { deleteObject } from '#src/s3/objects.js';
+import { escapeLike } from '#src/sql-like.js';
 import { rawEventVisibleToUser, validateVisibilityUserIds } from '#src/visibility.js';
 import { obsoleteWebsiteEventIds } from '#src/websites/retrieval.js';
-
-import type { QdrantOperationContext } from '#src/qdrant/operation.js';
 
 // drizzle's transaction callback gives a PgTransaction that has the same
 // fluent methods we use here (`insert`, `select`, `update`) but is not
@@ -57,14 +66,26 @@ type DbOrTx = Db | DbTx;
 
 /** Document state changes and their timeline events commit together so search,
  * notifications, and agent activity reads cannot observe an unaudited change. */
-type Visibility = 'private' | 'team' | 'specific_users';
 type FileKind = 'captured' | 'document';
-type RepresentationKind = 'source_text' | 'transcript' | 'visual_description' | 'metadata_preview';
+type RepresentationKind = ExtractedRepresentationKind;
 const log = childLogger('documents:scope');
 const DOCUMENT_UPLOAD_SOURCE_SNAPSHOT_VERSION = 'document-upload-source-snapshot-2026-07';
 const DOCUMENT_LIFECYCLE_SOURCE_SNAPSHOT_VERSION = 'document-lifecycle-source-snapshot-2026-07';
 /** Qdrant `match.any` batches for name-scoped doc_chunk search. */
 const DOCUMENT_ID_SEARCH_BATCH = 100;
+
+/** Interrupted correction attempts older than this may be reclaimed or re-requested. */
+export const EXTRACTION_ATTEMPT_STALE_MS = 20 * 60_000;
+
+export function isStaleExtractionAttempt(
+  attempt: { status: string; updatedAt: Date },
+  now = Date.now(),
+): boolean {
+  return (
+    attempt.status === 'extracting' &&
+    attempt.updatedAt.getTime() < now - EXTRACTION_ATTEMPT_STALE_MS
+  );
+}
 
 export interface DocumentScopeDeps {
   db: Db;
@@ -73,12 +94,7 @@ export interface DocumentScopeDeps {
   ensureMember: () => Promise<unknown>;
   requireTeamMember: (otherUserId: string) => Promise<void>;
   embed?: (input: { text: string }) => Promise<EmbedResult>;
-  qdrantSearch?: (
-    teamId: string,
-    userId: string,
-    vector: number[],
-    opts: SearchOpts,
-  ) => Promise<SearchHit[]>;
+  qdrantSearch?: QdrantSearchFn;
 }
 
 export type DocumentAction =
@@ -123,11 +139,13 @@ export interface DocumentListEntry extends DocumentRow {
     byteSize: number | null;
     contentType: string | null;
     processingStatus: DocumentVersionRow['processingStatus'];
+    processingError?: string | null;
     sourceEventId: string | null;
     createdAt: Date;
   } | null;
   provenance: {
     source: string;
+    sender?: string | null;
     sourceEventId: string | null;
     parentEventId: string | null;
     occurredAt: Date | null;
@@ -149,6 +167,8 @@ export interface DocumentListArgs {
   folderId?: string | null;
   includeDeleted?: boolean;
   fileKind?: FileKind;
+  sources?: string[];
+  sender?: string;
   limit?: number;
   cursor?: string | null;
 }
@@ -164,7 +184,7 @@ export interface DocumentVersionRow {
   checksumSha256: string | null;
   uploadedByUserId: string | null;
   sourceEventId: string | null;
-  processingStatus: 'pending' | 'extracting' | 'chunked' | 'embedded' | 'deferred' | 'failed';
+  processingStatus: DocumentProcessingStatus;
   processingError: string | null;
   extractionModelVersion: string | null;
   embeddingModelVersion: string | null;
@@ -204,6 +224,8 @@ export interface CreateDocumentInput {
   /** Phase 11: free-form provenance for integration harvest. Persisted on
    *  the documents.metadata jsonb so the next sync can update-in-place. */
   metadata?: Record<string, unknown>;
+  /** Stable identifier supplied by the capture form for an upload retry. */
+  captureId?: string;
 }
 
 export interface CreateDocumentResult {
@@ -285,8 +307,6 @@ export interface DocumentChunkSearchPage {
   items: DocumentChunkSearchHit[];
   nextOffset: number | null;
 }
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function searchOptsForDocumentIds(base: SearchOpts, ids: string[]): SearchOpts {
   if (ids.length === 1) {
@@ -673,6 +693,18 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     await ensureMember();
     const conditions = documentListConditions(args);
     if (args.fileKind === 'captured') conditions.push(sql`${rawEvents.id} IS NOT NULL`);
+    const sourceExpression = sql<string>`coalesce(${documents.metadata}->>'source', ${rawEvents.sourceMetadata}->>'source', ${documents.metadata}->>'integration_provider', 'manual')`;
+    const senderExpression = sql<string | null>`coalesce(
+      ${rawEvents.sourceMetadata}->>'sender_name', ${rawEvents.sourceMetadata}->>'slack_sender_name',
+      ${rawEvents.sourceMetadata}->>'tg_sender_name', ${rawEvents.sourceMetadata}->>'tg_username',
+      ${rawEvents.sourceMetadata}->>'from', ${rawEvents.sourceMetadata}->>'sender_email',
+      ${documents.metadata}->>'sender_name', ${documents.metadata}->>'sender_email'
+    )`;
+    if (args.sources?.length) conditions.push(inArray(sourceExpression, args.sources));
+    if (args.sender?.trim()) {
+      conditions.push(sql`strpos(lower(${senderExpression}), lower(${args.sender.trim()})) > 0`);
+    }
+
     const cursor = decodeCursor(args.cursor);
     if (args.cursor && !cursor) throw new Error('Invalid cursor');
     if (cursor) {
@@ -686,12 +718,14 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     const rows = await db
       .select({
         document: documents,
+        sender: senderExpression,
         version: {
           id: documentVersions.id,
           version: documentVersions.version,
           byteSize: documentVersions.byteSize,
           contentType: documentVersions.contentType,
           processingStatus: documentVersions.processingStatus,
+          processingError: documentVersions.processingError,
           sourceEventId: documentVersions.sourceEventId,
           createdAt: documentVersions.createdAt,
         },
@@ -736,12 +770,14 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
               byteSize: row.version.byteSize,
               contentType: row.version.contentType,
               processingStatus: row.version.processingStatus,
+              processingError: row.version.processingError,
               sourceEventId: row.sourceEvent?.id ?? null,
               createdAt: row.version.createdAt,
             }
           : null,
         provenance: {
           source,
+          sender: row.sender,
           sourceEventId: row.sourceEvent?.id ?? null,
           parentEventCandidate,
           occurredAt: row.sourceEvent?.occurredAt ?? null,
@@ -798,6 +834,7 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
         }),
         provenance: {
           source: row.provenance.source,
+          sender: row.provenance.sender,
           sourceEventId: row.provenance.sourceEventId,
           parentEventId,
           occurredAt: row.provenance.occurredAt,
@@ -852,28 +889,12 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     return typeof value === 'string' && value.length > 0 ? value : null;
   }
 
-  async function withSearchEmbeddingBilling<T>(fn: () => Promise<T>): Promise<T> {
-    if (getBillingContext()) return fn();
-    return runWithBillingContext(
-      {
-        db,
-        teamId,
-        userId,
-        operationClass: 'embedding',
-        source: 'search',
-      },
-      fn,
-    );
-  }
-
-  function escapeSqlLike(value: string): string {
-    return value.replace(/[\\%_]/g, (match) => `\\${match}`);
-  }
+  const semanticSearch = createSemanticSearch({ db, teamId, userId }, deps);
 
   async function matchingDocumentIds(input: SearchDocumentChunksInput): Promise<string[]> {
     const name = input.name?.trim();
     if (!name) return [];
-    const needle = `%${escapeSqlLike(name.toLowerCase())}%`;
+    const needle = `%${escapeLike(name.toLowerCase())}%`;
     const fileKinds = input.fileKinds ?? ['document'];
     const conditions: SQL[] = [
       eq(documents.teamId, teamId),
@@ -892,17 +913,69 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     return rows.map((row) => row.id);
   }
 
+  async function searchDocumentNames(input: {
+    query: string;
+    from?: Date;
+    to?: Date;
+    limit: number;
+  }) {
+    await ensureMember();
+    const keyword = input.query.trim().toLowerCase();
+    const fileName = sql<string>`split_part(${documentVersions.objectKey}, '/', -1)`;
+    const safeFilename = sanitiseFilename(keyword);
+    const needle = '%' + escapeLike(keyword) + '%';
+    const matches = keyword
+      ? sql`(
+          lower(${documents.name}) LIKE ${needle} ESCAPE '\\'
+          OR lower(${fileName}) LIKE ${needle} ESCAPE '\\'
+          OR ${safeFilename !== 'file'} AND lower(${fileName}) = ${safeFilename}
+          OR ${documents.id}::text = ${keyword}
+          OR ${documentVersions.id}::text = ${keyword}
+          OR lower(${documents.metadata} ->> 'integration_external_id') = ${keyword}
+        )`
+      : undefined;
+
+    const matchingVersions = db
+      .selectDistinctOn([documents.id], {
+        documentId: documents.id,
+        name: documents.name,
+        version: documentVersions.version,
+        filename: fileName.as('filename'),
+        createdAt: documentVersions.createdAt,
+      })
+      .from(documents)
+      .innerJoin(
+        documentVersions,
+        and(eq(documentVersions.teamId, teamId), eq(documentVersions.documentId, documents.id)),
+      )
+      .where(
+        and(
+          eq(documents.teamId, teamId),
+          eq(documents.fileKind, 'document'),
+          isNull(documents.deletedAt),
+          documentVisibility,
+          sql`(${documentVersions.byteSize} IS NOT NULL
+            OR ${documentVersions.id} = ${documents.currentVersionId})`,
+          input.from ? gte(documentVersions.createdAt, input.from) : undefined,
+          input.to ? lt(documentVersions.createdAt, input.to) : undefined,
+          matches,
+        ),
+      )
+      .orderBy(documents.id, desc(documentVersions.version))
+      .as('matching_versions');
+
+    return db
+      .select()
+      .from(matchingVersions)
+      .orderBy(desc(matchingVersions.createdAt), matchingVersions.documentId)
+      .limit(input.limit);
+  }
+
   async function searchDocumentChunksPage(
     input: SearchDocumentChunksInput,
   ): Promise<DocumentChunkSearchPage> {
     await ensureMember();
-    const embedFn = deps.embed ?? defaultEmbed;
-    const searchFn =
-      deps.qdrantSearch ??
-      (async (tId, uId, vector, opts) => {
-        const client = getQdrantClient();
-        return client.search(tId, uId, vector, opts);
-      });
+    const searchFn = semanticSearch.search;
 
     async function searchNamedDocumentChunks(
       ids: string[],
@@ -931,7 +1004,7 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     const offset = input.offset ?? 0;
     const namedIds = input.name ? await matchingDocumentIds(input) : null;
     if (namedIds?.length === 0) return { items: [], nextOffset: null };
-    const { vector } = await withSearchEmbeddingBilling(() => embedFn({ text: input.query }));
+    const vector = await semanticSearch.embedQuery(input.query);
     const searchOpts: SearchOpts = {
       operation: input.operation ?? {},
       limit: balanced ? FRESHNESS_CANDIDATE_LIMIT : offset + limit + 1,
@@ -1162,6 +1235,36 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
   }
 
   return {
+    /** Visible captured files whose source is one of these raw events, with their current version. */
+    async listCapturedFilesForRawEvents(rawEventIds: string[]) {
+      const ids = [...new Set(rawEventIds.filter((id) => UUID_RE.test(id)))];
+      if (ids.length === 0) return [];
+      await ensureMember();
+      return db
+        .select({
+          sourceRawEventId: documents.sourceRawEventId,
+          documentId: documents.id,
+          documentName: documents.name,
+          documentMetadata: documents.metadata,
+          fileKind: documents.fileKind,
+          versionId: documentVersions.id,
+          version: documentVersions.version,
+          contentType: documentVersions.contentType,
+          processingStatus: documentVersions.processingStatus,
+        })
+        .from(documents)
+        .leftJoin(documentVersions, eq(documentVersions.id, documents.currentVersionId))
+        .where(
+          and(
+            eq(documents.teamId, teamId),
+            eq(documents.fileKind, 'captured'),
+            inArray(documents.sourceRawEventId, ids),
+            isNull(documents.deletedAt),
+            documentVisibility,
+          ),
+        );
+    },
+
     async listFolders(
       args: { parentFolderId?: string | null; includeDeleted?: boolean } = {},
     ): Promise<FolderRow[]> {
@@ -1364,6 +1467,8 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     async listCapturedFilesPage(
       args: {
         includeDeleted?: boolean;
+        sources?: string[];
+        sender?: string;
         limit?: number;
         cursor?: string | null;
       } = {},
@@ -1375,6 +1480,227 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
         limit: limit + 1,
       });
       return pageWindow(rows, limit, (row) => ({ at: row.updatedAt.toISOString(), id: row.id }));
+    },
+
+    async listExtractionCorrections(id: string) {
+      await ensureMember();
+      const document = await getDocumentRaw(id);
+      if (!document?.currentVersionId) return [];
+      return db
+        .select()
+        .from(documentExtractionAttempts)
+        .where(
+          and(
+            eq(documentExtractionAttempts.teamId, teamId),
+            eq(documentExtractionAttempts.versionId, document.currentVersionId),
+          ),
+        )
+        .orderBy(desc(documentExtractionAttempts.createdAt))
+        .limit(20);
+    },
+
+    async getDeferredVisionVersion(id: string) {
+      await ensureMember();
+      const document = await getDocumentRaw(id);
+      if (!document?.currentVersionId) return null;
+      const [row] = await db
+        .select({ id: documentVersions.id })
+        .from(documentVersions)
+        .where(
+          and(
+            eq(documentVersions.teamId, teamId),
+            eq(documentVersions.id, document.currentVersionId),
+            eq(documentVersions.processingStatus, 'deferred'),
+            eq(documentVersions.processingError, VISION_BUDGET_DEFERRED),
+          ),
+        );
+      return row?.id ?? null;
+    },
+
+    async requestExtractionCorrection(id: string) {
+      await ensureMember();
+      const document = await getDocumentRaw(id);
+      if (!document?.currentVersionId) return null;
+      const versionId = document.currentVersionId;
+      return db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${versionId}, 0))`);
+        const [version] = await tx
+          .select()
+          .from(documentVersions)
+          .where(and(eq(documentVersions.teamId, teamId), eq(documentVersions.id, versionId)));
+        if (!version || ['pending', 'extracting'].includes(version.processingStatus)) return null;
+        const [existing] = await tx
+          .select()
+          .from(documentExtractionAttempts)
+          .where(
+            and(
+              eq(documentExtractionAttempts.teamId, teamId),
+              eq(documentExtractionAttempts.versionId, versionId),
+              inArray(documentExtractionAttempts.status, [
+                'pending',
+                'extracting',
+                'ready',
+                'deferred',
+              ]),
+            ),
+          )
+          .orderBy(desc(documentExtractionAttempts.createdAt))
+          .limit(1);
+        if (existing) {
+          if (existing.status === 'deferred' || isStaleExtractionAttempt(existing)) {
+            await tx
+              .update(documentExtractionAttempts)
+              .set({ status: 'pending', updatedAt: new Date() })
+              .where(
+                and(
+                  eq(documentExtractionAttempts.id, existing.id),
+                  eq(documentExtractionAttempts.status, existing.status),
+                ),
+              );
+          }
+          return { attemptId: existing.id, versionId };
+        }
+        const [attempt] = await tx
+          .insert(documentExtractionAttempts)
+          .values({ versionId, teamId, requestedBy: userId })
+          .returning({ id: documentExtractionAttempts.id });
+        return attempt ? { attemptId: attempt.id, versionId } : null;
+      });
+    },
+
+    async applyExtractionCorrection(id: string, attemptId: string) {
+      await ensureMember();
+      const document = await getDocumentRaw(id);
+      if (!document?.currentVersionId) return null;
+      const versionId = document.currentVersionId;
+      return db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${versionId}, 0))`);
+        const [version] = await tx
+          .select()
+          .from(documentVersions)
+          .where(and(eq(documentVersions.teamId, teamId), eq(documentVersions.id, versionId)))
+          .for('update');
+        if (!version || ['pending', 'extracting'].includes(version.processingStatus)) return null;
+        const [attempt] = await tx
+          .select()
+          .from(documentExtractionAttempts)
+          .where(
+            and(
+              eq(documentExtractionAttempts.teamId, teamId),
+              eq(documentExtractionAttempts.id, attemptId),
+              eq(documentExtractionAttempts.versionId, versionId),
+            ),
+          );
+        const [current] = await tx
+          .select({ id: documents.id })
+          .from(documents)
+          .where(
+            and(
+              eq(documents.teamId, teamId),
+              eq(documents.id, id),
+              eq(documents.currentVersionId, versionId),
+              isNull(documents.deletedAt),
+              documentVisibility,
+            ),
+          )
+          .for('update');
+        if (!current || !attempt?.representations || !['ready', 'applied'].includes(attempt.status))
+          return null;
+        const previous = await tx
+          .select({
+            id: documentChunks.id,
+            kind: documentChunks.representationKind,
+            chunkIndex: documentChunks.chunkIndex,
+            text: documentChunks.text,
+          })
+          .from(documentChunks)
+          .where(
+            and(eq(documentChunks.teamId, teamId), eq(documentChunks.documentVersionId, versionId)),
+          )
+          .orderBy(asc(documentChunks.chunkIndex));
+        if (attempt.status === 'applied')
+          return {
+            chunkIds: previous.map((chunk) => chunk.id),
+            replacedIds: (attempt.previous ?? []).map((chunk) => chunk.id),
+          };
+        const chunks = attempt.representations.flatMap((representation) =>
+          chunkText(representation.text).map((chunk) => ({
+            ...chunk,
+            representationKind: representation.kind,
+          })),
+        );
+        if (chunks.length === 0) return null;
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${teamId}, 2))`);
+        await assertTeamWriteCapacity({
+          db: tx as unknown as Db,
+          teamId,
+          additionalChunks: chunks.length,
+          excludeDocumentVersionId: versionId,
+        });
+        await tx
+          .delete(documentChunks)
+          .where(
+            and(eq(documentChunks.teamId, teamId), eq(documentChunks.documentVersionId, versionId)),
+          );
+        const newChunks = await tx
+          .insert(documentChunks)
+          .values(
+            chunks.map((chunk, chunkIndex) => ({
+              teamId,
+              documentId: id,
+              documentVersionId: versionId,
+              chunkIndex,
+              representationKind: chunk.representationKind,
+              text: chunk.text,
+              tokenCount: chunk.tokenCount,
+            })),
+          )
+          .returning({ id: documentChunks.id });
+        const now = new Date();
+        await tx
+          .update(documentVersions)
+          .set({
+            processingStatus: 'chunked',
+            processingError: null,
+            extractionModelVersion: attempt.model,
+            embeddingModelVersion: null,
+          })
+          .where(eq(documentVersions.id, versionId));
+        await tx
+          .update(documentExtractionAttempts)
+          .set({
+            previous,
+            status: 'applied',
+            appliedAt: now,
+            appliedBy: userId,
+            updatedAt: now,
+          })
+          .where(eq(documentExtractionAttempts.id, attempt.id));
+        return {
+          chunkIds: newChunks.map((chunk) => chunk.id),
+          replacedIds: previous.map((chunk) => chunk.id),
+        };
+      });
+    },
+
+    async confirmExtractionCorrectionIndex(attemptId: string) {
+      await ensureMember();
+      await db
+        .update(documentExtractionAttempts)
+        .set({ indexQueuedAt: new Date() })
+        .from(documentVersions)
+        .innerJoin(documents, eq(documents.id, documentVersions.documentId))
+        .where(
+          and(
+            eq(documentExtractionAttempts.id, attemptId),
+            eq(documentExtractionAttempts.status, 'applied'),
+            eq(documentExtractionAttempts.teamId, teamId),
+            eq(documentExtractionAttempts.versionId, documentVersions.id),
+            eq(documents.teamId, teamId),
+            isNull(documents.deletedAt),
+            documentVisibility,
+          ),
+        );
     },
 
     async getDocument(
@@ -1414,8 +1740,62 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
         visibility,
         visibilityUserIds: input.visibilityUserIds ?? null,
       });
+      const digest = input.captureId
+        ? stableSha256Digest(['capture_document', teamId, userId, input.captureId]).slice(
+            'sha256:'.length,
+          )
+        : null;
+      const reservedId = digest
+        ? [
+            digest.slice(0, 8),
+            digest.slice(8, 12),
+            '5' + digest.slice(13, 16),
+            'a' + digest.slice(17, 20),
+            digest.slice(20, 32),
+          ].join('-')
+        : undefined;
       return db.transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${teamId}, 1))`);
+        if (reservedId) {
+          const [existing] = await tx
+            .select({ document: documents, version: documentVersions })
+            .from(documents)
+            .innerJoin(
+              documentVersions,
+              and(
+                eq(documentVersions.teamId, teamId),
+                eq(documentVersions.documentId, documents.id),
+                eq(documentVersions.version, 1),
+              ),
+            )
+            .where(
+              and(
+                eq(documents.id, reservedId),
+                eq(documents.teamId, teamId),
+                eq(documents.ownerUserId, userId),
+              ),
+            )
+            .limit(1);
+          if (existing) {
+            if (
+              existing.document.deletedAt ||
+              existing.document.visibility !== visibility ||
+              existing.version.sourceEventId ||
+              existing.version.byteSize !== null ||
+              existing.version.contentType !== input.contentType ||
+              existing.version.objectKey !==
+                buildDocumentObjectKey({
+                  teamId,
+                  documentId: existing.document.id,
+                  version: 1,
+                  filename: input.filename,
+                })
+            ) {
+              throw new Error('This upload can no longer be resumed.');
+            }
+            return { document: normalizeDocumentRow(existing.document), version: existing.version };
+          }
+        }
         await assertTeamWriteCapacity({
           db: tx as unknown as Db,
           teamId,
@@ -1424,6 +1804,7 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
         const docRows = await tx
           .insert(documents)
           .values({
+            id: reservedId,
             teamId,
             fileKind: 'document',
             folderId: input.folderId ?? null,
@@ -1986,6 +2367,41 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
       });
     },
 
+    async getHistoricalDocumentChunk(documentId: string, versionId: string, chunkId: string) {
+      await ensureMember();
+      const document = await getDocumentRaw(documentId);
+      if (!document) return null;
+      const [attempt] = await db
+        .select({
+          previous: documentExtractionAttempts.previous,
+          appliedAt: documentExtractionAttempts.appliedAt,
+        })
+        .from(documentExtractionAttempts)
+        .innerJoin(documentVersions, eq(documentVersions.id, documentExtractionAttempts.versionId))
+        .where(
+          and(
+            eq(documentExtractionAttempts.teamId, teamId),
+            eq(documentExtractionAttempts.versionId, versionId),
+            eq(documentVersions.documentId, documentId),
+            sql`${documentExtractionAttempts.previous} @> ${JSON.stringify([{ id: chunkId }])}::jsonb`,
+          ),
+        )
+        .limit(1);
+      const chunk = attempt?.previous?.find((item) => item.id === chunkId);
+      return chunk
+        ? {
+            ...chunk,
+            documentId,
+            documentVersionId: versionId,
+            representationKind: chunk.kind,
+            pageNumber: null,
+            tokenCount: Math.ceil(chunk.text.length / 4),
+            summary: null,
+            createdAt: attempt?.appliedAt ?? document.createdAt,
+          }
+        : null;
+    },
+
     async getDocumentChunk(id: string): Promise<DocumentChunkRow | null> {
       await ensureMember();
       if (!UUID_RE.test(id)) return null;
@@ -2034,6 +2450,7 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     },
 
     searchDocumentChunksPage,
+    searchDocumentNames,
 
     /**
      * Recent document-related raw_events for this team (visibility-filtered

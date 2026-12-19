@@ -1,10 +1,10 @@
+import type { Db } from '@timeline/db';
+
 import {
   applyMcpOAuthConsentScopes,
   type ValidatedAuthorizationRequest,
 } from '#src/mcp-server/oauth-core.js';
 import { withTeam } from '#src/team-scope.js';
-
-import type { Db } from '@timeline/db';
 
 export {
   applyMcpOAuthConsentScopes,
@@ -62,9 +62,4 @@ export function revokeMcpOAuthGrant(
   input: { grantId: string; userId: string; teamId: string },
 ): Promise<boolean> {
   return withTeam(db, input.teamId, input.userId).mcpOAuth.revokeGrant(input.grantId);
-}
-
-/** Compatibility adapter for signed-in grant listing callers. */
-export function listMcpOAuthGrants(db: Db, userId: string, teamId: string) {
-  return withTeam(db, teamId, userId).mcpOAuth.listGrants();
 }

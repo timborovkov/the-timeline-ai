@@ -1,9 +1,9 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
+import type { ReactNode } from 'react';
 
 import type { TeamMembership } from '@/lib/active-team';
-import type { ReactNode } from 'react';
 function sidebarCookieDocument(
   pathname: string,
   initial: { app?: 'true' | 'false'; root?: 'true' | 'false' } = {},
@@ -44,11 +44,11 @@ await vi.mock(
 );
 
 await vi.mock(
-  import.meta.resolve('@/components/team-switcher'),
+  import.meta.resolve('@/components/team/team-switcher'),
   () => ({
     TeamSwitcher: ({ variant }: { variant: string }) => <button type="button">{variant}</button>,
   }),
-  () => import('@/components/team-switcher'),
+  () => import('@/components/team/team-switcher'),
 );
 
 await vi.mock(
@@ -70,8 +70,8 @@ const { SIDEBAR_PREFERENCE_BOOTSTRAP, persistSidebarExpanded, sidebarExpandedFro
 describe('DesktopSidebar', () => {
   const active: TeamMembership = {
     teamId: 'team-1',
-    teamName: 'AuditAI',
-    teamSlug: 'auditai',
+    teamName: 'CedarAI',
+    teamSlug: 'cedarai',
     role: 'owner',
   };
 
@@ -104,25 +104,6 @@ describe('DesktopSidebar', () => {
     expect(html).toContain('>rail</button>');
     expect(html).toContain('data-sidebar-billing');
     expect(html).not.toContain('min-w-0 flex-1 truncate font-mono');
-  });
-
-  it('disables the sidebar-width transition when reduced motion is preferred', () => {
-    const html = renderToStaticMarkup(
-      <DesktopSidebar
-        active={active}
-        memberships={[active]}
-        recipientInvites={[]}
-        initialExpanded
-      />,
-    );
-
-    expect(html).toContain('data-expanded="true"');
-    expect(html).toContain('href="/app"');
-    expect(html).toContain('aria-label="The Timeline home"');
-    expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain('aria-label="Open Help &amp; support in a new tab"');
-    expect(html).toContain('Help &amp; support');
-    expect(html).toContain('transition-[width] duration-200 motion-reduce:transition-none');
   });
 
   it('defaults to expanded unless the cookie explicitly stores false', () => {

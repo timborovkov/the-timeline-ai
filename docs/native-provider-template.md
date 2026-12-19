@@ -9,24 +9,23 @@ This template is intentionally stricter than "make a provider file." A new
 provider is not ready until its policy, webhook posture, fallback sync path,
 tests, docs, and live canary story are explicit.
 
+For a new chat surface, a webhook-only source, or an optional board workflow on top of native capture, start with [integration surfaces](integration-surfaces.md#add-a-new-integration).
+
 ## 1. Decide The Provider Posture
 
-Add the provider to `NATIVE_PROVIDER_IDS`, `IntegrationProvider['id']`, the
-registry, catalog, and `PROVIDER_SYNC_POLICIES`.
+Add the ID once to the [native provider contract](../packages/db/src/integration-providers.ts). The database enum, OAuth routes, tool validators and default rollout lists use this tuple. Then add its [descriptor](../packages/shared/src/integrations/provider-descriptors.ts): label, catalog copy and logo, authentication, application key and credential check, sync policy, and capability flags. Labels, the catalog, request budgets and worker policy all read it. Enable board imports separately when the provider implements a board workflow.
 
-Choose these fields before writing route code:
+Choose these sync policy fields before writing route code:
 
 | Field | Required decision |
 | --- | --- |
-| `ingestionPosture` | `webhook_first`, `webhook_wakeup`, or `reconciliation_first`. |
 | `reconciliationIntervalMs` | Slow fallback cadence. Webhooks are not a replacement for reconciliation. |
 | `budgetScopes` | Provider quota scopes the worker checks before spending API calls. |
-| `supportsWebhookIngress` | Whether inbound provider deliveries enter `webhook-delivery`. |
 | `supportsTargetedSync` | Whether webhook work may enqueue `kind: 'targeted'`; otherwise it falls back to broad catch-up. |
-| `provisioningModel` | `app_level`, `provider_managed`, `manual`, or `none`. |
+| `webhookPayloadIsComplete` | Whether a delivery that yields no sync task is already handled; otherwise it triggers catch-up. |
 
-Run `packages/shared/src/integrations/registry.test.ts`. It enforces that the
-registered provider and the policy agree with actual provider methods.
+Run `packages/shared/src/integrations/registry.test.ts` and
+`provider-contracts.test.ts`. They check the descriptor against the adapter.
 
 ## 2. Implement The Provider Adapter
 
@@ -51,7 +50,6 @@ import type { IntegrationProvider, WebhookHandleResult } from '#src/integrations
 
 export const exampleProvider: IntegrationProvider = {
   id: 'example',
-  displayLabel: 'Example',
   syncSelectionPolicy: {
     recovery: 'per_resource',
     resolveTarget: exactTargetSelections,
@@ -142,7 +140,7 @@ Provider rules:
 
 ## 3. Add Webhook Ingress
 
-If `supportsWebhookIngress` is true, add a route under
+Every native provider accepts verified webhooks. Add a route under
 `apps/web/src/app/api/webhooks/<provider>/route.ts`.
 
 Route responsibilities:
@@ -161,7 +159,7 @@ integration.
 
 ## 4. Add Provisioning Only When The Provider Owns It
 
-For `provisioningModel: 'provider_managed'`, implement both:
+When the provider lets Timeline create its subscriptions, implement both:
 
 - `provisionWebhooks(input): Promise<WebhookSubscription[]>`
 - `deprovisionWebhook(input): Promise<void>`
@@ -178,14 +176,14 @@ Provider-managed provisioning should be best-effort from activation and
 selection changes: if it fails, record `webhook_degraded` or `sync_error`
 attention while keeping reconciliation alive.
 
-For `app_level` or `manual`, document the operator setup instead of pretending
+For app-level or manual subscriptions, document the operator setup instead of pretending
 Timeline can create provider subscriptions.
 
 ## 5. Add Tests
 
 Minimum deterministic tests:
 
-- Registry/policy coherence in `registry.test.ts`.
+- Descriptor/adapter coherence in `registry.test.ts` and `provider-contracts.test.ts`.
 - OAuth URL/callback token handling.
 - Resource listing shape and token refresh persistence.
 - Backfill/incremental cursor behavior.

@@ -1,7 +1,13 @@
+import { MEETING_PLATFORMS } from '@timeline/db/contracts/meeting-platforms';
+import { EVENT_VISIBILITIES } from '@timeline/db/contracts/workspace-access';
+import { NATIVE_PROVIDER_IDS } from '@timeline/db/integration-providers';
 import { z } from 'zod';
 
 import { OBJECT_TYPES } from '#src/objects/types.js';
+import { GO_LIVE_CHANNELS } from '#src/onboarding/first-run.js';
 import { TASK_CATEGORIES } from '#src/task-categories/types.js';
+
+const connectedProviderSchema = z.enum([...NATIVE_PROVIDER_IDS, 'telegram', 'mcp']);
 
 const boundedCount = z.number().int().min(0).max(1_000_000_000);
 const boundedIdentifier = z.string().min(1).max(160);
@@ -70,6 +76,7 @@ export const PUBLIC_ANALYTICS_SURFACES = [
   'integration_attio',
   'integration_jira',
   'integration_notion',
+  'integration_granola',
   'integration_mcp',
   'product_tour',
   'use_cases',
@@ -81,9 +88,15 @@ export const PUBLIC_ANALYTICS_SURFACES = [
   'compare_suda',
   'compare_memorycrow',
   'compare_achiral',
+  'compare_gbrain',
+  'compare_granola',
   'agents',
+  'use_case_founders',
+  'use_case_consultancies',
+  'use_case_product_team_leads',
   'use_case_work_record',
   'use_case_team_daily_log',
+  'use_case_work_history',
   'use_case_communication_trail',
   'use_case_crm',
   'use_case_task_board',
@@ -94,6 +107,7 @@ export const PUBLIC_ANALYTICS_SURFACES = [
   'solution_client_project_handoffs',
   'solution_weekly_project_updates',
   'solution_crm_context_team_activity',
+  'faq',
   'help',
   'help_capture',
   'help_billing',
@@ -170,10 +184,8 @@ const PRODUCT_EVENT_SCHEMAS = {
       attributionCampaign: z.enum(PUBLIC_ATTRIBUTION_CAMPAIGNS).optional(),
     })
     .strict(),
-  billing_checkout_created: z.object({ plan: z.enum(['payg', 'team', 'business']) }).strict(),
-  billing_plan_activated: z
-    .object({ plan: z.enum(['payg', 'team', 'business', 'enterprise']) })
-    .strict(),
+  billing_checkout_created: z.object({ plan: z.enum(['team']) }).strict(),
+  billing_plan_activated: z.object({ plan: z.enum(['team', 'enterprise']) }).strict(),
   paid_usage_recorded: z
     .object({
       meter: z.enum([
@@ -210,23 +222,14 @@ const PRODUCT_EVENT_SCHEMAS = {
     .strict(),
   integration_connected: z
     .object({
-      provider: z.enum([
-        'google_drive',
-        'linear',
-        'github',
-        'monday',
-        'slack',
-        'sentry',
-        'telegram',
-        'mcp',
-      ]),
+      provider: connectedProviderSchema,
     })
     .strict(),
   document_uploaded: z
     .object({
       sizeBucket: z.enum(['under_1mb', '1mb_to_10mb', '10mb_to_50mb', '50mb_plus']),
       contentType: z.enum(['pdf', 'word', 'spreadsheet', 'presentation', 'text', 'image', 'other']),
-      visibility: z.enum(['team', 'private', 'specific_users']),
+      visibility: z.enum(EVENT_VISIBILITIES),
     })
     .strict(),
   document_action_completed: z
@@ -236,8 +239,8 @@ const PRODUCT_EVENT_SCHEMAS = {
     .strict(),
   meeting_bot_scheduled: z
     .object({
-      platform: z.enum(['meet', 'teams', 'zoom']),
-      visibility: z.enum(['team', 'private', 'specific_users']),
+      platform: z.enum(MEETING_PLATFORMS),
+      visibility: z.enum(EVENT_VISIBILITIES),
     })
     .strict(),
   meeting_finalized: z
@@ -300,9 +303,7 @@ const PRODUCT_EVENT_SCHEMAS = {
         'mcp_key_revoke',
       ]),
       kind: z.enum(['native', 'custom_ingest_webhook', 'mcp_inbound', 'mcp_outbound']),
-      provider: z
-        .enum(['google_drive', 'linear', 'github', 'monday', 'slack', 'sentry', 'telegram', 'mcp'])
-        .optional(),
+      provider: connectedProviderSchema.optional(),
     })
     .strict(),
   search_performed: z
@@ -361,17 +362,17 @@ const PRODUCT_EVENT_SCHEMAS = {
     .strict(),
   onboarding_first_path_selected: z
     .object({
-      path: z.enum(['website', 'document', 'email', 'skip']),
+      path: z.enum(['website', 'document', 'email', 'slack', 'telegram', 'skip']),
     })
     .strict(),
   first_capture_landed: z
     .object({
-      path: z.enum(['website', 'document', 'email']),
+      path: z.enum(['website', 'document', 'email', 'slack', 'telegram']),
     })
     .strict(),
   agent_deployed_on_channel: z
     .object({
-      channel: z.enum(['slack', 'telegram', 'email', 'digest', 'meeting']),
+      channel: z.enum(GO_LIVE_CHANNELS),
     })
     .strict(),
   team_export_requested: z.object({}).strict(),
@@ -519,11 +520,11 @@ export const PRODUCT_EVENT_METADATA: Record<ProductEventName, ProductEventMetada
   ),
   onboarding_first_path_selected: metadata(
     'Measure which starter capture path a new team chooses.',
-    'A teammate picks website, document, email, or skip on the first-run chooser.',
+    'A teammate picks website, document, email, Slack, Telegram, or skip on the first-run chooser.',
   ),
   first_capture_landed: metadata(
     'Measure time-to-first starter capture.',
-    'The first document, forwarded email, or website page from first-run is persisted.',
+    'The first document, forwarded email, website page, Slack message, or Telegram message from first-run is persisted.',
   ),
   agent_deployed_on_channel: metadata(
     'Measure go-live channel adoption after first run.',

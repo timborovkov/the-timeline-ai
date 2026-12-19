@@ -58,19 +58,18 @@ describe('PublicShell', () => {
       </PublicShell>,
     );
 
-    for (const href of [
-      '/',
-      '/use-cases',
-      '/integrations',
-      '/agents',
-      '/pricing',
-      '/product-tour',
-    ]) {
+    for (const href of ['/how-it-works', '/integrations', '/agents', '/pricing', '/product-tour']) {
       expect(
         html.match(new RegExp(`href="${href.replace('/', '\\/')}"`, 'gu'))?.length,
       ).toBeGreaterThanOrEqual(3);
     }
-    for (const href of ['/compare', '/how-it-works', '/help']) {
+    for (const href of [
+      '/compare',
+      '/how-it-works',
+      '/help',
+      '/use-cases',
+      '/contact/enterprise',
+    ]) {
       expect(html).toContain(`href="${href}"`);
     }
     expect(html).toContain('aria-label="Public navigation"');
@@ -85,16 +84,20 @@ describe('PublicShell', () => {
       html.match(/<a(?=[^>]*aria-current="page")(?=[^>]*href="\/agents")[^>]*>/g),
     ).toHaveLength(3);
     expect(html).toContain('<summary');
-    expect(html).toContain('>Menu</span>');
+    expect(html).toContain('aria-label="Menu"');
+    expect(html).toMatch(/<summary[^>]*aria-label="Menu"[^>]*>/);
+    expect(html).not.toMatch(/<summary[^>]*aria-label="Menu"[^>]*aria-expanded/);
+    expect(html).not.toContain('>Menu</span>');
     expect(html).toContain('Slack · Native sync');
     expect(html).toContain('Telegram · Capture');
     expect(html).toContain('Google Drive');
+    expect(html).toContain('Notion');
     expect(html).toContain('GitHub');
     expect(html).toContain('>Linear<');
     expect(html).toContain('Monday.com');
     expect(html).toContain('Sentry');
-    expect(html).toContain('Connect MCP tools');
-    expect(html).toContain('href="/integrations/mcp"');
+    expect(html).not.toContain('Connect MCP tools');
+    expect(html).not.toContain('href="/integrations/mcp"');
     expect(html).toContain('href="/integrations/sentry"');
     expect(html.indexOf('Slack · Native sync')).toBeLessThan(html.indexOf('Telegram · Capture'));
     expect(html.indexOf('Telegram · Capture')).toBeLessThan(
@@ -103,11 +106,23 @@ describe('PublicShell', () => {
     expect(html).not.toContain('Linear · Native sync');
     expect(html).not.toContain('MCP lookup');
     expect(html).not.toContain('href="/integrations/jira"');
-    expect(html).not.toContain('href="/integrations/notion"');
-    expect(html).toContain('vs Day AI');
+    expect(html).toContain('href="/integrations/notion"');
+    expect(html).toContain('href="/faq"');
+    expect(html).not.toContain('href="/use-cases/work-history"');
+    expect(html).not.toContain('href="/features"');
+    expect(html).not.toContain('href="/docs"');
+    expect(html).toContain('Help &amp; setup');
+    expect(html).toContain('Consultancies and agencies');
+    expect(html).toContain('Customer context');
+    expect(html).not.toContain('Notion · Native sync');
+    expect(html).not.toContain('vs Day AI');
+    expect(html).not.toContain('vs Folk');
+    expect(html).not.toContain('vs Glean');
     expect(html).toContain('vs Suda');
     expect(html).toContain('vs MemoryCrow');
     expect(html).toContain('vs Achiral');
+    expect(html).toContain('vs GBrain');
+    expect(html).toContain('vs Granola');
     expect(html).not.toContain('HubSpot · Coming soon');
     expect(html).not.toContain('Attio · Coming soon');
     expect(html).not.toContain('Pipedrive · Coming soon');
@@ -166,7 +181,7 @@ describe('public dropdown keyboard dismissal', () => {
       </PublicShell>,
     );
     const summary = Array.from(container.querySelectorAll('summary')).find(
-      (node) => node.textContent === 'Integrations',
+      (node) => node.textContent === 'Resources',
     );
     const details = summary?.closest('details');
     if (!details) throw new Error('Missing desktop dropdown');

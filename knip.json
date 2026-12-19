@@ -3,20 +3,21 @@
   "workspaces": {
     ".": {
       "project": ["*.{js,ts}", "scripts/testing/*.ts", "scripts/performance/*.mjs"],
-      "entry": ["scripts/testing/*.ts", "scripts/performance/*.mjs"]
+      "entry": ["scripts/testing/*.ts", "scripts/performance/*.mjs"],
+      "ignoreDependencies": ["@typescript/native"]
     },
     "apps/web": {
       "entry": [
         "src/app/**/{page,route,layout,loading,error,not-found,template,default,sitemap,robots,manifest,icon,apple-icon,opengraph-image,twitter-image}.{ts,tsx,js,jsx}",
         "src/app/actions/*.ts",
-        "src/lib/public-site/index.ts",
         "src/proxy.{ts,tsx}",
         "scripts/*.{ts,mjs}",
         "postcss.config.{js,mjs,cjs,ts}",
         "src/**/*.test.{ts,tsx}"
       ],
       "project": ["src/**/*.{ts,tsx,css}"],
-      "ignore": ["src/components/ui/**"]
+      "ignore": ["src/components/ui/**"],
+      "ignoreDependencies": ["@sentry/bun"]
     },
     "apps/worker": {
       "entry": [
@@ -25,9 +26,7 @@
         "src/scripts/*.ts",
         "src/workers/*.test.ts",
         "src/document-ingestion/*.test.ts",
-        "src/**/*.test.{ts,tsx}",
-        "src/index.ts",
-        "src/extract-main.ts"
+        "src/**/*.test.{ts,tsx}"
       ],
       "project": ["scripts/*.{mjs,ts}", "src/**/*.ts"]
     },

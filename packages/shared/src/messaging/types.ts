@@ -1,4 +1,8 @@
+import type { SavedWorkViewChange } from '@timeline/db';
 import type { dailyDigests, messageDeliveries } from '@timeline/db';
+import type { TeamRole } from '@timeline/db/contracts/workspace-access';
+
+import type { UpdateReport } from '#src/messaging/update-report-types.js';
 
 export type MessageIntent =
   | 'team_deletion'
@@ -39,6 +43,8 @@ export interface SupportRequestMessageInput {
   supportEmail: string;
   requestId: string;
   requestType: 'technical_support' | 'sales' | 'billing' | 'security' | 'other';
+  /** Inbox tag for dedicated forms that still use a sales request_type row. */
+  tag?: 'enterprise';
   name: string;
   email: string;
   message: string;
@@ -47,7 +53,7 @@ export interface SupportRequestMessageInput {
   release: string | null;
   userId: string | null;
   teamId: string | null;
-  teamRole: 'owner' | 'admin' | 'member' | null;
+  teamRole: TeamRole | null;
 }
 
 export interface WelcomeMessageInput {
@@ -82,6 +88,8 @@ export type DailyDigestSectionTitle =
   | 'Decisions'
   | 'Risks'
   | 'Follow-ups'
+  | 'Saved views'
+  | 'Still blocked'
   /** @deprecated Stored on older payloads; renderers remap this to Status. */
   | 'Product status';
 
@@ -117,6 +125,8 @@ export interface DailyDigestCalendarEvent {
   startAt: string;
   endAt: string;
   href: string;
+  allDay?: boolean;
+  eventTimezone?: string;
   repeating?: boolean;
   occurrenceCount?: number;
 }
@@ -130,12 +140,20 @@ export interface DailyDigestObject {
 
 export interface DailyDigestPayload {
   teamName: string;
+  update?: UpdateReport;
   userName: string | null;
   timezone?: string;
   windowStart: string;
   windowEnd: string;
   summary: string;
   sections?: DailyDigestSection[];
+  savedViewChanges?: SavedWorkViewChange[];
+  savedViewsOnly?: boolean;
+  savedViewObservedAt?: string;
+  updateRevision?: string;
+  workspaceSummaryOnHold?: true;
+  evidenceIds?: string[];
+  blockerIds?: string[];
   pendingApprovals: number;
   eventCount: number;
   momentCount?: number;
@@ -157,6 +175,7 @@ export interface DailyDigestPayload {
 
 export interface DailyDigestMessageInput {
   to: string;
+  teamId?: string;
   digestUrl: string;
   payload: DailyDigestPayload;
 }

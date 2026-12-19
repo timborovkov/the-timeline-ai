@@ -15,7 +15,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
-import { processTranscribeJobForTests, type TranscribeWorkerIO } from '#src/workers/transcribe.js';
+import { processTranscribeJob, type TranscribeWorkerIO } from '#src/workers/transcribe.js';
 if (process.env.TRANSCRIBE_LIVE_ENV_FILE) {
   loadEnvFile(process.env.TRANSCRIBE_LIVE_ENV_FILE);
   resetEnvForTests();
@@ -61,24 +61,24 @@ maybeDescribe('live transcribe worker evals', () => {
       enqueueSuggestion,
     };
 
-    const result = await processTranscribeJobForTests(
+    const result = await processTranscribeJob(
       { db: db as never },
       { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID, audioKey: AUDIO_KEY },
       io,
     );
 
-    expect(result.model).toBe('openai/gpt-4o-transcribe');
+    expect(result.model).toBe('nvidia/nemotron-3.5-transcribe');
     const [event] = await db.select().from(rawEvents).where(eq(rawEvents.id, RAW_EVENT_ID));
     expect(event?.contentText).toEqual(expect.any(String));
     expect(isExpectedSpeechTranscriptionCanaryText(event?.contentText ?? '')).toBe(true);
     expect(event?.sourceMetadata).toMatchObject({
-      transcription_model: 'openai/gpt-4o-transcribe',
+      transcription_model: 'nvidia/nemotron-3.5-transcribe',
       source_payload_ref: `s3://timeline-audio/${AUDIO_KEY}`,
       source_snapshot_kind: 'transcribed_audio_event',
       source_snapshot_version: 'transcribe-source-snapshot-2026-06',
       source_snapshot: {
         audio_key: AUDIO_KEY,
-        transcription_model: 'openai/gpt-4o-transcribe',
+        transcription_model: 'nvidia/nemotron-3.5-transcribe',
         transcription_language: 'en',
         transcript_text: event?.contentText,
       },

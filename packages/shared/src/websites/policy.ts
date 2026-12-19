@@ -1,7 +1,11 @@
 import { Temporal } from '@js-temporal/polyfill';
+import {
+  WEBSITE_SCAN_FREQUENCIES,
+  type WebsiteScanFrequency,
+} from '@timeline/db/contracts/website-schedule';
 
 import { getEnv } from '#src/env.js';
-import { validateMcpUrl } from '#src/mcp/auth.js';
+import { validatePublicUrl } from '#src/http/public-url.js';
 import { parsePublicWebsiteUrl } from '#src/onboarding/first-run.js';
 
 export {
@@ -21,7 +25,7 @@ export function websiteLimits() {
   };
 }
 export interface WebsiteSchedule {
-  frequency: 'manual' | 'daily' | 'weekly';
+  frequency: WebsiteScanFrequency;
   time: string;
   weekday: number;
   timezone: string;
@@ -38,13 +42,13 @@ export function normalizeWebsiteUrl(input: string): string {
   if ('error' in parsed) throw new Error(parsed.error);
   const url = new URL(parsed.href);
   url.hash = '';
-  if (validateMcpUrl(url.href)) throw new Error('Only public website URLs are allowed');
+  if (validatePublicUrl(url.href)) throw new Error('Only public website URLs are allowed');
   return url.href;
 }
 
 export function validateWebsiteSchedule(schedule: WebsiteSchedule): void {
   if (
-    !['manual', 'daily', 'weekly'].includes(schedule.frequency) ||
+    !WEBSITE_SCAN_FREQUENCIES.includes(schedule.frequency) ||
     !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.time) ||
     !Number.isInteger(schedule.weekday) ||
     schedule.weekday < 1 ||

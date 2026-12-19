@@ -1,4 +1,5 @@
 import { type Db, entities, facts as factsTable, factEntities, rawEvents } from '@timeline/db';
+import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import {
   childLogger,
   conversationReview,
@@ -14,18 +15,16 @@ import {
   currentExtractionModelVersions,
   makeExtractionModelVersion,
 } from '@timeline/shared/extraction-model-version';
+import { NIL_UUID } from '@timeline/shared/identifiers';
 import { fireAndForgetObjectSummaryRefresh } from '@timeline/shared/objects';
 import { withTeam } from '@timeline/shared/team-scope';
-import { DelayedError, UnrecoverableError, Worker, type Job } from 'bullmq';
-import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { UnrecoverableError, type Worker, type Job } from 'bullmq';
+import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
-import { withWorkerAiBilling, workerBillingJobOptions } from '#src/billing-context.js';
-import { finishIngestJob } from '#src/ingest-job-result.js';
-import { captureWorkerException, captureWorkerJobFailure } from '#src/monitoring.js';
-import { guardWorkerProcessor } from '#src/platform-worker.js';
+import { startQueueWorker } from '#src/job-runner.js';
+import { captureWorkerException } from '#src/monitoring.js';
 
 const log = childLogger('worker:extract');
-const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
 
 interface ExtractWorkerDeps {
   db: Db;
@@ -83,7 +82,7 @@ async function loadExtractRecentContext(
         ? sql`${rawEvents.sourceMetadata} ->> 'calendar_event_id' = ${calendarEventId}`
         : eq(rawEvents.source, row.source);
 
-  return db
+  const newestFirst = await db
     .select({
       id: rawEvents.id,
       contentText: rawEvents.contentText,
@@ -102,6 +101,8 @@ async function loadExtractRecentContext(
     )
     .orderBy(desc(rawEvents.occurredAt))
     .limit(RECENT_CONTEXT_LIMIT);
+  // Both branches return context oldest-first, like the conversation window.
+  return newestFirst.reverse();
 }
 
 export interface ExtractProcessorIO {
@@ -120,7 +121,7 @@ interface RawEventRow {
   contentText: string | null;
   occurredAt: Date;
   source: (typeof rawEvents.$inferSelect)['source'];
-  visibility: 'private' | 'team' | 'specific_users';
+  visibility: EventVisibility;
   sourceMetadata: unknown;
 }
 
@@ -133,7 +134,7 @@ function extractFailureTags(job: Pick<Job<queue.ExtractJobData>, 'data'> | undef
   };
 }
 
-export async function processExtractJobForTests(
+export async function processExtractJob(
   deps: ExtractWorkerDeps,
   jobData: queue.ExtractJobData,
   io: ExtractProcessorIO = {},
@@ -256,6 +257,25 @@ export async function processExtractJobForTests(
     typeof meta.extraction_model_version === 'string' &&
     currentModelVersions.includes(meta.extraction_model_version)
   ) {
+    // A previous attempt extracted the facts but could not hand off to
+    // suggestions. Finish that hand-off instead of skipping it forever.
+    if (typeof meta.suggestion_handoff_pending_at === 'string') {
+      await (io.enqueueSuggestionJob ?? queue.enqueueSuggestionJob)({ rawEventId, teamId });
+      // Clear only the failure this retry observed; a failure recorded
+      // concurrently (for example by transcription) must stay visible.
+      const observedFailure =
+        typeof meta.extraction_failed_at === 'string' ? meta.extraction_failed_at : null;
+      await deps.db
+        .update(rawEvents)
+        .set({
+          sourceMetadata: sql`(CASE
+            WHEN ${rawEvents.sourceMetadata}->>'extraction_failed_at' IS NOT DISTINCT FROM ${observedFailure}::text
+              THEN COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'extraction_failed_at' - 'extraction_error'
+            ELSE COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb)
+          END) - 'suggestion_handoff_pending_at'`,
+        })
+        .where(eq(rawEvents.id, rawEventId));
+    }
     return { rawEventId, skipped: true, modelVersion: meta.extraction_model_version };
   }
 
@@ -278,24 +298,28 @@ export async function processExtractJobForTests(
 
   const recentRows = await loadExtractRecentContext(deps.db, row, teamId);
 
-  const prompt = llm.truncateTextToTokenBudget(
-    extract.buildExtractionPrompt({
-      current: { occurredAt: row.occurredAt.toISOString(), text },
-      recent: recentRows
-        .map((r) => ({
-          occurredAt: r.occurredAt.toISOString(),
-          text: embedding.renderRawEventForAi({
-            source: r.source,
-            contentText: r.contentText,
-            sourceMetadata: r.sourceMetadata,
-          }),
-        }))
-        .filter((r): r is { occurredAt: string; text: string } => Boolean(r.text)),
-    }),
-    llm.inputTokenBudgetFor(llm.TIMELINE_MODELS.extraction),
-  );
+  const promptBudget = llm.inputTokenBudgetFor(llm.TIMELINE_MODELS.extraction);
+  const current = { occurredAt: row.occurredAt.toISOString(), text };
+  let recent = recentRows
+    .map((r) => ({
+      occurredAt: r.occurredAt.toISOString(),
+      text: embedding.renderRawEventForAi({
+        source: r.source,
+        contentText: r.contentText,
+        sourceMetadata: r.sourceMetadata,
+      }),
+    }))
+    .filter((r): r is { occurredAt: string; text: string } => Boolean(r.text));
+  let prompt = extract.buildExtractionPrompt({ current, recent });
+  // Context goes first, oldest message first; the current event is cut only
+  // when it alone exceeds the budget.
+  while (recent.length > 0 && llm.estimateTextTokens(prompt) > promptBudget) {
+    recent = recent.slice(1);
+    prompt = extract.buildExtractionPrompt({ current, recent });
+  }
+  prompt = llm.truncateTextToTokenBudget(prompt, promptBudget);
 
-  const evaluation = withTeam(deps.db, teamId, ZERO_UUID, {
+  const evaluation = withTeam(deps.db, teamId, NIL_UUID, {
     skipMembershipCheck: true,
   }).evaluationTracing;
   const ticket = await evaluation
@@ -438,9 +462,12 @@ export async function processExtractJobForTests(
       }
     }
 
+    // The pending hand-off commits with the extraction, so a retry that sees
+    // the current version still delivers suggestions until enqueue succeeds.
     const patch = JSON.stringify({
       extracted_at: new Date().toISOString(),
       extraction_model_version: resultModelVersion,
+      suggestion_handoff_pending_at: new Date().toISOString(),
     });
     await tx
       .update(rawEvents)
@@ -450,9 +477,11 @@ export async function processExtractJobForTests(
       .where(eq(rawEvents.id, rawEventId));
   });
 
+  let suggestionEnqueueError: unknown = null;
   try {
     await (io.enqueueSuggestionJob ?? queue.enqueueSuggestionJob)({ rawEventId, teamId });
   } catch (err) {
+    suggestionEnqueueError = err;
     log.error({ err, rawEventId }, 'failed to enqueue suggestion job');
     captureWorkerException(err, {
       component: 'worker_handoff',
@@ -460,8 +489,21 @@ export async function processExtractJobForTests(
       operation: 'enqueue_suggestion_after_extract',
     });
   }
+  if (!suggestionEnqueueError) {
+    // A marker left behind only costs a deduplicated re-enqueue on retry.
+    try {
+      await deps.db
+        .update(rawEvents)
+        .set({
+          sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) - 'suggestion_handoff_pending_at'`,
+        })
+        .where(eq(rawEvents.id, rawEventId));
+    } catch (markerErr) {
+      log.error({ err: markerErr, rawEventId }, 'failed to clear suggestion hand-off marker');
+    }
+  }
 
-  const objectSummaryScope = withTeam(deps.db, teamId, ZERO_UUID, { skipMembershipCheck: true });
+  const objectSummaryScope = withTeam(deps.db, teamId, NIL_UUID, { skipMembershipCheck: true });
   const enqueueObjectSummaryRefresh =
     io.enqueueObjectSummaryRefresh ??
     ((objectId: string) =>
@@ -530,6 +572,10 @@ export async function processExtractJobForTests(
       });
   }
 
+  if (suggestionEnqueueError)
+    throw new Error('extract: suggestion hand-off failed; retrying', {
+      cause: suggestionEnqueueError,
+    });
   return { rawEventId, factsInserted, modelVersion: resultModelVersion };
 }
 
@@ -559,64 +605,61 @@ function isBullMqStallFailure(err: unknown): boolean {
   return err instanceof Error && /job stalled more than allowable limit/i.test(err.message);
 }
 
+async function markExtractionFailed(db: Db, rawEventId: string, err: Error): Promise<void> {
+  // Stall deaths are infra/deploy lock-loss, not bad event content, so an
+  // event without an extraction stays unstamped for job recovery's stuck scan.
+  // A committed extraction with a pending hand-off is not stuck by that scan,
+  // so it is stamped even after a stall.
+  const stalled = isBullMqStallFailure(err);
+  const patch = JSON.stringify({
+    extraction_failed_at: new Date().toISOString(),
+    extraction_error: err.message.slice(0, 500),
+  });
+  await db
+    .update(rawEvents)
+    .set({
+      sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
+    })
+    .where(
+      and(
+        eq(rawEvents.id, rawEventId),
+        // An overlapping attempt may already have extracted this event; its
+        // success must not be reported as a failure. A pending suggestion
+        // hand-off still is one, so job recovery can retry it.
+        stalled
+          ? sql`${rawEvents.sourceMetadata} ? 'suggestion_handoff_pending_at'`
+          : or(
+              sql`COALESCE(${rawEvents.sourceMetadata}->>'extraction_model_version', '') NOT IN (${sql.join(
+                currentExtractionModelVersions().map((version) => sql`${version}`),
+                sql`, `,
+              )})`,
+              sql`${rawEvents.sourceMetadata} ? 'suggestion_handoff_pending_at'`,
+            ),
+      ),
+    );
+}
+
 export function startExtractWorker(deps: ExtractWorkerDeps): Worker<queue.ExtractJobData> {
-  const worker = new Worker<queue.ExtractJobData>(
-    queue.QUEUE_NAMES.extract,
-    guardWorkerProcessor(deps.db, async (job: Job<queue.ExtractJobData>, token?: string) => {
-      const result = await withWorkerAiBilling(
-        deps.db,
-        job.data.teamId,
-        'extraction',
-        () => processExtractJobForTests(deps, job.data),
-        workerBillingJobOptions(job, token),
-      );
-      return finishIngestJob(job, result, token);
-    }),
-    {
-      connection: queue.getRedisConnection(),
-      // One in-flight extraction per process. Extraction is heavier than
-      // transcription per job and benefits less from parallelism.
-      concurrency: 1,
+  return startQueueWorker<queue.ExtractJobData, unknown>({
+    queue: queue.QUEUE_NAMES.extract,
+    db: deps.db,
+    // Each event holds its own advisory lock, so events extract independently.
+    concurrency: getEnv().EXTRACT_WORKER_CONCURRENCY,
+    options: {
       lockDuration: EXTRACT_LOCK_DURATION_MS,
       // Allow one stall recovery before BullMQ marks the job unrecoverable.
       maxStalledCount: 2,
     },
-  );
-
-  worker.on('failed', (job, err) => {
-    if (err instanceof DelayedError) return;
-    log.error({ jobId: job?.id, err }, 'job failed');
-    captureWorkerJobFailure(err, job, extractFailureTags(job));
-    if (!job) return;
-    // Stall deaths are infra/deploy lock-loss, not bad event content. Do not
-    // stamp extraction_failed_* so job-recovery / re-enqueue can retry.
-    if (isBullMqStallFailure(err)) return;
-    const maxAttempts = job.opts.attempts ?? 1;
-    const unrecoverable = err instanceof UnrecoverableError;
-    if (!unrecoverable && job.attemptsMade < maxAttempts) return;
-    const patch = JSON.stringify({
-      extraction_failed_at: new Date().toISOString(),
-      extraction_error: err.message.slice(0, 500),
-    });
-    void deps.db
-      .update(rawEvents)
-      .set({
-        sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
-      })
-      .where(eq(rawEvents.id, job.data.rawEventId))
-      .catch((updateErr: unknown) => {
-        log.error({ err: updateErr }, 'failed to mark row failure');
-        captureWorkerException(updateErr, {
-          component: 'worker_failure_marker',
-          operation: 'mark_extraction_failure',
-        });
-      });
+    billing: { operationClass: 'extraction', teamId: (data) => data.teamId },
+    process: (job) => processExtractJob(deps, job.data),
+    failure: { tags: extractFailureTags },
+    onTerminalFailure: (job, err) => markExtractionFailed(deps.db, job.data.rawEventId, err),
+    logCompleted: true,
   });
-  worker.on('completed', (job) => {
-    log.info({ jobId: job.id }, 'job completed');
-  });
-
-  return worker;
 }
 
-export const extractWorkerInternals = { extractFailureTags, isBullMqStallFailure };
+export const extractWorkerInternals = {
+  extractFailureTags,
+  isBullMqStallFailure,
+  markExtractionFailed,
+};
