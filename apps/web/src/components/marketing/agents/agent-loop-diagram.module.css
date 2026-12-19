@@ -7,7 +7,7 @@
   box-shadow: var(--panel-shadow);
 }
 .figure h2 {
-  max-width: 19ch;
+  max-width: 11.3em; /* 19ch of Bricolage */
   font-size: clamp(1.35rem, 1.1rem + 0.9vw, 1.65rem);
   font-weight: var(--public-card-heading-weight);
   line-height: 1.15;

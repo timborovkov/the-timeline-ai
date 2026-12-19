@@ -70,15 +70,100 @@
    public canvas. */
 .canvas {
   --font-sans:
-    'Inter Public', 'Switzer Metric Fallback', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
-    sans-serif;
-  --font-display: 'Bricolage Grotesque Public', var(--font-sans);
+    'Inter Public', 'Inter Public Metric Fallback', ui-sans-serif, system-ui, -apple-system,
+    'Segoe UI', sans-serif;
+  --font-display:
+    'Bricolage Grotesque Public', 'Bricolage Grotesque Public Metric Fallback', var(--font-sans);
 
   font-family: var(--font-sans);
 }
 
 .canvas :is(h1, h2, h3) {
   font-family: var(--font-display);
+}
+
+/* Bricolage narrows at display optical sizes, so page titles get their own
+   fallback scale; one scale for every size leaves them a line taller until the
+   face arrives. */
+.canvas h1 {
+  font-family:
+    'Bricolage Grotesque Public', 'Bricolage Grotesque Public Display Fallback', var(--font-sans);
+}
+
+/* Metric-matched fallbacks so text keeps its line breaks when the late faces
+   swap in, over Arial and its Linux clones like globals.css's "Switzer Metric
+   Fallback". Vertical overrides follow next/font's capsize formula; each
+   weight band's size-adjust matches rendered widths on the public pages, with
+   bold clones for headings. Widths sized in ch follow whichever face is
+   showing, so public measures use the em equivalent of the loaded face. */
+@font-face {
+  font-family: 'Inter Public Metric Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Arimo');
+  font-weight: 100 449;
+  ascent-override: 91.11%;
+  descent-override: 22.69%;
+  line-gap-override: 0%;
+  size-adjust: 106.33%;
+}
+
+@font-face {
+  font-family: 'Inter Public Metric Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Arimo');
+  font-weight: 450 579;
+  ascent-override: 90.88%;
+  descent-override: 22.63%;
+  line-gap-override: 0%;
+  size-adjust: 106.6%;
+}
+
+@font-face {
+  font-family: 'Inter Public Metric Fallback';
+  src: local('Arial Bold'), local('Liberation Sans Bold'), local('Arimo Bold');
+  font-weight: 580 900;
+  ascent-override: 95.42%;
+  descent-override: 23.76%;
+  line-gap-override: 0%;
+  size-adjust: 101.53%;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque Public Metric Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Arimo');
+  font-weight: 200 549;
+  ascent-override: 89.55%;
+  descent-override: 26%;
+  line-gap-override: 0%;
+  size-adjust: 103.85%;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque Public Metric Fallback';
+  src: local('Arial Bold'), local('Liberation Sans Bold'), local('Arimo Bold');
+  font-weight: 550 800;
+  ascent-override: 92.42%;
+  descent-override: 26.83%;
+  line-gap-override: 0%;
+  size-adjust: 100.63%;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque Public Display Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Arimo');
+  font-weight: 200 549;
+  ascent-override: 91.71%;
+  descent-override: 26.63%;
+  line-gap-override: 0%;
+  size-adjust: 101.4%;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque Public Display Fallback';
+  src: local('Arial Bold'), local('Liberation Sans Bold'), local('Arimo Bold');
+  font-weight: 550 800;
+  ascent-override: 98.16%;
+  descent-override: 28.5%;
+  line-gap-override: 0%;
+  size-adjust: 94.75%;
 }
 
 @font-face {

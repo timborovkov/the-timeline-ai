@@ -39,12 +39,12 @@
   align-items: center;
 }
 .agentExample > p {
-  max-width: 68ch;
+  max-width: 41.7em; /* 68ch of Inter */
   color: var(--fg-muted);
   line-height: 1.65;
 }
 .connectorTitle {
-  max-width: 20ch;
+  max-width: 11.91em; /* 20ch of Bricolage */
   font-size: clamp(2.25rem, 4vw, 4rem);
   text-wrap: balance;
 }
@@ -76,7 +76,7 @@
   text-wrap: balance;
 }
 .ctaPanel p {
-  max-width: 68ch;
+  max-width: 41.7em; /* 68ch of Inter */
   margin-top: 1rem;
   color: var(--fg-muted);
   line-height: 1.6;

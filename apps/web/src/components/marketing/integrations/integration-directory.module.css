@@ -201,7 +201,7 @@
 }
 .connectionModes p,
 .connectionDetails p {
-  max-width: 62ch;
+  max-width: 38.02em; /* 62ch of Inter */
   margin: 0.45rem 0 0;
   color: var(--fg-muted);
   font-size: 0.9375rem;
@@ -272,7 +272,7 @@
   scroll-margin-top: 6rem;
 }
 .aside p {
-  max-width: 64ch;
+  max-width: 39.25em; /* 64ch of Inter */
   margin: 0;
   color: var(--fg-muted);
   font-size: 0.9375rem;

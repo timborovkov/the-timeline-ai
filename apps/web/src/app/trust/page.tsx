@@ -437,7 +437,7 @@ export default function TrustPage() {
                     The hosted architecture uses Railway for the web app, workers, PostgreSQL,
                     Redis, Qdrant vector search, and RustFS object storage.
                   </p>
-                  <p className="mt-4 max-w-[70ch] text-base leading-7 text-fg-muted">
+                  <p className="mt-4 max-w-[42.93em] text-base leading-7 text-fg-muted">
                     Application file transfers use team authorization and short-lived signed URLs.
                     Provider credentials use AES-256-GCM encryption at rest. Timeline stores digests
                     of its own MCP access keys and tokens.
@@ -445,7 +445,7 @@ export default function TrustPage() {
                 </div>
                 <div>
                   <h3 className={styles.subheading}>Staff access and deletion policy</h3>
-                  <p className="mt-5 max-w-[70ch] text-base leading-7 text-fg-muted">
+                  <p className="mt-5 max-w-[42.93em] text-base leading-7 text-fg-muted">
                     Staff policy prohibits routine workspace browsing. Access must serve a permitted
                     purpose and be limited to what the task needs.
                   </p>

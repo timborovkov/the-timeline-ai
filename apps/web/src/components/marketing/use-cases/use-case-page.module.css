@@ -48,7 +48,7 @@
   content: '';
 }
 .steps p {
-  max-width: 58ch;
+  max-width: 35.57em; /* 58ch of Inter */
   margin: 0.2rem 0 0;
   font-size: 1.0625rem;
   line-height: 1.6;
@@ -193,7 +193,7 @@
   transform: rotate(45deg);
 }
 .faqAnswer {
-  max-width: 66ch;
+  max-width: 40.48em; /* 66ch of Inter */
   padding: 0 1.25rem 1.25rem;
   color: var(--fg-muted);
   font-size: 0.9375rem;

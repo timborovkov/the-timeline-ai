@@ -14,7 +14,7 @@ export function MarketingDisclosure({
         {summary}
         <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-open:rotate-180" />
       </summary>
-      <div className="space-y-4 pb-6 text-base leading-7 text-fg-muted [overflow-wrap:anywhere] [&_p]:max-w-[70ch]">
+      <div className="space-y-4 pb-6 text-base leading-7 text-fg-muted [overflow-wrap:anywhere] [&_p]:max-w-[42.93em]">
         {children}
       </div>
     </details>
