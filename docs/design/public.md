@@ -85,9 +85,10 @@ outcome to its evidence and distinguish the pending mapping check from the
 revised mapping. In the answer, each citation takes keyboard focus to the corresponding
 source and highlights the pair.
 
-The pilot example shows one answer, as of the latest source, with its source
-details visible alongside on desktop and stacked on mobile. List the sources
-once; do not repeat them as a separate event list or restate the answer as a
+The pilot example shows one answer, as of the latest source, with its sources
+visible alongside on desktop and stacked on mobile. List the sources once, as
+compact rows of number, source mark, title and time; do not repeat them as a
+separate event list, add descriptive paragraphs or restate the answer as a
 state grid. The answer headline reads as product output, not a marketing
 heading. Numbered references match the visible source
 list. Genuine screenshots from other sample records are framed as separate

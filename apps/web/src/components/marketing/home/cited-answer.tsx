@@ -1,6 +1,9 @@
+import { Video } from 'lucide-react';
+
 import styles from '@/app/(landing)/home.module.css';
 import trace from '@/components/marketing/home/cited-answer.module.css';
 import { PUBLIC_DEMO_STORY, rolloutSourceId } from '@/components/marketing/public-demo-story';
+import { ProviderLogo } from '@/components/provider-logo';
 
 const LOGIN_EVENTS = PUBLIC_DEMO_STORY.landing.events;
 type SourceId = (typeof LOGIN_EVENTS)[number]['id'];
@@ -29,38 +32,46 @@ export function CitedAnswer() {
             <Citation id="03" label="email from the customer" />.
           </p>
         </div>
-        <div className={styles.answerFooter}>
-          <span>Each numbered reference matches a source shown here.</span>
-        </div>
       </article>
 
       <section className={styles.receiptLedger} aria-labelledby="receipt-ledger-title">
         <header className={styles.ledgerTitle}>
           <span id="receipt-ledger-title">Sources behind this answer</span>
-          <span>{LOGIN_EVENTS.length} sources</span>
         </header>
-        <ol>
+        <ol className={trace.sourceList}>
           {LOGIN_EVENTS.map((event) => (
             <li
               key={event.id}
               id={rolloutSourceId(event.id)}
               data-source={event.id}
               tabIndex={-1}
-              className={trace.evidence}
+              className={`${trace.evidence} ${trace.sourceRow}`}
             >
-              <div className={styles.sourceCard}>
-                <span className={trace.sourceNumber}>[{event.id}]</span>
+              <span className={trace.sourceNumber}>[{event.id}]</span>
+              <SourceLogo source={event.shortSource} />
+              <div>
                 <strong>{event.title}</strong>
                 <small>
-                  {event.shortSource} / {event.day} {event.time}
+                  {event.shortSource} · {event.day.slice(0, 3)} {event.time}
                 </small>
-                <p>{event.detail}</p>
               </div>
             </li>
           ))}
         </ol>
       </section>
     </div>
+  );
+}
+
+function SourceLogo({ source }: { source: (typeof LOGIN_EVENTS)[number]['shortSource'] }) {
+  return (
+    <span className={trace.sourceLogo}>
+      {source === 'Meeting' ? (
+        <Video size={17} aria-hidden="true" />
+      ) : (
+        <ProviderLogo size="xs" src={`/connectors/${source.toLowerCase()}.svg`} />
+      )}
+    </span>
   );
 }
 

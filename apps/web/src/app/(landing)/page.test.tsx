@@ -167,9 +167,8 @@ describe('LandingPage', () => {
       expect(document.getElementById(`answer-evidence-${event.id}`)?.tabIndex).toBe(-1);
       expect(block?.querySelector(`a[href="#answer-evidence-${event.id}"]`)).toBeTruthy();
       expect(document.getElementById(`answer-evidence-${event.id}`)?.textContent).toContain(
-        event.detail,
+        event.title,
       );
-      expect(ledger.textContent).toContain(event.detail);
     }
   });
 });
