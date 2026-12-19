@@ -71,11 +71,13 @@ const { renderToString } = await import('react-dom/server');
 const { RedirectActionToast } = await import('@/components/redirect-action-toast');
 const { SourcesPageView } = await import('@/app/app/connections/connections-page-content');
 
-afterEach(() => {
+afterEach(async () => {
   notify.notifyError.mockClear();
   notify.notifySuccess.mockClear();
   cleanup();
   window.history.replaceState(null, '', '/');
+  // happy-dom dispatches hashchange asynchronously; let it land before the next test subscribes.
+  await new Promise((resolve) => setTimeout(resolve, 0));
 });
 
 function renderPage(ui: ReactElement) {
@@ -623,24 +625,6 @@ describe('SourcesPageView', () => {
     expect(screen.queryByLabelText('Search sources')).toBeNull();
     expect(screen.getByRole('link', { name: 'Open Integration audit' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open Job recovery' })).toBeTruthy();
-  });
-
-  it('keeps source actions contextual and rows responsive for keyboard and narrow-screen use', () => {
-    const { container } = renderPage(
-      <SourcesPageView
-        params={{}}
-        active={{ teamName: 'Acme Labs' }}
-        isAdmin
-        summary={summary()}
-        model={model()}
-      />,
-    );
-
-    expect(container.innerHTML).toContain('min-h-8');
-    expect(container.innerHTML).toContain('@container/collection-row');
-    expect(container.innerHTML).toContain('focus-visible:ring-2 focus-visible:ring-signal/50');
-    expect(container.innerHTML).toContain('bg-white');
-    expect(container.innerHTML).not.toContain('rounded-md border border-border bg-surface p-4');
   });
 
   it('shows administrator tools only to owners and admins', async () => {

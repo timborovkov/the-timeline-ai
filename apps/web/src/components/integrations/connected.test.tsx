@@ -29,9 +29,11 @@ await vi.mock(
   () => import('@/lib/notify'),
 );
 
-const { cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
+const { act, cleanup, fireEvent, render, screen, waitFor } = await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
 const { ConnectedIntegrations } = await import('@/components/integrations/connected');
+const { formatFullTimestamp } = await import('@/lib/display-dates');
+const { resolveRegionalFormat } = await import('@/lib/regional-format');
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -119,9 +121,14 @@ describe('ConnectedIntegrations', () => {
       />,
     );
 
-    expect(screen.getByText(/Last synced/)).toBeTruthy();
     const time = screen.getByText(/Last synced/);
-    expect(time.getAttribute('title')).toBeTruthy();
+    expect(time.getAttribute('dateTime')).toBe('2026-06-28T23:30:00.000Z');
+    act(() => {
+      time.focus();
+    });
+    expect(screen.getByRole('tooltip').textContent).toBe(
+      formatFullTimestamp('2026-06-28T23:30:00.000Z', resolveRegionalFormat()),
+    );
   });
 
   it('labels visibility defaults and lets keyboard users choose the people who can view new events', async () => {

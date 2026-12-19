@@ -91,7 +91,7 @@ describe('llms text files', () => {
     expect(text).toContain('AI without training on customer content');
     expect(text).toContain('staff access policy prohibits routine browsing');
     expect(text).toContain('not confirmation of completed provider deletion');
-    expect(text).toContain('up to 30 days');
+    expect(text).not.toMatch(/up to 30 days|retaining them/iu);
     expect(text).not.toMatch(
       /evidence remains pending|evidence pending|deployment checklist|quality gate|measured re-index|GDPR is a legal framework/,
     );
