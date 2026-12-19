@@ -2285,10 +2285,13 @@ test.describe.serial('Home Ask creates a persisted chat session', () => {
     await ownerPage.getByPlaceholder('Ask the timeline…').fill(question);
     await ownerPage.getByRole('button', { name: 'Send', exact: true }).click();
 
-    sessionId = (await chatResponse).headers()['x-tl-session-id'];
+    const response = await chatResponse;
+    sessionId = response.headers()['x-tl-session-id'];
     expect(sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
     await expect(ownerPage).toHaveURL(new RegExp(`/app/chat\\?session=${sessionId}`));
     await expect(ownerPage.getByText(question, { exact: true })).toBeVisible();
+    // The turn is saved when the answer finishes; a reload mid-stream drops it.
+    await response.finished();
   });
   test('reloading preserves the session and prompt', async () => {
     await ownerPage.reload();
