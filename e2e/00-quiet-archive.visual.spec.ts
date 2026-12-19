@@ -117,6 +117,11 @@ test('public Quiet Archive surfaces', async ({ page }) => {
     await image.scrollIntoViewIfNeeded();
     await image.evaluate((element: HTMLImageElement) => element.decode());
   }
+  // Scrolling each proof into view moves the snapping carousel, and where it
+  // settles varies between runs; capture it from the first card.
+  const rail = page.locator('[data-home-proof]').first().locator('xpath=..');
+  await rail.evaluate((element) => element.scrollTo({ left: 0, behavior: 'instant' }));
+  await expect.poll(() => rail.evaluate((element) => element.scrollLeft)).toBe(0);
   await capture(page, 'landing-light-mobile.png');
 });
 
