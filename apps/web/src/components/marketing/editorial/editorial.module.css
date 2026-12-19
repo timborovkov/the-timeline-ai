@@ -13,10 +13,10 @@
 }
 
 /* Article and comparison titles are full sentences, so they step down from the
-   kit hero scale. The tripled selector outranks the kit's `.heroSolo .heroTitle`;
-   at equal specificity the winner depended on stylesheet order. */
+   kit hero scale. The tripled selector outranks the kit's `.heroSolo .heroTitle`,
+   whose measure is fitted to the larger hero size. */
 .articleTitle.articleTitle.articleTitle {
-  max-width: 24ch;
+  max-width: 20ch;
   font-size: clamp(2rem, 1.45rem + 2.2vw, 3.25rem);
   line-height: 1.06;
 }
