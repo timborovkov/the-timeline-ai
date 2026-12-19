@@ -2684,6 +2684,13 @@
   .heroOutcome {
     top: 73.5%;
   }
+
+  /* Two cards a row leave too little room for "Monday.com" at the base size. */
+  .intakeRow a {
+    gap: 0.4rem;
+    padding-inline: 0.5rem;
+    font-size: 0.875rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
