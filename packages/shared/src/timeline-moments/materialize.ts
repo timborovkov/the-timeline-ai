@@ -627,6 +627,52 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
   return { assign, splitSessionsAtGaps, recompute, dirty, shrunk, sourceChanged };
 }
 
+function resultRows(result: unknown): Record<string, unknown>[] {
+  return Array.isArray(result)
+    ? (result as Record<string, unknown>[])
+    : ((result as { rows?: Record<string, unknown>[] }).rows ?? []);
+}
+
+/**
+ * Takes the team's drain lock: blocking with `wait`, for at most `waitMs`, or
+ * only if it is free.
+ */
+async function acquireDrainLock(
+  tx: DbTx,
+  teamId: string,
+  options: { wait?: boolean; waitMs?: number },
+): Promise<boolean> {
+  const key = sql`hashtextextended(${teamId}, 139)`;
+  if (options.wait) {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${key})`);
+    return true;
+  }
+  if (options.waitMs === undefined) {
+    const rows = resultRows(
+      await tx.execute(sql`SELECT pg_try_advisory_xact_lock(${key}) AS acquired`),
+    );
+    return rows[0]?.acquired === true;
+  }
+  const [previous] = resultRows(
+    await tx.execute(sql`SELECT current_setting('lock_timeout') AS value`),
+  );
+  const timeout = `${String(Math.max(1, Math.round(options.waitMs)))}ms`;
+  await tx.execute(sql`SELECT set_config('lock_timeout', ${timeout}, true)`);
+  try {
+    // A savepoint, so a timeout leaves the outer transaction usable.
+    await tx.transaction(async (savepoint) => {
+      await savepoint.execute(sql`SELECT pg_advisory_xact_lock(${key})`);
+    });
+    return true;
+  } catch (err) {
+    const coded = err as { code?: unknown; cause?: { code?: unknown } };
+    if ((coded.code ?? coded.cause?.code) === '55P03') return false;
+    throw err;
+  } finally {
+    await tx.execute(sql`SELECT set_config('lock_timeout', ${String(previous?.value)}, true)`);
+  }
+}
+
 /**
  * Drains one team's refresh queue: assigns queued events in time order, then
  * recomputes every touched moment. Idempotent, and serialized per team by an
@@ -635,7 +681,7 @@ function createMaterializer(tx: Executor, teamId: string, timezone: string) {
 export async function materializeTeamTimelineMoments(
   db: Db,
   teamId: string,
-  options: { limit?: number; wait?: boolean } = {},
+  options: { limit?: number; wait?: boolean; waitMs?: number } = {},
 ): Promise<MaterializeTimelineMomentsResult> {
   const limit = Math.min(Math.max(options.limit ?? 500, 1), 5_000);
   // Suspended inspection is read-only: reads that drain on the way serve the
@@ -643,14 +689,7 @@ export async function materializeTeamTimelineMoments(
   if ((await operatorContext())?.readOnly)
     return { locked: false, processed: 0, remaining: true, changed: [] };
   return db.transaction(async (tx) => {
-    const lockSql = options.wait
-      ? sql`SELECT pg_advisory_xact_lock(hashtextextended(${teamId}, 139)) IS NOT NULL AS acquired`
-      : sql`SELECT pg_try_advisory_xact_lock(hashtextextended(${teamId}, 139)) AS acquired`;
-    const lockResult = await tx.execute(lockSql);
-    const lockRows = Array.isArray(lockResult)
-      ? (lockResult as Record<string, unknown>[])
-      : ((lockResult as { rows?: Record<string, unknown>[] }).rows ?? []);
-    if (!lockRows[0]?.acquired)
+    if (!(await acquireDrainLock(tx, teamId, options)))
       return { locked: false, processed: 0, remaining: true, changed: [] };
     if (!(await lockActiveTeam(tx, teamId)))
       return { locked: true, processed: 0, remaining: false, changed: [] };
