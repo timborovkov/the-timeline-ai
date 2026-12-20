@@ -104,6 +104,7 @@ import {
   MAINTAINED_RECORD_FIELDS,
   OBJECT_TYPES,
   maintainedRecordFields,
+  normalizeDecisionStatus,
   type MaintainedRecordField,
 } from '#src/objects/types.js';
 import { decodeCursor } from '#src/pagination.js';
@@ -161,6 +162,8 @@ export {
   hubsChanged,
   qualifyWorkspaceContainerHubs,
   qualifyWorkspaceHubs,
+  recallRelatedDecisions,
+  sharesDistinctiveWords,
   recallRelatedOpenWork,
   selectPromptObjects,
   stripAmbiguousLifecycleUpdates,
@@ -735,6 +738,10 @@ const objectUpdatePayload = z.object({
   assigneeUserId: blankStringAsUndefined(uuid.nullable()),
   dueAt: blankStringAsUndefined(z.iso.datetime().nullable()),
   canonicalName: z.string().trim().min(1).max(200).optional(),
+  // A superseded decision names the decision that replaced it: an existing
+  // decision id, or the localRef of a decision created in the same bundle.
+  supersededById: uuid.optional(),
+  supersededByRef: z.string().trim().min(1).max(120).optional(),
 });
 
 const identityFacetPayload = z.object({
@@ -1119,7 +1126,7 @@ const CREATE_CONFLICT_KEYS = [
   'endDate',
   'parentObjectId',
 ] as const;
-type LifecycleStatusType = 'task' | 'follow_up' | 'project';
+type LifecycleStatusType = 'task' | 'follow_up' | 'project' | 'decision';
 
 function objectTypeFromValue(value: unknown): ObjectType | null {
   if (typeof value !== 'string') return null;
@@ -1135,12 +1142,15 @@ function lifecycleStatusTypeForPayload(
   if (item.targetKind === 'task') return 'task';
   if (item.targetKind !== 'object') return null;
   const type = objectType ?? objectTypeFromValue(payload.type);
-  return type === 'task' || type === 'follow_up' || type === 'project' ? type : null;
+  return type === 'task' || type === 'follow_up' || type === 'project' || type === 'decision'
+    ? type
+    : null;
 }
 
 function normalizeLifecycleStatus(value: unknown, type: LifecycleStatusType): unknown {
   if (typeof value !== 'string') return value;
   const normalized = value.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (type === 'decision') return normalizeDecisionStatus(normalized);
   if (type === 'project') {
     if (normalized === 'proposed') return 'planning';
     if (
@@ -5132,6 +5142,50 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     return rows[0]?.id ?? null;
   }
 
+  /**
+   * A decision proposal can only become superseded together with the decision
+   * that replaced it. Accepting the replacement through its localRef follows the
+   * same sibling rule as relationship endpoints; a rejected replacement fails
+   * this item and leaves the old decision unchanged.
+   */
+  async function resolveDecisionReplacement(
+    item: typeof agentSuggestionItems.$inferSelect,
+    targetId: string,
+    parsed: z.infer<typeof objectUpdatePayload>,
+  ): Promise<string | null> {
+    if (parsed.status !== 'superseded') return null;
+    if ((await objectTypeForTarget(targetId)) !== 'decision') return null;
+    let replacementId: string;
+    if (parsed.supersededById) replacementId = parsed.supersededById;
+    else if (parsed.supersededByRef) {
+      try {
+        replacementId = await resolveLocalRef(item, parsed.supersededByRef);
+      } catch (error) {
+        throw new Error(
+          `Replacement decision was not accepted: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
+      }
+    } else throw new Error('A superseded decision needs its replacement decision');
+    if (replacementId === targetId) throw new Error('A decision cannot supersede itself');
+    const [replacement] = await db
+      .select({ id: entities.id, status: entities.status })
+      .from(entities)
+      .where(
+        and(
+          eq(entities.teamId, teamId),
+          eq(entities.id, replacementId),
+          eq(entities.type, 'decision'),
+          isNull(entities.mergedIntoId),
+          isNull(entities.archivedAt),
+        ),
+      )
+      .limit(1);
+    if (!replacement || ['superseded', 'rejected'].includes(replacement.status.toLowerCase()))
+      throw new Error('Replacement decision is not an active decision');
+    return replacement.id;
+  }
+
   async function objectTypeForTarget(targetId: string | null): Promise<ObjectType | null> {
     if (!targetId) return null;
     const [row] = await db
@@ -5228,6 +5282,25 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       throw new Error('Object note target sibling object has no accepted result');
     }
     return resolved.resultId;
+  }
+
+  async function acceptedLocalRefSibling(suggestionId: string, ref: string): Promise<boolean> {
+    const normalizedRef = normalizedLocalRef(ref);
+    if (!normalizedRef) return false;
+    const rows = await db
+      .select({ status: agentSuggestionItems.status, resultId: agentSuggestionItems.resultId })
+      .from(agentSuggestionItems)
+      .where(
+        and(
+          eq(agentSuggestionItems.teamId, teamId),
+          eq(agentSuggestionItems.suggestionId, suggestionId),
+          inArray(agentSuggestionItems.targetKind, ['object', 'task']),
+          eq(agentSuggestionItems.operation, 'create'),
+          sql`lower(${agentSuggestionItems.proposedPayload} ->> 'localRef') = ${normalizedRef}`,
+        ),
+      )
+      .limit(2);
+    return rows.length === 1 && rows[0]?.status === 'accepted' && Boolean(rows[0].resultId);
   }
 
   async function acceptedProjectSibling(suggestionId: string, name: string) {
@@ -6111,6 +6184,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         if (parsed.plannedDate !== undefined) patch.plannedDate = parsed.plannedDate;
         if (parsed.aliases !== undefined) patch.aliases = parsed.aliases;
         if (parsed.metadata !== undefined) patch.metadata = parsed.metadata;
+        const replacementDecisionId = await resolveDecisionReplacement(item, targetId, parsed);
         await lockAcceptanceProject(parsed.parentObjectId);
         const mutationOptions =
           deps.acceptance.kind === 'transaction'
@@ -6170,6 +6244,15 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
               preserveUserChangesAfter: taskProposalFieldRevisionBoundary(item, 'primaryProjectId'),
             },
           );
+        if (replacementDecisionId && applied.object.status === 'superseded')
+          await objects.addRelationship({
+            fromEntityId: replacementDecisionId,
+            toEntityId: targetId,
+            kind: 'related',
+            actorUserId: null,
+            actor: { kind: 'agent', userId: null },
+            metadata: { agent_suggestion_item_id: item.id, supersedes: true },
+          });
         return targetId;
       }
       await objects.archiveObject(targetId, { kind: 'agent', userId: null });
@@ -6879,6 +6962,14 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         !(await acceptedProjectSibling(item.suggestionId, payload.createProjectName)))
     )
       return null;
+    // Automatic acceptance must not accept the replacement decision on this
+    // item's behalf; that sibling qualifies (or waits for review) on its own.
+    if (
+      item.operation === 'update' &&
+      typeof payload.supersededByRef === 'string' &&
+      !(await acceptedLocalRefSibling(item.suggestionId, payload.supersededByRef))
+    )
+      return null;
     const resolvedRelationship = relationship
       ? await approvedRelationship(item, payload)
       : undefined;
@@ -7187,10 +7278,17 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         return null;
     } else if (item.operation === 'update') {
       const fields = Object.keys(payload);
+      // The replacement pointer is not a record field; applyItem checks it
+      // against an active decision, and the status claim still needs evidence.
+      const replacementFields =
+        payload.status === 'superseded' ? ['supersededById', 'supersededByRef'] : [];
       if (
         !item.targetId ||
         !fields.length ||
-        fields.some((field) => !['plannedDate', ...MAINTAINED_RECORD_FIELDS].includes(field))
+        fields.some(
+          (field) =>
+            !['plannedDate', ...MAINTAINED_RECORD_FIELDS, ...replacementFields].includes(field),
+        )
       )
         return null;
       const parsed = objectUpdatePayload.safeParse(payload);
@@ -7244,7 +7342,8 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         fields.some(
           (field) =>
             !supported.some((entry) => entry === field) &&
-            !(field === 'plannedDate' && target.type === 'task'),
+            !(field === 'plannedDate' && target.type === 'task') &&
+            !(target.type === 'decision' && replacementFields.includes(field)),
         )
       )
         return null;
@@ -7347,6 +7446,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
           id: agentSuggestionItems.id,
           targetKind: agentSuggestionItems.targetKind,
           dependsOnProject: sql<boolean>`${agentSuggestionItems.operation} = 'create' AND ${agentSuggestionItems.proposedPayload} ? 'createProjectName'`,
+          dependsOnReplacement: sql<boolean>`${agentSuggestionItems.operation} = 'update' AND ${agentSuggestionItems.proposedPayload} ? 'supersededByRef'`,
         })
         .from(agentSuggestionItems)
         .innerJoin(agentSuggestions, eq(agentSuggestions.id, agentSuggestionItems.suggestionId))
@@ -7390,7 +7490,8 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
       if (pending.length === 0) break;
       cursor = pending.at(-1)?.id;
       for (const item of pending) {
-        if (item.targetKind === 'object_relationship') relationshipIds.push(item.id);
+        if (item.targetKind === 'object_relationship' || item.dependsOnReplacement)
+          relationshipIds.push(item.id);
         else if (item.dependsOnProject) dependentTaskIds.push(item.id);
         else await apply(item.id);
       }

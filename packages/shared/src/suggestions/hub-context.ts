@@ -477,6 +477,12 @@ function workTokensOverlap(left: readonly string[], right: readonly string[]): b
   return false;
 }
 
+/** True when the text shares a distinctive (non-generic) word with any label. */
+export function sharesDistinctiveWords(text: string, labels: readonly string[]): boolean {
+  const tokens = extractWorkTokens(text);
+  return labels.some((label) => workTokensOverlap(tokens, extractWorkTokens(label)));
+}
+
 function aliasStrings(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === 'string')
@@ -511,6 +517,35 @@ export function recallRelatedOpenWork<
     if (workTokensOverlap(objectTokens, evidenceTokens)) matches.push(row);
   }
   return matches.slice(0, args.limit ?? 12);
+}
+
+const REPLACEABLE_DECISION_STATUSES = new Set(['accepted', 'proposed']);
+
+/**
+ * Recall standing decisions whose distinctive words overlap the evidence, so
+ * a later reversal can supersede the decision it replaces instead of adding a
+ * contradicting sibling. Recall only fills the prompt; it never qualifies a write.
+ */
+export function recallRelatedDecisions<
+  T extends {
+    id: string;
+    type: string;
+    name: string;
+    aliases?: unknown;
+    status?: string | null;
+  },
+>(args: { objects: readonly T[]; text: string; limit?: number }): T[] {
+  const evidenceTokens = extractWorkTokens(args.text);
+  if (evidenceTokens.length === 0) return [];
+  const matches: T[] = [];
+  for (const row of args.objects) {
+    if (row.type !== 'decision') continue;
+    if (!REPLACEABLE_DECISION_STATUSES.has((row.status ?? '').toLowerCase())) continue;
+    const objectTokens = [row.name, ...aliasStrings(row.aliases)].flatMap(extractWorkTokens);
+    if (objectTokens.length === 0) continue;
+    if (workTokensOverlap(objectTokens, evidenceTokens)) matches.push(row);
+  }
+  return matches.slice(0, args.limit ?? 8);
 }
 
 function localRefSlug(value: string): string {

@@ -188,7 +188,7 @@ const STATUS_BY_TYPE: Record<string, string[]> = {
   project: ['planning', 'active', 'on_hold', 'shipped', 'cancelled'],
   incident: ['open', 'mitigated', 'resolved', 'postmortem'],
   hiring_loop: ['sourcing', 'interviewing', 'offer', 'hired', 'closed'],
-  decision: ['draft', 'proposed', 'accepted', 'rejected'],
+  decision: ['draft', 'proposed', 'accepted', 'superseded', 'rejected'],
 };
 const EMPTY_PROJECT_OPTIONS: { id: string; label: string }[] = [];
 const EMPTY_COMPANY_OPTIONS: { id: string; label: string }[] = [];
