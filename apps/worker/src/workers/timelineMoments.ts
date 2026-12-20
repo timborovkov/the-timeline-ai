@@ -34,33 +34,51 @@ export interface TimelineMomentsWorkerDeps {
   /** Kept across ticks by the worker so billing is not read on every drain. */
   usage?: CostBearingPauseReader;
   generateHeadline?: typeof generateTimelineMomentHeadline;
+  /**
+   * Workspaces whose last headline was refused for spent usage. The pause
+   * check reads recorded spend, while admission also counts the job's hold, so
+   * near a cap the check says active while every job is refused. Until one
+   * headline is admitted, a drain sends only one per workspace.
+   */
+  refusedTeams?: Set<string>;
 }
 
-/**
- * The drain cleared this request when it queued the job. A refusal for spent
- * usage puts it back and marks the workspace paused, so the next drain leaves
- * it waiting instead of queueing it again.
- */
-export async function runTimelineMomentHeadline(
+export function runTimelineMomentHeadline(
   deps: TimelineMomentsWorkerDeps,
   data: { teamId: string; momentId: string; requestedAt?: string },
 ) {
   const generate = deps.generateHeadline ?? generateTimelineMomentHeadline;
-  const requestedAt = data.requestedAt ? new Date(data.requestedAt) : undefined;
+  return generate(deps.db, {
+    teamId: data.teamId,
+    momentId: data.momentId,
+    ...(data.requestedAt ? { requestedAt: new Date(data.requestedAt) } : {}),
+  });
+}
+
+/**
+ * Wraps a headline job including its billing admission, which refuses before
+ * the job body runs. The drain cleared the request when it queued the job, so
+ * a refusal for spent usage puts it back and marks the workspace paused; the
+ * next drain leaves it waiting instead of queueing it again.
+ */
+export async function withTimelineMomentHeadlineRefusal<R>(
+  deps: TimelineMomentsWorkerDeps,
+  data: { teamId: string; momentId: string; requestedAt?: string },
+  run: () => Promise<R>,
+): Promise<R> {
   try {
-    return await generate(deps.db, {
-      teamId: data.teamId,
-      momentId: data.momentId,
-      ...(requestedAt ? { requestedAt } : {}),
-    });
+    const result = await run();
+    deps.refusedTeams?.delete(data.teamId);
+    return result;
   } catch (err) {
     if (isExpectedBillingAdmissionFailure(err)) {
       await restoreTimelineMomentHeadlineRequest(deps.db, {
         teamId: data.teamId,
         momentId: data.momentId,
-        requestedAt: requestedAt ?? new Date(),
+        requestedAt: data.requestedAt ? new Date(data.requestedAt) : new Date(),
       });
       deps.usage?.markPaused(data.teamId);
+      deps.refusedTeams?.add(data.teamId);
     }
     throw err;
   }
@@ -87,7 +105,12 @@ export async function drainTimelineMoments(deps: TimelineMomentsWorkerDeps) {
     listDueTimelineMomentHeadlines(deps.db, { excludeTeamIds }),
   );
   let headlines = 0;
+  const probed = new Set<string>();
   for (const request of due) {
+    if (deps.refusedTeams?.has(request.teamId)) {
+      if (probed.has(request.teamId)) continue;
+      probed.add(request.teamId);
+    }
     try {
       const job = await enqueueHeadline(
         {
@@ -119,6 +142,7 @@ export function startTimelineMomentsWorker(
     usage:
       workerDeps.usage ??
       createCostBearingPauseReader(workerDeps.db, { maxAgeMs: USAGE_PAUSE_RECHECK_MS }),
+    refusedTeams: workerDeps.refusedTeams ?? new Set<string>(),
   };
   return startQueueWorker<queue.TimelineMomentsJobData, unknown>({
     queue: queue.QUEUE_NAMES.timelineMoments,
@@ -133,5 +157,7 @@ export function startTimelineMomentsWorker(
       job.data.type === 'drain'
         ? drainTimelineMoments(deps)
         : runTimelineMomentHeadline(deps, job.data),
+    wrap: (job, run) =>
+      job.data.type === 'headline' ? withTimelineMomentHeadlineRefusal(deps, job.data, run) : run(),
   });
 }
