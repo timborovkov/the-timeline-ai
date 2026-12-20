@@ -35,6 +35,8 @@ const run = (
     timezone?: string;
     taskTitle?: string;
     occurredAt?: Date;
+    emailEnvelopeSender?: string;
+    members?: { userId: string; name: string; email: string }[];
   } = {},
 ) =>
   groundCommunicationBundles({
@@ -62,9 +64,12 @@ const run = (
         authorUserId: options.source === 'meeting' ? null : alice,
         occurredAt: options.occurredAt ?? new Date('2026-06-01T10:00:00.000Z'),
         ...(options.speakerContext ? { speakerContext: options.speakerContext } : {}),
+        ...(options.emailEnvelopeSender
+          ? { emailEnvelopeSender: options.emailEnvelopeSender }
+          : {}),
       },
     ],
-    members: [
+    members: options.members ?? [
       { userId: alice, name: 'Alice', email: 'alice@example.test' },
       { userId: bob, name: 'Bob', email: 'bob@example.test' },
     ],
@@ -4650,8 +4655,66 @@ test('a new task without a cited owner takes the teammate a sentence addresses b
   ])
     expect(assigneeOf(text)).toBeUndefined();
   expect(assigneeOf('Bob, please review retention policy.', {}, 'update')).toBeUndefined();
+  // A drafted owner that agrees keeps its proof; a disagreeing or null one stays as drafted.
+  expect(assigneeOf('Bob, please review retention policy.', { assigneeUserId: bob })).toBe(bob);
   expect(
-    run('Bob, please review retention policy.', { assigneeName: 'Robert' }, [])[0]?.items[0]
-      ?.proposedPayload.assigneeUserId,
+    assigneeOf('Bob, please review retention policy.', {
+      assigneeUserId: bob,
+      assigneeName: 'Bob',
+    }),
+  ).toBe(bob);
+  for (const payload of [
+    { assigneeName: 'Robert' },
+    { assigneeUserId: null },
+    { ownerUserId: bob },
+  ])
+    expect(assigneeOf('Bob, please review retention policy.', payload)).toBeUndefined();
+  const quote = 'Bob, please review retention policy.';
+  expect(
+    run(quote, { assigneeUserId: bob }, [
+      support('assignee', 'please review retention policy', bob, 'Recovery (Bob)'),
+    ])[0]?.items[0]?.proposedPayload.assigneeUserId,
+  ).toBe(bob);
+  expect(
+    run(quote, {}, [support('assignee', quote, alice)])[0]?.items[0]?.proposedPayload
+      .assigneeUserId,
   ).toBeUndefined();
+  // Alice captured both forwards; the speaker is the forwarded sender.
+  const forwarded = (sender: string) =>
+    `FYI\n\nForwarded message 1:\nFrom: ${sender} <${sender.toLowerCase()}@example.test>\nTo: Alice <alice@example.test>\n\nAlice, please review retention policy.`;
+  expect(assigneeOf(forwarded('Bob'))).toBe(alice);
+  expect(assigneeOf(forwarded('Alice'))).toBeUndefined();
+  // An email speaks for its envelope sender, not the member who captured it.
+  const emailed = (sender: string) =>
+    run('Alice, please review retention policy.', {}, [], {
+      source: 'email',
+      emailEnvelopeSender: sender,
+    })[0]?.items[0]?.proposedPayload.assigneeUserId;
+  expect(emailed('bob@example.test')).toBe(alice);
+  expect(emailed('alice@example.test')).toBeUndefined();
+  // A listed teammate's full name, however many parts, addresses them.
+  const fullNames = [
+    { userId: alice, name: 'Alice', email: 'alice@example.test' },
+    { userId: bob, name: 'Bob Anders Lee', email: 'bob@example.test' },
+  ];
+  const named = (text: string) =>
+    run(text, {}, [], { members: fullNames })[0]?.items[0]?.proposedPayload.assigneeUserId;
+  expect(named('Bob Anders Lee, please review retention policy.')).toBe(bob);
+  expect(named('Bob Anders, please review retention policy.')).toBeUndefined();
+});
+
+test('a new task keeps a cited owner that a stray field or a person-named citation would lose', () => {
+  const quote = 'Bob will review retention policy.';
+  const assigneeOf = (
+    payload: Record<string, unknown>,
+    subject: string,
+    value = bob,
+    operation = 'create',
+  ) =>
+    run(quote, payload, [support('assignee', quote, value, subject)], { operation })[0]?.items[0]
+      ?.proposedPayload.assigneeUserId;
+  expect(assigneeOf({}, 'Bob')).toBe(bob);
+  expect(assigneeOf({ assigneeUserId: null, assigneeName: 'Bob_PLACEHOLDER' }, title)).toBe(bob);
+  expect(assigneeOf({}, 'Alice')).toBeUndefined();
+  expect(assigneeOf({}, 'Bob', bob, 'update')).toBeUndefined();
 });

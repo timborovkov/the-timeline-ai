@@ -2286,28 +2286,44 @@ export function groundCommunicationBundles<T extends Item>(args: {
           );
         });
     };
+    // A new task's assignee citation is sometimes labelled with the cited
+    // person's name rather than the task it assigns.
+    const relabelPersonSubjects = (item: T, taskName: string | undefined): T =>
+      item.operation !== 'create' || item.targetId || !taskName
+        ? item
+        : {
+            ...item,
+            grounding: item.grounding?.map((support) =>
+              support.field === 'assignee' &&
+              args.members.some(
+                (member) =>
+                  member.userId === support.value &&
+                  !!member.name &&
+                  normalize(member.name) === normalize(support.subject),
+              )
+                ? { ...support, subject: taskName }
+                : support,
+            ),
+          };
     // Extraction sometimes leaves out an explicit “Bob, please …” assignment, with no
     // citation at all. Supply that one sentence as the missing citation; it still has
     // to pass the same checks as a cited assignment.
     const withAddressedAssignee = (item: T): T => {
       const payload = item.proposedPayload;
       const taskName = taskIdentityNames(item)[0];
+      const relabelled = relabelPersonSubjects(item, taskName);
       if (
         item.operation !== 'create' ||
         item.targetId ||
         !(item.targetKind === 'task' || payload.type === 'task') ||
         !taskName ||
-        ['assigneeUserId', 'assigneeName', 'ownerUserId', 'ownerName'].some((key) =>
-          Object.hasOwn(payload, key),
-        ) ||
-        (item.grounding ?? []).some((support) => support.field === 'assignee')
+        ['ownerUserId', 'ownerName'].some((key) => Object.hasOwn(payload, key))
       )
-        return item;
+        return relabelled;
       const candidates = args.sources.flatMap((source) =>
         [...source.text.matchAll(/[^.!?\n]+[.!?]?/g)].flatMap((match) => {
           const sentence = match[0].trim();
-          const addressed =
-            /^(\p{Lu}[\p{L}\p{M}'’-]*(?: \p{Lu}[\p{L}\p{M}'’-]*)?), please (.+)$/u.exec(sentence);
+          const addressed = /^([^,]+), please (.+)$/u.exec(sentence);
           const request = addressed?.[2];
           if (
             !addressed?.[1] ||
@@ -2320,9 +2336,24 @@ export function groundCommunicationBundles<T extends Item>(args: {
             (member) => member.name && normalize(member.name) === normalize(addressed[1] ?? ''),
           );
           const member = named.length === 1 ? named[0] : undefined;
-          return member && member.userId !== source.authorUserId
-            ? [{ source, sentence, member }]
-            : [];
+          // Nobody assigns themselves this way. As for commitments, a forwarded
+          // sentence speaks for the nearest From header above it, and an email
+          // for its envelope sender, not for the member who captured it.
+          const header = [
+            ...source.text.slice(0, match.index).matchAll(/(?:^|\n)(?:From|Von|De):([^\n]*)/gi),
+          ].at(-1);
+          const headerEmails = new Set(
+            [...(header?.[1] ?? '').matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)].map(
+              (address) => normalize(address[0]),
+            ),
+          );
+          const mayBeSpeaker = (member: (typeof args.members)[number]) =>
+            header
+              ? headerEmails.size !== 1 || headerEmails.has(normalize(member.email ?? ''))
+              : (source.source ?? args.source) === 'email' && source.emailEnvelopeSender
+                ? normalize(source.emailEnvelopeSender) === normalize(member.email ?? '')
+                : member.userId === source.authorUserId;
+          return member && !mayBeSpeaker(member) ? [{ source, sentence, member }] : [];
         }),
       );
       // The same event can appear more than once in the window; count it once.
@@ -2336,15 +2367,34 @@ export function groundCommunicationBundles<T extends Item>(args: {
             other.member.userId !== candidate.member.userId,
         )
       )
-        return item;
+        return relabelled;
+      // Supply the sentence only where nothing the draft states disagrees with it;
+      // a null, another person or another person's citation stays as drafted.
+      const { member } = candidate;
+      const namesCandidate = (value: unknown) =>
+        value === member.userId ||
+        (typeof value === 'string' && !!member.name && normalize(value) === normalize(member.name));
+      const assigneeSupports = (relabelled.grounding ?? []).filter(
+        (support) => support.field === 'assignee',
+      );
+      if (
+        ['assigneeUserId', 'assigneeName'].some(
+          (key) => Object.hasOwn(payload, key) && !namesCandidate(payload[key]),
+        ) ||
+        assigneeSupports.some((support) => support.value !== member.userId) ||
+        assigneeSupports.some(
+          (support) => support.subject === taskName && support.quote === candidate.sentence,
+        )
+      )
+        return relabelled;
       const citation: Support = {
         field: 'assignee',
         rawEventId: candidate.source.id,
         quote: candidate.sentence,
         subject: taskName,
-        value: candidate.member.userId,
+        value: member.userId,
       };
-      return { ...item, grounding: [...(item.grounding ?? []), citation] };
+      return { ...relabelled, grounding: [...(relabelled.grounding ?? []), citation] };
     };
     const uncertainty = new Set<string>();
     const extra: T[] = [];
@@ -3085,17 +3135,6 @@ export function groundCommunicationBundles<T extends Item>(args: {
             role === 'assignee' && member ? [member.userId] : [],
           ),
         );
-        // Only creates can infer an absent assignee from a uniquely supported
-        // claim. Updates and repairs may have intentionally protected fields.
-        if (
-          item.operation === 'create' &&
-          !item.targetId &&
-          assignees.size === 1 &&
-          new Set(assignmentSupports.map((support) => support.value)).size === 1 &&
-          !assignmentFields.some((key) => Object.hasOwn(payload, key))
-        ) {
-          payload.assigneeUserId = [...assignees][0];
-        }
         const claimFor = (key: (typeof assignmentFields)[number]) => {
           const role = key.startsWith('owner') ? 'owner' : 'assignee';
           return assignments.find(
@@ -3108,10 +3147,39 @@ export function groundCommunicationBundles<T extends Item>(args: {
                     (key.endsWith('UserId') ? assignment.member.userId : assignment.member.name)),
           );
         };
+        // A value that names no member at all (such as a template placeholder)
+        // is malformed, not a deliberate choice; an explicit null or a member's
+        // name or id is a choice and is never replaced.
+        const statedOwners = assignmentFields.flatMap((key) =>
+          Object.hasOwn(payload, key) ? [payload[key]] : [],
+        );
+        const namesMember = (value: unknown) =>
+          typeof value === 'string' &&
+          args.members.some(
+            (member) =>
+              member.userId === value ||
+              (!!member.name && normalize(member.name) === normalize(value)),
+          );
+        const malformedOwner =
+          statedOwners.some((value) => typeof value === 'string' && !namesMember(value)) &&
+          !statedOwners.some(namesMember);
         if (!claimFor('assigneeUserId')) delete payload.assigneeUserId;
         if (!claimFor('assigneeName')) delete payload.assigneeName;
         if (!claimFor('ownerUserId')) delete payload.ownerUserId;
         if (!claimFor('ownerName')) delete payload.ownerName;
+        // Only creates can infer an absent or malformed assignee from a uniquely
+        // supported claim. Updates and repairs may have intentionally protected
+        // fields.
+        if (
+          item.operation === 'create' &&
+          !item.targetId &&
+          assignees.size === 1 &&
+          new Set(assignmentSupports.map((support) => support.value)).size === 1 &&
+          (statedOwners.length === 0 || malformedOwner) &&
+          !assignmentFields.some((key) => Object.hasOwn(payload, key))
+        ) {
+          payload.assigneeUserId = [...assignees][0];
+        }
         // As with the assignee, a create may cite one deadline and omit the field;
         // the cited value still has to pass the same date verification below.
         const citedDeadlines = new Set(
