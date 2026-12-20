@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { type AnyColumn, type SQL, sql } from 'drizzle-orm';
 import {
   boolean,
   index,
@@ -298,6 +298,19 @@ export const billingUsageLedger = pgTable(
 );
 
 /** Worst-case cost reservation before provider work. */
+/**
+ * Reservations the settlement sweep still has to settle. The sweep's query and
+ * the partial index below share this text: Postgres uses a partial index only
+ * when the query restates its predicate, so keep the values literal.
+ */
+export function billingReservationSettlementPending(columns: {
+  state: AnyColumn;
+  metadata: AnyColumn;
+}): SQL {
+  const { state, metadata } = columns;
+  return sql`((${state} = 'reserved' AND ${metadata} ->> 'pending_settlement' = 'true') OR (${state} IN ('reserved', 'expired') AND (${metadata} ->> 'worker_settlement_pending' = 'true' OR ${metadata} ->> 'provider_completed' = 'true')) OR ${metadata} ->> 'pending_failed_attempt_settlement' = 'true')`;
+}
+
 export const billingUsageReservations = pgTable(
   'billing_usage_reservations',
   {
@@ -327,6 +340,9 @@ export const billingUsageReservations = pgTable(
       table.operationId,
     ),
     index('billing_usage_reservations_team_state_idx').on(table.teamId, table.state),
+    index('billing_usage_reservations_settlement_pending_idx')
+      .on(table.teamId)
+      .where(billingReservationSettlementPending(table)),
   ],
 );
 
