@@ -171,6 +171,8 @@ describe('BillingSettingsPanel', () => {
     });
     expect(html).toContain('Comped');
     expect(html).toContain('No charge');
+    expect(html).toMatch(/data-billing-price="true">\$0 \/ month</);
+    expect(html).not.toContain(`${usdFromEur(4_900)} / month`);
     expect(html).not.toContain('Next invoice');
     expect(html).not.toContain('would save');
     expect(html).not.toContain('>Pay as you go<');
