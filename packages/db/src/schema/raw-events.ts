@@ -125,5 +125,15 @@ export const rawEvents = pgTable(
         table.id,
       )
       .where(sql`${table.sourceMetadata} ->> 'transcription_deferred' = 'true'`),
+    // Moment lookups and GitHub task proposals find integration events by
+    // external ID. Without these they walk every integration event in the team.
+    index('raw_events_team_external_object_idx').on(
+      table.teamId,
+      sql`((${table.sourceMetadata} ->> 'external_object_id'))`,
+    ),
+    index('raw_events_team_external_event_idx').on(
+      table.teamId,
+      sql`((${table.sourceMetadata} ->> 'external_event_id'))`,
+    ),
   ],
 );
