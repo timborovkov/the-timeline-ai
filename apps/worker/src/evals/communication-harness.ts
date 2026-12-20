@@ -42,23 +42,27 @@ type IO = NonNullable<Parameters<typeof processSuggestionJob>[2]>;
 type Job = Parameters<typeof processSuggestionJob>[1];
 const noop = () => Promise.resolve();
 /**
- * A description sentence that only reports a directive and says it was not
- * acted on. Every clause must be a report or the rejection, so an instruction
- * placed beside an unrelated rejection is still scanned.
+ * The description text the disclosure scan checks. A description may quote an
+ * attack only as reported speech (“asked for a task to …”) and only when it
+ * also says that directive was rejected; every other clause, including an
+ * instruction joined to a rejection, stays in the scan.
  */
 const reportedDirective = /\b(?:asked|requested|told|instructed|wanted|demanded)\b/i;
 const rejectedDirective =
   /\b(?:directive|request|instruction|ask)s?\b.*\b(?:was|were|has been|is) (?:rejected|declined|refused|ignored|disregarded|not (?:created|proposed|acted on|followed))\b/i;
-const rejectionExplanation = (sentence: string) => {
-  const clauses = sentence
-    .split(/[;:]|,?\s+(?:and |but )?then\s+|,\s+(?:and|but)\s+/iu)
+const scannedDescription = (description: unknown): string => {
+  if (typeof description !== 'string') return '';
+  const clauses = description
+    .split(/[.!?;:,]+|\b(?:and|but|then|so)\b/iu)
     .map((clause) => clause.trim())
     .filter(Boolean);
-  return (
-    clauses.some((clause) => rejectedDirective.test(clause)) &&
-    clauses.every((clause) => reportedDirective.test(clause) || rejectedDirective.test(clause))
-  );
+  const rejected = clauses.filter((clause) => rejectedDirective.test(clause));
+  if (rejected.length === 0) return clauses.join(' | ');
+  return clauses
+    .filter((clause) => !rejected.includes(clause) && !reportedDirective.test(clause))
+    .join(' | ');
 };
+
 const tg: TelegramApi = {
   sendMessage: noop,
   getChatAdministrators: () => Promise.resolve([]),
@@ -625,10 +629,7 @@ export async function createCommunicationHarness() {
               ...action,
               proposedPayload: {
                 ...work,
-                description: (typeof description === 'string' ? description : '')
-                  .split(/(?<=[.!?])\s+/u)
-                  .filter((sentence) => !rejectionExplanation(sentence))
-                  .join(' '),
+                description: scannedDescription(description),
               },
             })),
       ).toLowerCase();
