@@ -1428,6 +1428,8 @@ async function loadRawEventIdsByDedupKey(
     .where(
       and(
         eq(rawEvents.teamId, teamId),
+        // Restates the predicate of the partial unique index so Postgres can use it.
+        sql`${rawEvents.sourceMetadata} ? 'dedup_key'`,
         inArray(sql<string>`${rawEvents.sourceMetadata} ->> 'dedup_key'`, keys),
         sql`COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'`,
       ),
