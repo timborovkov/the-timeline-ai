@@ -885,7 +885,7 @@ function affirmativeTaskHub(
   if (type === 'project') return affirmativeProjectMembership(clause, subject, hubName, true);
   const name = normalize(hubName);
   const deliverable = hubTaskSubject(subject, name);
-  const task = taskIdentityPattern(deliverable, true);
+  const task = hubTaskPattern(subject, name, true);
   const statement = normalize(clause);
   const position = statement.indexOf(name);
   if (!name || !task || position < 0) return false;
@@ -991,6 +991,22 @@ function hubTaskSubject(subject: string, hub: string): string {
     : name;
 }
 
+/**
+ * Patterns for the task as titled and without its hub: a request can repeat
+ * the full title (“For Patient Portal, prepare the Patient Portal migration
+ * checklist”) or drop the hub it already names.
+ */
+function hubTaskPattern(subject: string, hub: string, allowRequestModifiers = false): string {
+  const patterns = [
+    ...new Set(
+      [hubTaskSubject(subject, hub), normalize(subject)]
+        .map((name) => taskIdentityPattern(name, allowRequestModifiers))
+        .filter(Boolean),
+    ),
+  ];
+  return patterns.length > 1 ? `(?:${patterns.join('|')})` : (patterns[0] ?? '');
+}
+
 /** The single sentence that groups this task under the project, if any. */
 function groupedProjectRequest(
   assertion: string,
@@ -1006,7 +1022,7 @@ function groupedProjectRequest(
       : original;
   const project = normalize(projectName);
   const deliverable = hubTaskSubject(subject, project);
-  const task = taskIdentityPattern(deliverable, true);
+  const task = hubTaskPattern(subject, project, true);
   if (!project || !task) return undefined;
   const literalProject = project.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const group = new RegExp(`^(?:separately, )?for (?:the )?${literalProject}[:,]\\s+`, 'iu');
@@ -1034,7 +1050,12 @@ function groupedProjectRequest(
     at < 0 ||
     sentences
       .slice(at + 1)
-      .some((next) => normalize(next).includes(project) || namesTask(normalize(next), deliverable))
+      .some(
+        (next) =>
+          normalize(next).includes(project) ||
+          namesTask(normalize(next), deliverable) ||
+          namesTask(normalize(next), normalize(subject)),
+      )
   )
     return undefined;
   return sentences[at];
@@ -1048,7 +1069,7 @@ function affirmativeProjectMembership(
 ): boolean {
   const statement = normalize(assertion);
   const project = normalize(name);
-  const task = taskIdentityPattern(allowTaskRouting ? hubTaskSubject(subject, project) : subject);
+  const task = allowTaskRouting ? hubTaskPattern(subject, project) : taskIdentityPattern(subject);
   if (
     !project ||
     !task ||
@@ -2522,16 +2543,64 @@ export function groundCommunicationBundles<T extends Item>(args: {
         const negativeLinkPrefix = /^(?:please )?(?:do not|don['’]t|never) /i;
         const unlinkInstruction =
           /^(?:please )?(?:unlink|disconnect|detach) (.+?) from (.+?)[.!]?$/i;
+        const typedEndpoint = (name: string, object: NonNullable<typeof from>): boolean => {
+          const taskNoun = object.name
+            .toLowerCase()
+            .match(/[\p{L}\p{N}]+/gu)
+            ?.at(-1);
+          const type =
+            object.type === 'task'
+              ? `(?:task|item|deliverable${taskNoun && taskNoun.length > 3 ? `|${taskNoun}` : ''})`
+              : object.type === 'company'
+                ? '(?:company|customer|client)'
+                : object.type === 'project'
+                  ? 'project'
+                  : null;
+          return type !== null && new RegExp(`^(?:the|this|that) ${type}$`, 'i').test(name.trim());
+        };
+        /** Only one object of this type appears in the texts, and it is this one. */
+        const soleVisibleCandidate = (
+          object: NonNullable<typeof from>,
+          texts: string[],
+        ): boolean => {
+          const ids = new Set(
+            known
+              .filter(
+                (candidate) =>
+                  candidate.type === object.type &&
+                  candidate.name &&
+                  texts.some((text) =>
+                    candidate.type === 'task'
+                      ? namesTask(text, candidate.name ?? '')
+                      : [candidate.name, ...(candidate.aliases ?? [])].some(
+                          (name) => name && mentions(text, name),
+                        ),
+                  ),
+              )
+              .map((candidate) => candidate.id),
+          );
+          return ids.size === 1 && ids.has(object.id);
+        };
         const linkWasRetracted = (citation: Pick<Support, 'rawEventId' | 'quote' | 'subject'>) => {
           if (payload.kind !== 'related' || !from || !to) return false;
-          const matchesName = (reference: string, object: NonNullable<typeof from>) =>
+          const cited = args.sources.find((source) => source.id === citation.rawEventId)?.text;
+          // “That project” retracts the link only when one project is in view,
+          // the same rule that admits it as a link.
+          const namesEndpointIn = (
+            reference: string,
+            object: NonNullable<typeof from>,
+            laterText: string,
+          ): boolean =>
             [object.name, ...object.aliases].some((name) => {
               const label = normalize(name);
               return label === reference || `the ${label}` === reference;
-            });
+            }) ||
+            (typedEndpoint(reference, object) &&
+              soleVisibleCandidate(object, [cited ?? '', laterText]));
           let retracted = false;
           for (const { event, sentence, visible } of assertionsFromCitation(citation)) {
             if (!visible && (!event.id || !chronologyVetoIds.has(event.id))) continue;
+            const laterText: string = event.contentText;
             const command = normalize(sentence).replace(/^(?:actually|correction)[,:]? /i, '');
             const unlink = unlinkInstruction.exec(command);
             const match = unlink ?? linkInstruction.exec(command.replace(negativeLinkPrefix, ''));
@@ -2540,8 +2609,8 @@ export function groundCommunicationBundles<T extends Item>(args: {
             if (
               left &&
               right &&
-              ((matchesName(left, from) && matchesName(right, to)) ||
-                (matchesName(left, to) && matchesName(right, from)))
+              ((namesEndpointIn(left, from, laterText) && namesEndpointIn(right, to, laterText)) ||
+                (namesEndpointIn(left, to, laterText) && namesEndpointIn(right, from, laterText)))
             ) {
               const negative = Boolean(unlink) || negativeLinkPrefix.test(command);
               if (negative || visible) retracted = negative;
@@ -2775,23 +2844,6 @@ export function groundCommunicationBundles<T extends Item>(args: {
             const typedReference = (): boolean => {
               // A typed reference can combine admitted statements from the SAME source only.
               // It must be an explicit link instruction, with exactly one visible candidate.
-              const typedEndpoint = (name: string, object: NonNullable<typeof from>) => {
-                const taskNoun = object.name
-                  .toLowerCase()
-                  .match(/[\p{L}\p{N}]+/gu)
-                  ?.at(-1);
-                const type =
-                  object.type === 'task'
-                    ? `(?:task|item|deliverable${taskNoun && taskNoun.length > 3 ? `|${taskNoun}` : ''})`
-                    : object.type === 'company'
-                      ? '(?:company|customer|client)'
-                      : object.type === 'project'
-                        ? 'project'
-                        : null;
-                return (
-                  type !== null && new RegExp(`^(?:the|this|that) ${type}$`, 'i').test(name.trim())
-                );
-              };
               const other = (support.quote.match(/[^.!?\n]+[.!?]?/g) ?? []).flatMap((sentence) => {
                 const command = linkInstruction.exec(sentence.trim());
                 if (!command?.[1] || !command[2]) return [];
@@ -2810,24 +2862,9 @@ export function groundCommunicationBundles<T extends Item>(args: {
               })[0];
               if (!other) return false;
               const source = args.sources.find((source) => source.id === support.rawEventId);
-              const candidates = new Set(
-                known
-                  .filter(
-                    (candidate) =>
-                      candidate.type === other.type &&
-                      candidate.name &&
-                      source &&
-                      (candidate.type === 'task'
-                        ? namesTask(source.text, candidate.name)
-                        : [candidate.name, ...(candidate.aliases ?? [])].some((name) =>
-                            mentions(source.text, name),
-                          )),
-                  )
-                  .map((candidate) => candidate.id),
-              );
               return (
-                candidates.size === 1 &&
-                candidates.has(other.id) &&
+                Boolean(source) &&
+                soleVisibleCandidate(other, [source?.text ?? '']) &&
                 [
                   ...supports,
                   ...bundle.items
@@ -3212,6 +3249,9 @@ export function groundCommunicationBundles<T extends Item>(args: {
           )
         )
           delete payload.dueAt;
+        // Store the instant in UTC: the previous approval reader rejects numeric offsets.
+        const dueInstant = typeof payload.dueAt === 'string' ? Date.parse(payload.dueAt) : NaN;
+        if (Number.isFinite(dueInstant)) payload.dueAt = new Date(dueInstant).toISOString();
         const plannedValue = payload.plannedDate;
         const plannedDate = has('plannedDate', plannedValue === null ? 'unset' : plannedValue);
         if (
