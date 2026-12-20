@@ -3503,6 +3503,17 @@ export function groundCommunicationBundles<T extends Item>(args: {
             ? 'archive_or_cancel'
             : 'update'
           : item.operation;
+      // Restating the target's current name changes nothing. Without this, an
+      // update whose real change failed verification survives as a no-op duplicate.
+      if (operation === 'update' && item.targetId) {
+        const target = args.objects?.find((object) => object.id === item.targetId);
+        const restates = (value: unknown) =>
+          typeof value === 'string' &&
+          !!target?.name &&
+          normalize(value) === normalize(target.name);
+        if (restates(payload.canonicalName)) delete payload.canonicalName;
+        if (restates(payload.name)) delete payload.name;
+      }
       if (operation === 'update' && Object.keys(payload).length === 0) return [];
       return [{ ...item, operation, proposedPayload: payload }];
     });

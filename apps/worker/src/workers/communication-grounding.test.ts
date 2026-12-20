@@ -2675,6 +2675,38 @@ test('existing task updates ground against the known target rather than a displa
   expect(result[0]?.items[0]?.proposedPayload).toEqual({ assigneeUserId: alice });
 });
 
+test('an update that only restates the target name is dropped once its real change fails', () => {
+  const quote = 'The deadline for Review retention policy is 2026-06-12 at 09:00 UTC.';
+  const update = (payload: Record<string, unknown>) =>
+    groundCommunicationBundles({
+      bundles: [
+        {
+          title: 'Deadline',
+          confidence: 'high',
+          items: [
+            {
+              operation: 'update',
+              targetKind: 'task',
+              targetId: 'task',
+              title: 'Move deadline',
+              proposedPayload: payload,
+              grounding: [],
+            },
+          ],
+        },
+      ],
+      packet: quote,
+      sources: [{ id: event, text: quote }],
+      members: [],
+      hubs: [],
+      objects: [{ id: 'task', type: 'task', name: title }],
+      source: 'slack',
+    })[0]?.items ?? [];
+  // The uncited deadline is dropped; restating the current name is no change.
+  expect(update({ canonicalName: title, dueAt: '2026-06-12T09:00:00.000Z' })).toEqual([]);
+  expect(update({ name: 'review retention policy' })).toEqual([]);
+});
+
 for (const payload of [
   { assigneeUserId: bob, ownerUserId: alice },
   { assigneeName: 'Bob', assigneeUserId: alice },
