@@ -2,8 +2,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { type Db, rawEvents, timelineMoments } from '@timeline/db';
 import { createCostBearingPauseReader } from '@timeline/shared/billing';
 import { expect } from '@timeline/test-support';
-import { afterAll, beforeAll, describe, it } from 'bun:test';
 import { UnrecoverableError } from 'bullmq';
+import { afterAll, beforeAll, describe, it } from 'bun:test';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
