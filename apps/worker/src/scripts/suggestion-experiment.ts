@@ -284,8 +284,11 @@ if (!values.sync) {
           expectedPublication,
         );
         // Allow bounded indexing delay; missing remote data never becomes a passing gate.
-        for (let attempt = 1; !publication.complete && attempt < 6; attempt++) {
-          await new Promise((resolve) => setTimeout(resolve, 5_000));
+        // Full runs have needed over a minute for feedback to index; wait up to ~3.5 min.
+        for (let attempt = 1; !publication.complete && attempt < 8; attempt++) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, Math.min(5_000 * 2 ** (attempt - 1), 60_000)),
+          );
           publication = await verifySuggestionPublication(
             client,
             experiment.experimentName,

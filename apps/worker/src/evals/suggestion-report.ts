@@ -253,6 +253,11 @@ export async function verifySuggestionPublication(
         min_start_time: minStartTime,
       }))
         if (run.id && run.end_time !== undefined && run.end_time !== null) roots.add(run.id);
+    }
+    // /feedback pages by offset, 100 rows per page. Scores that land mid-scan shift
+    // later pages and skip rows, so each query covers few enough runs to fit one page.
+    for (let offset = 0; offset < expected.length; offset += 10) {
+      const ids = expected.slice(offset, offset + 10).map((row) => row.runId);
       for await (const item of client.listFeedback({ runIds: ids })) {
         const entries = feedback.get(item.run_id) ?? [];
         entries.push(item);
