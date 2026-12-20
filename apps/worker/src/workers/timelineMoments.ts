@@ -43,7 +43,7 @@ export interface TimelineMomentsWorkerDeps {
   refusedTeams?: Set<string>;
 }
 
-export function runTimelineMomentHeadline(
+function runTimelineMomentHeadline(
   deps: TimelineMomentsWorkerDeps,
   data: { teamId: string; momentId: string; requestedAt?: string },
 ) {
