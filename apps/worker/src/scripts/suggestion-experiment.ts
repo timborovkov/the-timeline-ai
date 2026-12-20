@@ -242,7 +242,7 @@ if (!values.sync) {
               partial: !selection.complete,
               benchmark: selection.benchmark,
               evaluatedAt: new Date().toISOString(),
-              evaluatorVersion: communications ? 7 : 3,
+              evaluatorVersion: communications ? 8 : 3,
               requestedModel: deterministic ? 'none-deterministic' : model,
               scenarioFilter: values.tag ?? null,
               caseFilter: values.cases ?? null,
