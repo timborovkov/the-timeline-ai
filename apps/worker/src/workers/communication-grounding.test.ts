@@ -4451,6 +4451,36 @@ test('a project name inside the task title still matches a request naming the pr
   }
 });
 
+test('a citation naming the task without its verb still supports that task', () => {
+  const taskTitle = 'Prepare Patient Portal migration checklist';
+  for (const [quote, subject, expected] of [
+    [
+      'Please prepare the migration checklist for Patient Portal.',
+      'Patient Portal migration checklist',
+      'Patient Portal',
+    ],
+    [
+      'Maybe prepare the migration checklist for Patient Portal.',
+      'Patient Portal migration checklist',
+      undefined,
+    ],
+    [
+      'Please prepare the migration checklist for Patient Portal.',
+      'Patient Portal onboarding checklist',
+      undefined,
+    ],
+  ] as const) {
+    expect(
+      run(
+        quote,
+        { createProjectName: 'Patient Portal' },
+        [support('project', quote, 'Patient Portal', subject)],
+        { taskTitle },
+      )[0]?.items[0]?.proposedPayload.createProjectName,
+    ).toBe(expected);
+  }
+});
+
 test('a relationship citation can use “that project” when one project is in view', () => {
   const linked = (text: string, linkQuote: string) =>
     groundCommunicationBundles({
@@ -4538,4 +4568,64 @@ test('a coordinated deliverable that omits the repeated verb keeps its own custo
       run(text, {}, [support('customer', text, 'customer', taskTitle)], { taskTitle })[0]?.items,
     ).toHaveLength(expected);
   }
+});
+
+test('a customer name inside the task title still matches a request naming the customer after it', () => {
+  const taskTitle = 'Prepare Cedar Labs onboarding checklist';
+  for (const [text, expected] of [
+    [
+      'Please prepare a separate onboarding checklist for River Clinic and another onboarding checklist for Cedar Labs.',
+      2,
+    ],
+    ['Please prepare the onboarding checklist for Cedar Labs.', 2],
+    ['Please prepare the onboarding checklist about Cedar Labs.', 1],
+    ['Maybe prepare the onboarding checklist for Cedar Labs.', 1],
+    ['Please prepare the onboarding checklist for River Clinic.', 1],
+  ] as const) {
+    expect(
+      run(text, {}, [support('customer', text, 'customer', taskTitle)], { taskTitle })[0]?.items,
+    ).toHaveLength(expected);
+  }
+});
+
+test('a new task keeps a cited deadline the payload left out only when it verifies', () => {
+  const due = '2026-06-16T09:00:00.000Z';
+  const dueOf = (text: string, citations: [string, string][], operation = 'create') =>
+    run(
+      text,
+      {},
+      citations.map(([quote, value]) => support('dueAt', quote, value)),
+      { operation },
+    )[0]?.items[0]?.proposedPayload.dueAt;
+  const stated = 'Please review retention policy. Its deadline is 2026-06-16T09:00:00Z.';
+  expect(dueOf(stated, [[stated, '2026-06-16T09:00:00Z']])).toBe(due);
+  const hedged = 'Please review retention policy. Its deadline might be 2026-06-16T09:00:00Z.';
+  expect(dueOf(hedged, [[hedged, due]])).toBeUndefined();
+  expect(
+    dueOf(stated, [
+      [stated, due],
+      [stated, '2026-06-17T09:00:00.000Z'],
+    ]),
+  ).toBeUndefined();
+  const plan = "I'll Review retention policy on Friday.";
+  expect(dueOf(plan, [[plan, '2026-06-05T00:00:00.000Z']])).toBeUndefined();
+  expect(dueOf(stated, [[stated, due]], 'update')).toBeUndefined();
+});
+
+test('a citation labelled with a project created alongside the task still supports the task', () => {
+  const taskTitle = 'Draft catalog import specification';
+  const projectOf = (text: string, quote: string) =>
+    run(
+      text,
+      { createProjectName: 'Ordering Hub' },
+      [support('project', quote, 'Ordering Hub', 'Ordering Hub')],
+      { taskTitle },
+    )[0]?.items[0]?.proposedPayload.createProjectName;
+  const request =
+    'Please draft the catalog import specification for Ordering Hub and link that project to Harbor Foods.';
+  const text = `Harbor Foods is our new client. We are planning their Ordering Hub project. ${request}`;
+  expect(projectOf(text, request)).toBe('Ordering Hub');
+  expect(projectOf(text, 'We are planning their Ordering Hub project.')).toBeUndefined();
+  const hedged = text.replace('Please draft', 'Maybe draft');
+  expect(projectOf(hedged, request.replace('Please draft', 'Maybe draft'))).toBeUndefined();
 });

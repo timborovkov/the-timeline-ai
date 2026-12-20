@@ -1,5 +1,5 @@
 /** Shared meaning for human communications; capture, attribution and permissions remain source-specific. */
-export const COMMUNICATION_POLICY_VERSION = 'communication-context-v89';
+export const COMMUNICATION_POLICY_VERSION = 'communication-context-v90';
 export const COMMUNICATION_REVIEW_FOCUS =
   'Review each task against its latest attributable message and current workspace row. When a temporary blocker has cleared and the latest supported status already matches that row, account for the task as existing and emit no status change. Treat an informal first-person commitment as real work when the speaker and deliverable are clear. A progress update can establish who the customer is and which concrete project the team is delivering even when the speaker rules out new tasks. For a request explicitly routed to a newly proposed project, include the task-to-project attachment with the exact routing clause and put both items in the same bundle. A separate project-to-customer link does not satisfy that attachment.';
 export function isHumanCommunication(source: string): boolean {
@@ -12,6 +12,7 @@ export const COMMUNICATION_CONTEXT_POLICY = [
   REPORTED_TASK_POLICY,
   'What establishes a record:',
   '- Task: an explicit request, an attributable first-person commitment, or team-owned tracked work. Each independently completable deliverable is its own task; never combine separate requests into one composite task.',
+  '- A recollection that someone asked about something, when the writer cannot say who or what they want and nobody asks to act on it, is context, not a task. Do not invent a task to find out who asked.',
   '- Company (targetKind=object, type=company): a named customer or account the team works with. A new company uses the default status open; client, active account or prospect describes the relationship, not a lifecycle status. Omit status unless the source requests a lifecycle change.',
   '- Project (type=project): a concrete project the team is delivering, planning or tracking. A company or project can be supported without the other and without a task.',
   '- Prospect: a real prospective engagement and its concrete project may be proposed for review with low confidence, a specific explanation, and project status=planning. Never claim a customer won or a project active without evidence. Hypothetical examples are not prospects; withdrawn or hypothetical engagements create nothing.',

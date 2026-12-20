@@ -12723,6 +12723,35 @@ describe('suggestion scope', () => {
     );
   });
 
+  it('accepts a task due date written with a UTC offset', async () => {
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: 'Create task with offset due date',
+      dedupeKey: 'task-create-offset-due-date',
+      items: [
+        {
+          operation: 'create',
+          targetKind: 'task',
+          title: 'Prepare the schema audit',
+          dedupeKey: 'task-create-offset-due-date:item',
+          proposedPayload: {
+            canonicalName: 'Prepare the schema audit',
+            dueAt: '2026-06-16T11:00:00+02:00',
+          },
+        },
+      ],
+    });
+
+    await expect(scope.suggestions.acceptSuggestionItem(bundle.items[0]?.id ?? '')).resolves.toBe(
+      true,
+    );
+    const result = await pg.query<{ due_at: Date | null }>(
+      `SELECT due_at FROM entities WHERE canonical_name = 'Prepare the schema audit'`,
+    );
+    expect(result.rows[0]?.due_at?.toISOString()).toBe('2026-06-16T09:00:00.000Z');
+  });
+
   it('treats blank optional object create fields as absent values', async () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
