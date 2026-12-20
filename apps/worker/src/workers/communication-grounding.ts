@@ -2286,10 +2286,70 @@ export function groundCommunicationBundles<T extends Item>(args: {
           );
         });
     };
+    // Extraction sometimes leaves out an explicit “Bob, please …” assignment, with no
+    // citation at all. Supply that one sentence as the missing citation; it still has
+    // to pass the same checks as a cited assignment.
+    const withAddressedAssignee = (item: T): T => {
+      const payload = item.proposedPayload;
+      const taskName = taskIdentityNames(item)[0];
+      if (
+        item.operation !== 'create' ||
+        item.targetId ||
+        !(item.targetKind === 'task' || payload.type === 'task') ||
+        !taskName ||
+        ['assigneeUserId', 'assigneeName', 'ownerUserId', 'ownerName'].some((key) =>
+          Object.hasOwn(payload, key),
+        ) ||
+        (item.grounding ?? []).some((support) => support.field === 'assignee')
+      )
+        return item;
+      const candidates = args.sources.flatMap((source) =>
+        [...source.text.matchAll(/[^.!?\n]+[.!?]?/g)].flatMap((match) => {
+          const sentence = match[0].trim();
+          const addressed =
+            /^(\p{Lu}[\p{L}\p{M}'’-]*(?: \p{Lu}[\p{L}\p{M}'’-]*)?), please (.+)$/u.exec(sentence);
+          const request = addressed?.[2];
+          if (
+            !addressed?.[1] ||
+            !request ||
+            /\?|\b(?:or|not|don['’]t|never|maybe|perhaps|if|unless)\b/i.test(request) ||
+            !namesTask(request, taskName)
+          )
+            return [];
+          const named = args.members.filter(
+            (member) => member.name && normalize(member.name) === normalize(addressed[1] ?? ''),
+          );
+          const member = named.length === 1 ? named[0] : undefined;
+          return member && member.userId !== source.authorUserId
+            ? [{ source, sentence, member }]
+            : [];
+        }),
+      );
+      // The same event can appear more than once in the window; count it once.
+      const [candidate] = candidates;
+      if (
+        !candidate ||
+        candidates.some(
+          (other) =>
+            other.source.id !== candidate.source.id ||
+            other.sentence !== candidate.sentence ||
+            other.member.userId !== candidate.member.userId,
+        )
+      )
+        return item;
+      const citation: Support = {
+        field: 'assignee',
+        rawEventId: candidate.source.id,
+        quote: candidate.sentence,
+        subject: taskName,
+        value: candidate.member.userId,
+      };
+      return { ...item, grounding: [...(item.grounding ?? []), citation] };
+    };
     const uncertainty = new Set<string>();
     const extra: T[] = [];
     const items = bundle.items.flatMap((item, index) => {
-      const supports = verified(item);
+      const supports = verified(withAddressedAssignee(item));
       const payload = { ...item.proposedPayload };
       const type =
         item.targetKind === 'task'

@@ -4629,3 +4629,29 @@ test('a citation labelled with a project created alongside the task still suppor
   const hedged = text.replace('Please draft', 'Maybe draft');
   expect(projectOf(hedged, request.replace('Please draft', 'Maybe draft'))).toBeUndefined();
 });
+
+test('a new task without a cited owner takes the teammate a sentence addresses by name', () => {
+  const assigneeOf = (text: string, payload: Record<string, unknown> = {}, operation = 'create') =>
+    run(text, payload, [], { operation })[0]?.items[0]?.proposedPayload.assigneeUserId;
+  expect(assigneeOf('Bob, please review retention policy.')).toBe(bob);
+  expect(assigneeOf('Thanks for yesterday. Bob, please review retention policy by Friday.')).toBe(
+    bob,
+  );
+  for (const text of [
+    'Can Bob review retention policy?',
+    'Bob, can you review retention policy?',
+    "Bob, please don't review retention policy yet.",
+    'Bob, please review retention policy or the onboarding deck.',
+    'Bob, please review the onboarding deck.',
+    'Carol, please review retention policy.',
+    'Alice, please review retention policy.',
+    'Maya said: Bob, please review retention policy.',
+    'Bob, please review retention policy. Actually, Alice will review retention policy.',
+  ])
+    expect(assigneeOf(text)).toBeUndefined();
+  expect(assigneeOf('Bob, please review retention policy.', {}, 'update')).toBeUndefined();
+  expect(
+    run('Bob, please review retention policy.', { assigneeName: 'Robert' }, [])[0]?.items[0]
+      ?.proposedPayload.assigneeUserId,
+  ).toBeUndefined();
+});
