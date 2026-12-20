@@ -68,6 +68,7 @@ import {
   effectiveBillingPlanId,
   localChargeSpendCapApplies,
   resolveTeamCommercialTerms,
+  spendCapStoredInUsd,
 } from '#src/billing/operator.js';
 import {
   billingPlanIdForSettlement,
@@ -412,7 +413,7 @@ function cachedCoverageForPayableSettlement(
 }
 
 function isSeatPricedTeamAccount(account: typeof teamBillingAccounts.$inferSelect): boolean {
-  return effectiveBillingPlanId(account) === 'team' && account.teamSeatTerms !== null;
+  return spendCapStoredInUsd(account);
 }
 
 function countsTowardSpendCap(meterId: BillingMeterId, seatPricedTeam: boolean): boolean {

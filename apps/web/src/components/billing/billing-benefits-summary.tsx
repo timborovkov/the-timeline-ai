@@ -25,10 +25,18 @@ function Period({ value }: { value: BillingPeriod }) {
     </p>
   );
 }
-function Money({ value, source = 'EUR' }: { value: number | null; source?: 'USD' | 'EUR' }) {
+function Money({
+  value,
+  source = 'EUR',
+  mono = true,
+}: {
+  value: number | null;
+  source?: 'USD' | 'EUR';
+  mono?: boolean;
+}) {
   const cents = value === null ? null : source === 'USD' ? value : usdCentsFromEurCents(value);
   return (
-    <span className="font-mono">
+    <span className={mono ? 'font-mono' : undefined}>
       {cents === null ? 'Custom' : <RegionalNumber value={cents} currency="USD" compactCurrency />}
     </span>
   );
@@ -174,15 +182,27 @@ function BillingSpendCapSummary({
   };
   summary: BillingPresentation;
 }) {
+  const percent = Math.min(100, Math.max(0, Math.round(cap.percent)));
   return (
     <section className="space-y-2 rounded-lg bg-surface p-5 text-sm" aria-label="Monthly spend cap">
+      <h3 className="font-medium">Monthly spend cap</h3>
+      {cap.limitCents > 0 ? (
+        <div
+          role="progressbar"
+          aria-label="Monthly spend cap"
+          aria-valuenow={percent}
+          className="h-1 overflow-hidden rounded-sm bg-border"
+        >
+          <div
+            className={cap.reached ? 'h-full bg-danger' : 'h-full bg-fg-muted'}
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+      ) : null}
       <p>
-        Monthly spend cap: <Money value={cap.usedCents} /> used of <Money value={cap.limitCents} />
-      </p>
-      <Period value={summary.calendarPeriod} />
-      <p className="text-fg-muted">
-        Counts metered usage before included credit, plus extra members. Excludes the plan fee and
-        tax. This is a limit, not credit or an upfront charge.
+        <Money value={cap.usedCents} mono={false} /> of{' '}
+        <Money value={cap.limitCents} mono={false} /> used · Resets{' '}
+        <RegionalDate value={summary.calendarPeriod.end} timezone="UTC" /> (UTC)
       </p>
       {cap.limitCents === 0 ? (
         <p>
@@ -190,6 +210,13 @@ function BillingSpendCapSummary({
           <RegionalNumber value={0} currency="USD" compactCurrency /> cap.
         </p>
       ) : null}
+      <details>
+        <summary className="cursor-pointer">What counts toward the cap</summary>
+        <p className="mt-2 text-fg-muted">
+          Metered usage before included credit, plus extra members. The plan fee and tax are not
+          included. The cap is a limit, not credit or an upfront charge.
+        </p>
+      </details>
     </section>
   );
 }

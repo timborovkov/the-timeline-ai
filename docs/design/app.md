@@ -731,9 +731,12 @@ meters, caps, and recorded charges are shown in USD. Amounts kept in euro
 cents are converted at the planning rate before display, so a screen never
 mixes a euro symbol into a dollar price. Show the recurring subscription fee
 in USD as well. Seat-priced Team shows its USD per-member rate. Legacy Team
-shows its fee in USD. Team additional spending is
+shows its fee in USD. Operator billing also takes and shows amounts in USD and
+converts them to the ledger on save. Team additional spending is
 off by default. Show the authorized cap and recorded additional charges when
-enabled. Keep financial controls available to owners and admins.
+enabled. The monthly spend cap follows the Included usage pattern: a bar, the
+amount used of the cap with its reset date, and what counts toward the cap in a
+disclosure. Keep financial controls available to owners and admins.
 
 When a shared allowance or approved cap stops new billable work, explain the
 pause and keep existing records accessible within their visibility rules. Ask
