@@ -298,14 +298,29 @@ async function deterministicWorkspaceState(input: {
   scope: ReturnType<typeof withTeam>;
   question: string;
 }) {
-  const [tasks, objectsList, calendarEvents] = await Promise.all([
-    input.scope.objects.listObjects({ type: 'task', archived: false, limit: 50 }),
-    input.scope.objects.listObjects({ archived: false, limit: 50 }),
-    input.scope.calendar.listCalendarEvents({
+  // Look the subject up by name first: other E2E specs create records in
+  // parallel and can push this one out of the most recent window.
+  const subject = /\bfor (.+?)\??$/i.exec(input.question.trim())?.[1]?.trim();
+  const listObjects = async (filter: { type?: 'task' }) => {
+    const base = { ...filter, archived: false, limit: 50 };
+    const named = subject ? await input.scope.objects.listObjects({ ...base, query: subject }) : [];
+    return named.length > 0 ? named : input.scope.objects.listObjects(base);
+  };
+  const listCalendar = async () => {
+    const window = {
       from: new Date('2000-01-01T00:00:00.000Z'),
       to: new Date('2100-01-01T00:00:00.000Z'),
       limit: 50,
-    }),
+    };
+    const named = subject
+      ? (await input.scope.calendar.listCalendarEventPage({ ...window, search: subject })).events
+      : [];
+    return named.length > 0 ? named : input.scope.calendar.listCalendarEvents(window);
+  };
+  const [tasks, objectsList, calendarEvents] = await Promise.all([
+    listObjects({ type: 'task' }),
+    listObjects({}),
+    listCalendar(),
   ]);
   const matchedTasks = chooseByQuestion(input.question, tasks, (task) =>
     [task.canonicalName, task.status, task.stage ?? ''].join(' '),

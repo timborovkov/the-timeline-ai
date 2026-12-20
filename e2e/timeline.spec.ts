@@ -92,6 +92,22 @@ async function openHomeCapture(page: Page) {
   return capture;
 }
 
+/**
+ * Posts from the home capture dialog. Home lists stored moments, and a read
+ * that finds the worker draining serves the last projection, so the note can
+ * miss the post-save refresh; a fresh load must show it once the drain lands.
+ */
+async function postHomeCapture(page: Page, text: string) {
+  const capture = await openHomeCapture(page);
+  await capture.getByPlaceholder('What happened?').fill(text);
+  await capture.getByRole('button', { name: 'Post' }).click();
+  await expect(capture.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await expect(async () => {
+    await page.goto('/app');
+    await expect(page.getByText(text).first()).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 async function createMemberInvite(page: Page, email: string): Promise<string> {
   await page.getByPlaceholder('teammate@example.com').fill(email);
   await page.getByLabel('Role', { exact: true }).selectOption('member');
@@ -235,7 +251,10 @@ async function seedReadyTeamExport(input: {
   `;
 }
 
-async function processCapturedSuggestion(text: string): Promise<string> {
+async function processCapturedSuggestion(
+  text: string,
+  taskPayload: Record<string, unknown> = {},
+): Promise<string> {
   const db = getDb();
   const sql = getDbClient();
   const deadline = Date.now() + 10_000;
@@ -278,6 +297,7 @@ async function processCapturedSuggestion(text: string): Promise<string> {
                     title: taskTitle,
                     proposedPayload: {
                       canonicalName: taskTitle,
+                      ...taskPayload,
                     },
                   },
                 ],
@@ -1280,10 +1300,7 @@ test.describe
     const ownerPage = await newSignedInPage(browser, 'owner');
     try {
       await ownerPage.goto('/app');
-      const capture = await openHomeCapture(ownerPage);
-      await capture.getByPlaceholder('What happened?').fill(teamNote);
-      await capture.getByRole('button', { name: 'Post' }).click();
-      await expect(ownerPage.getByText(teamNote).first()).toBeVisible();
+      await postHomeCapture(ownerPage, teamNote);
       await ownerPage.goto('/app/timeline');
       await expect(ownerPage.getByText(e2eSeedEvents.privateForOwner).first()).toBeVisible();
     } finally {
@@ -1394,9 +1411,7 @@ test('timeline filters source, author, and dates without leaving audit-trail mod
     await ownerPage.evaluate(() => {
       document.documentElement.dataset.timelineNavigation = 'same-document';
     });
-    await ownerPage
-      .getByRole('link', { name: 'Remove Timeline filters filter', exact: true })
-      .click();
+    await ownerPage.getByRole('link', { name: 'Remove timeline filters', exact: true }).click();
     await expect(ownerPage).toHaveURL(/\/app\/timeline\?mode=events$/);
     await expect(ownerPage.locator('html')).toHaveAttribute(
       'data-timeline-navigation',
@@ -1740,7 +1755,7 @@ test.describe
   test('saved recurring meeting appears in scheduled captures', async () => {
     await page.goto('/app/meetings');
     const scheduledCapture = page
-      .getByRole('region', { name: 'Scheduled and captured' })
+      .getByRole('region', { name: 'Meeting captures' })
       .locator('[class~="group/collection-row"]')
       .filter({ hasText: title })
       .filter({ hasText: 'Scheduled' })
@@ -1758,11 +1773,10 @@ test.describe
 
     const filters = new URLSearchParams({ status: 'completed', q: title });
     await page.goto(`/app/meetings?${filters.toString()}`);
-    const completedCapture = page
-      .getByRole('region', { name: 'Scheduled and captured' })
-      .locator('[class~="group/collection-row"]')
-      .filter({ hasText: 'Completed' });
-    const captureLink = completedCapture.getByRole('link', { name: title, exact: true });
+    // The status filter keeps only completed captures; Completed rows carry no status label.
+    const captureLink = page
+      .getByRole('region', { name: 'Meeting captures' })
+      .getByRole('link', { name: title, exact: true });
     await expect(captureLink).toHaveAttribute('href', `/app/meetings/${meetingId}`);
     await captureLink.click();
     await expect(page).toHaveURL(new RegExp(`/app/meetings/${meetingId}`));
@@ -1778,16 +1792,13 @@ test.describe
     ).toBeVisible();
 
     await page.goto('/app/timeline?source=meeting');
-    const meetingHref = `/app/meetings/${meetingId}`;
-    const meetingMoment = page.locator('[data-moment-id]').filter({
-      has: page.locator(`a[href="${meetingHref}"]`),
-    });
-    await expect(
-      meetingMoment.getByRole('link', { name: 'Open transcript', exact: true }),
-    ).toHaveAttribute('href', meetingHref);
-    // Compact titles trim punctuation; open the evidence to verify its full summary.
+    // Compact titles trim punctuation; opening the moment shows its full evidence.
     const momentTitle = new RegExp(`^${literalPattern(summary.slice(0, -1)).source}`);
-    await meetingMoment.getByRole('button', { name: momentTitle }).click();
+    await page.locator('[data-moment-id]').getByRole('button', { name: momentTitle }).click();
+    await expect(page.getByRole('link', { name: 'Open transcript', exact: true })).toHaveAttribute(
+      'href',
+      `/app/meetings/${meetingId}`,
+    );
     await expect(page.getByText(summary).first()).toBeVisible();
   });
 });
@@ -2206,10 +2217,7 @@ test.describe.serial('agentic core object update approval updates existing objec
   test('owner accepts the captured object update', async () => {
     if (!objectId) throw new Error('created object id missing');
     await ownerPage.goto('/app');
-    const capture = await openHomeCapture(ownerPage);
-    await capture.getByPlaceholder('What happened?').fill(sourceText);
-    await capture.getByRole('button', { name: 'Post' }).click();
-    await expect(ownerPage.getByText(sourceText).first()).toBeVisible();
+    await postHomeCapture(ownerPage, sourceText);
 
     await processObjectUpdateSuggestion({
       text: sourceText,
@@ -2281,10 +2289,13 @@ test.describe.serial('Home Ask creates a persisted chat session', () => {
     await ownerPage.getByPlaceholder('Ask the timeline…').fill(question);
     await ownerPage.getByRole('button', { name: 'Send', exact: true }).click();
 
-    sessionId = (await chatResponse).headers()['x-tl-session-id'];
+    const response = await chatResponse;
+    sessionId = response.headers()['x-tl-session-id'];
     expect(sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
     await expect(ownerPage).toHaveURL(new RegExp(`/app/chat\\?session=${sessionId}`));
     await expect(ownerPage.getByText(question, { exact: true })).toBeVisible();
+    // The turn is saved when the answer finishes; a reload mid-stream drops it.
+    await response.finished();
   });
   test('reloading preserves the session and prompt', async () => {
     await ownerPage.reload();
@@ -2301,10 +2312,7 @@ test('chat answers timeline questions with citations and reloadable tool history
   const chatFact = `E2E chat team fact ${stamp}`;
 
   await ownerPage.goto('/app');
-  const capture = await openHomeCapture(ownerPage);
-  await capture.getByPlaceholder('What happened?').fill(chatFact);
-  await capture.getByRole('button', { name: 'Post' }).click();
-  await expect(ownerPage.getByText(chatFact).first()).toBeVisible();
+  await postHomeCapture(ownerPage, chatFact);
   const rawEventId = await waitForRawEventIdByText(chatFact);
 
   await ownerPage.goto('/app/chat');
@@ -2386,6 +2394,7 @@ test.describe.serial('chat answers from accepted durable task calendar and objec
   const objectName = `E2E durable object ${stamp}`;
   const sourceText = `The ${objectName} workspace object is now in review`;
   const question = `What durable task, calendar, and object state exists for ${stamp}?`;
+  const dueAt = new Date(stamp + 7 * 24 * 60 * 60 * 1000);
 
   test.beforeAll(async ({ browser }) => {
     ownerPage = await newSignedInPage(browser, 'owner');
@@ -2402,7 +2411,8 @@ test.describe.serial('chat answers from accepted durable task calendar and objec
     await waitForPost(ownerPage, '/app', () =>
       capture.getByRole('button', { name: 'Post' }).click(),
     );
-    await processCapturedSuggestion(commitment);
+    // The due date gives this spec its own calendar mirror to cite.
+    await processCapturedSuggestion(commitment, { dueAt: dueAt.toISOString() });
     await ownerPage.goto('/app/approvals');
     await waitForPost(ownerPage, '/app/approvals', () =>
       acceptApprovalReview(ownerPage, expectedTask),
@@ -2410,6 +2420,7 @@ test.describe.serial('chat answers from accepted durable task calendar and objec
     await expect(
       ownerPage.getByRole('button', { name: `Preview ${expectedTask}`, exact: true }),
     ).toHaveCount(0);
+    await expectTaskCreated(expectedTask);
   });
   test('owner accepts the captured object-state proposal', async () => {
     await ownerPage.goto('/app/objects/new');

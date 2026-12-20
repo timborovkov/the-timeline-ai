@@ -26,8 +26,6 @@ export const PUBLIC_DEMO_STORY = {
         source: 'Meeting / Pilot call',
         shortSource: 'Meeting',
         title: 'Pilot stays on CSV import',
-        detail:
-          'On the call, the team and the customer agree to keep the pilot on CSV import until the customer confirms its field mapping. Nobody owns the follow-up yet.',
       },
       {
         id: '02',
@@ -37,8 +35,6 @@ export const PUBLIC_DEMO_STORY = {
         source: 'Slack / #pilot',
         shortSource: 'Slack',
         title: 'Avery offers to take the mapping follow-up',
-        detail:
-          'Avery offers to get the customer’s confirmation by Friday. The task now has a proposed owner and a due date, waiting for review.',
       },
       {
         id: '03',
@@ -48,8 +44,6 @@ export const PUBLIC_DEMO_STORY = {
         source: 'Email / Elena, customer',
         shortSource: 'Email',
         title: 'Customer sends a revised mapping',
-        detail:
-          'Elena sends a revised field mapping and says it should work. That is the customer’s claim; nobody has checked it against a test import yet.',
       },
     ],
     flow: {
@@ -360,5 +354,5 @@ export const PUBLIC_DEMO_STORY = {
 } as const;
 
 export function rolloutSourceId(id: (typeof PUBLIC_DEMO_STORY.landing.events)[number]['id']) {
-  return `login-source-${id}`;
+  return `answer-evidence-${id}`;
 }

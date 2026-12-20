@@ -2962,7 +2962,7 @@ function sameEditableValue(field: EditableField, a: unknown, b: unknown): boolea
   const aDate = toDateOrNull(a);
   const bDate = toDateOrNull(b);
   if (aDate !== null || bDate !== null) {
-    return aDate !== null && bDate !== null && aDate.getTime() === bDate.getTime();
+    return aDate?.getTime() === bDate?.getTime();
   }
   return Object.is(a, b);
 }

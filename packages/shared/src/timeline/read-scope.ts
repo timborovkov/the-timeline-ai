@@ -46,6 +46,7 @@ const RECENT_SOURCE_FACET_EVENT_LIMIT = 2_000;
 /** A read drains at most this much queued work before serving the projection. */
 const READ_DRAIN_BATCHES = 4;
 const READ_DRAIN_BATCH_SIZE = 500;
+const READ_DRAIN_WAIT_MS = 1_000;
 const log = childLogger('timeline-moments');
 
 export interface TimelineMomentListFilters extends EventListFilters {
@@ -988,13 +989,16 @@ export function createTimelineReadScope({
 
   /**
    * Catch the projection up before a read. The trigger queues every write, so
-   * a read never misses an event; a busy lock means a drain is already running.
+   * a read never misses an event. A busy lock means a drain is already running,
+   * often the worker's on the write this reader just made, so the read waits
+   * briefly for it before serving the last projection.
    */
   async function drainMomentQueue(): Promise<void> {
     try {
       for (let batch = 0; batch < READ_DRAIN_BATCHES; batch++) {
         const result = await materializeTeamTimelineMoments(db, teamId, {
           limit: READ_DRAIN_BATCH_SIZE,
+          ...(batch === 0 ? { waitMs: READ_DRAIN_WAIT_MS } : {}),
         });
         if (!result.locked || !result.remaining) return;
       }

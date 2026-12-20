@@ -64,6 +64,13 @@ async function stabilize(page: Page) {
       if (briefTime && briefTime.textContent !== 'Dec 1, 12:00 AM') {
         briefTime.textContent = 'Dec 1, 12:00 AM';
       }
+      // Recent row ages ("Updated now", "Updated 9 minutes ago") depend on test
+      // order, and the mask follows the text width.
+      for (const time of document.querySelectorAll('time:not([data-home-root] time)')) {
+        const age = time.textContent ?? '';
+        const stable = age.replace(/(?:now|\d+ minutes? ago)$/u, '5 minutes ago');
+        if (stable !== age) time.textContent = stable;
+      }
       const email = document.querySelector<HTMLInputElement>('#home-team-email');
       const displayEmail = email && displayValues.get(email.value);
       if (email && displayEmail && email.value !== displayEmail) email.value = displayEmail;
@@ -110,6 +117,11 @@ test('public Quiet Archive surfaces', async ({ page }) => {
     await image.scrollIntoViewIfNeeded();
     await image.evaluate((element: HTMLImageElement) => element.decode());
   }
+  // Scrolling each proof into view moves the snapping carousel, and where it
+  // settles varies between runs; capture it from the first card.
+  const rail = page.locator('[data-home-proof]').first().locator('xpath=..');
+  await rail.evaluate((element) => element.scrollTo({ left: 0, behavior: 'instant' }));
+  await expect.poll(() => rail.evaluate((element) => element.scrollLeft)).toBe(0);
   await capture(page, 'landing-light-mobile.png');
 });
 

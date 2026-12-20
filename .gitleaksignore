@@ -1,0 +1,17 @@
+# Known synthetic test values flagged by gitleaks. Each entry pins one commit,
+# file, rule and line. Mark a new fake secret inline with a gitleaks:allow
+# comment instead of adding it here.
+
+028af9f8337cca7d2a000e03d7da3ae640af19ae:.github/workflows/ci.yml:generic-api-key:51
+074214c6ed6f2064146eefe6e113827e40bdfe1e:.github/workflows/ci.yml:generic-api-key:96
+075869f4ff4f6c13b3e345a327bcccd96672cb3d:apps/web/src/app/api/webhooks/polar/route.test.ts:generic-api-key:17
+2215b3c0dffd989a359b57766ce638a84d6a9992:.github/workflows/ci.yml:generic-api-key:43
+3778f4fbcd0086376df1e516a8d41a0a6ebda791:apps/web/src/components/integrations/mcp-share.test.tsx:generic-api-key:104
+3d95c133dfe7acd03c3e9a0ed47a9056feb10312:apps/worker/src/transcription-eval/evaluate.test.ts:generic-api-key:23
+76635c1cd54ce7b5caa9f977f8d3bc269f7f8706:.github/workflows/ci.yml:generic-api-key:51
+76635c1cd54ce7b5caa9f977f8d3bc269f7f8706:apps/web/src/components/integrations/mcp-share.test.tsx:generic-api-key:64
+7b674f72004e83747c4e19404e39d3297395ec97:scripts/e2e-env.ts:generic-api-key:176
+aba0b6018d134e0447e51098b2e845c78819b4fb:packages/shared/src/integrations/providers/granola.test.ts:generic-api-key:380
+b97e09008821b8de6766af0331ae9baabc917a73:.github/workflows/ci.yml:generic-api-key:54
+b97e09008821b8de6766af0331ae9baabc917a73:apps/web/src/app/api/webhooks/google-drive/route.test.ts:generic-api-key:75
+edefc6946b853a5767bbd8b1a3defe5ce31effda:.github/workflows/ci.yml:generic-api-key:19

@@ -28,7 +28,9 @@ test.describe('Infinite scroll collections', () => {
     const page = await newSignedInPage(browser, 'owner');
     try {
       await page.goto('/app/timeline');
-      await expect(page.getByRole('link', { name: 'Moments' })).toBeVisible();
+      await expect(
+        page.getByRole('button', { name: 'Moments, grouped related activity', pressed: true }),
+      ).toBeVisible();
       await expect(page.getByRole('searchbox', { name: 'Search timeline' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Filters' })).toBeVisible();
       await expect(page.getByText(/\d+ loaded/i)).toHaveCount(0);

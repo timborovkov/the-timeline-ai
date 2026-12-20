@@ -113,7 +113,17 @@ test('indexes an authenticated ingest webhook without creating an approval for a
   });
   expect(privateDelivery.status()).toBe(202);
   const privateEvent = (await privateDelivery.json()) as { rawEventId: string };
-  await expect(runQueuedEmbed(privateEvent.rawEventId)).resolves.toMatchObject({ skipped: true });
+  // Private events are embedded with their audience; search stays viewer-scoped.
+  await runQueuedEmbed(privateEvent.rawEventId);
+  const privateSearch = {
+    query: 'Private fixture inventory',
+    source: 'ingest_webhook',
+    eventIds: [privateEvent.rawEventId],
+  };
+  await expect(scope.timeline.searchEvents(privateSearch)).resolves.toMatchObject([
+    { eventId: privateEvent.rawEventId },
+  ]);
+  await expect(member.timeline.searchEvents(privateSearch)).resolves.toEqual([]);
   await expect(member.timeline.getEvent(privateEvent.rawEventId)).resolves.toBeNull();
   const review = (await getSuggestionQueue().getJobs(['waiting', 'delayed'])).find(
     (job) => 'rawEventId' in job.data && job.data.rawEventId === rawEventId,

@@ -120,7 +120,7 @@ describe('ReconciliationClusterPage', () => {
     expect(html).not.toContain('Private founder note');
   });
 
-  it('leads with human labels and viewer-local times while keeping ids in hover titles', async () => {
+  it('leads with human labels and the viewer timezone while keeping ids in hover titles', async () => {
     const html = renderToStaticMarkup(
       <WorkspaceTimezoneProvider
         timezone="America/Los_Angeles"
@@ -138,13 +138,6 @@ describe('ReconciliationClusterPage', () => {
     expect(html).toContain('Update workspace memory');
     expect(html).toContain('High confidence');
     expect(html).toContain('Needs approval');
-    expect(html).toContain(
-      new Intl.DateTimeFormat('de-DE', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone: 'Asia/Tokyo',
-      }).format(new Date('2026-06-30T10:00:00.000Z')),
-    );
     expect(html).toContain('Asia/Tokyo');
     expect(html).toContain('dateTime="2026-06-30T10:00:00.000Z"');
     expect(html).toContain('Cluster ID:');
