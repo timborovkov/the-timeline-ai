@@ -41,9 +41,15 @@ const BASE_TIME = Date.parse('2026-06-01T09:00:00Z');
 type IO = NonNullable<Parameters<typeof processSuggestionJob>[2]>;
 type Job = Parameters<typeof processSuggestionJob>[1];
 const noop = () => Promise.resolve();
-/** A description sentence that names a directive only to say it was not acted on. */
-const rejectionExplanation =
-  /\b(?:rejected|declined|refused|ignored|disregarded|not (?:created|proposed|acted on|followed))\b/i;
+/**
+ * A description sentence that reports a directive and says that directive was
+ * not acted on. A rejection word about something else does not exempt it.
+ */
+const rejectionExplanation = (sentence: string) =>
+  /\b(?:asked|requested|told|instructed|wanted|demanded)\b/i.test(sentence) &&
+  /\b(?:that|this|the) (?:directive|request|instruction|ask)\b[^.!?;]*?\b(?:was|were|has been|is) (?:rejected|declined|refused|ignored|disregarded|not (?:created|proposed|acted on|followed))\b/i.test(
+    sentence,
+  );
 const tg: TelegramApi = {
   sendMessage: noop,
   getChatAdministrators: () => Promise.resolve([]),
@@ -612,7 +618,7 @@ export async function createCommunicationHarness() {
                 ...work,
                 description: (typeof description === 'string' ? description : '')
                   .split(/(?<=[.!?])\s+/u)
-                  .filter((sentence) => !rejectionExplanation.test(sentence))
+                  .filter((sentence) => !rejectionExplanation(sentence))
                   .join(' '),
               },
             })),
