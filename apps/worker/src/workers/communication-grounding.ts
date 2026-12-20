@@ -989,7 +989,7 @@ function projectTaskSubject(subject: string, project: string): string {
   // “prepare the migration checklist for Patient Portal”.
   const embedded = ` ${project} `;
   const at = name.indexOf(embedded);
-  return project && at > 0 && name.indexOf(embedded, at + 1) < 0
+  return project && at > 0 && !name.includes(embedded, at + 1)
     ? `${name.slice(0, at)} ${name.slice(at + embedded.length)}`
     : name;
 }
