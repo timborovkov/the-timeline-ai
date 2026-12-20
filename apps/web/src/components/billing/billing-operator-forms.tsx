@@ -1,6 +1,6 @@
 import type { teamBillingAccounts } from '@timeline/db';
 import { formatUsdFromCents, usdCentsFromEurCents } from '@timeline/shared/billing/catalog';
-import { spendCapStoredInUsd, spendCapUsdCents } from '@timeline/shared/billing/operator';
+import { spendCapUsdCents } from '@timeline/shared/billing/operator';
 
 import {
   assignCompedPlanAction,
@@ -26,13 +26,20 @@ type OperatorAccount = Pick<
   'arrangement' | 'planId' | 'spendCapCents' | 'billingState' | 'compExpiresAt' | 'teamSeatTerms'
 >;
 
+interface OperatorAuditSnapshot {
+  arrangement: string;
+  planId: string;
+  spendCapCents: number;
+  spendCapCurrency?: 'EUR' | 'USD';
+}
+
 interface OperatorAuditEntry {
   id: string;
   action: string;
   actorEmail: string;
   createdAt: Date;
-  before: { arrangement: string; planId: string; spendCapCents: number };
-  after: { arrangement: string; planId: string; spendCapCents: number };
+  before: OperatorAuditSnapshot;
+  after: OperatorAuditSnapshot;
 }
 
 function OperatorTeamSummary(props: {
@@ -261,16 +268,16 @@ function OperatorDiscountForm(props: { teamId: string; account: OperatorAccount 
   );
 }
 
-function auditCap(snapshot: OperatorAuditEntry['before'], seatPricedNow: boolean): string {
-  // Snapshots do not record seat pricing; a standard Team snapshot follows the account today.
-  const usd =
-    seatPricedNow && snapshot.arrangement === 'standard' && snapshot.planId === 'team'
-      ? snapshot.spendCapCents
-      : usdCentsFromEurCents(snapshot.spendCapCents);
-  return formatUsdFromCents(Math.round(usd));
+function auditCap(snapshot: OperatorAuditSnapshot): string {
+  if (snapshot.spendCapCurrency === 'USD') return formatUsdFromCents(snapshot.spendCapCents);
+  if (snapshot.spendCapCurrency === 'EUR') {
+    return formatUsdFromCents(Math.round(usdCentsFromEurCents(snapshot.spendCapCents)));
+  }
+  // Older entries did not record the cap currency; the account today cannot tell it either.
+  return `${(snapshot.spendCapCents / 100).toFixed(2)} (currency not recorded)`;
 }
 
-function OperatorAuditList(props: { audit: OperatorAuditEntry[]; seatPriced: boolean }) {
+function OperatorAuditList(props: { audit: OperatorAuditEntry[] }) {
   return (
     <SettingsSection title="Audit log">
       {props.audit.length === 0 ? (
@@ -284,9 +291,8 @@ function OperatorAuditList(props: { audit: OperatorAuditEntry[]; seatPriced: boo
               </p>
               <p className="font-mono text-xs text-fg-muted">{entry.createdAt.toISOString()}</p>
               <p className="mt-1 font-mono text-xs text-fg-muted">
-                {entry.before.arrangement}/{entry.before.planId}/
-                {auditCap(entry.before, props.seatPriced)} → {entry.after.arrangement}/
-                {entry.after.planId}/{auditCap(entry.after, props.seatPriced)}
+                {entry.before.arrangement}/{entry.before.planId}/{auditCap(entry.before)} →{' '}
+                {entry.after.arrangement}/{entry.after.planId}/{auditCap(entry.after)}
               </p>
             </li>
           ))}
@@ -308,7 +314,7 @@ export function BillingOperatorTeamPanel(props: {
       <OperatorPriceForm teamId={props.team.id} />
       <OperatorEnterpriseForm teamId={props.team.id} />
       <OperatorDiscountForm teamId={props.team.id} account={props.account} />
-      <OperatorAuditList audit={props.audit} seatPriced={spendCapStoredInUsd(props.account)} />
+      <OperatorAuditList audit={props.audit} />
     </>
   );
 }
