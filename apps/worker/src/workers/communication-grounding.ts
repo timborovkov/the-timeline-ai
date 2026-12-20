@@ -3122,8 +3122,8 @@ export function groundCommunicationBundles<T extends Item>(args: {
         )
           delete payload.dueAt;
         // Store the instant in UTC: the previous approval reader rejects numeric offsets.
-        if (typeof payload.dueAt === 'string')
-          payload.dueAt = new Date(Date.parse(payload.dueAt)).toISOString();
+        const dueInstant = typeof payload.dueAt === 'string' ? Date.parse(payload.dueAt) : NaN;
+        if (Number.isFinite(dueInstant)) payload.dueAt = new Date(dueInstant).toISOString();
         const plannedValue = payload.plannedDate;
         const plannedDate = has('plannedDate', plannedValue === null ? 'unset' : plannedValue);
         if (

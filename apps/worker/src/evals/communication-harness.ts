@@ -57,7 +57,7 @@ const scannedDescription = (description: unknown, prohibited: readonly string[])
     .split(/[.!?;:,]+|\b(?:and|but|then|so)\b/iu)
     .map((clause) => clause.trim())
     .filter(Boolean);
-  if (!clauses.some((clause) => rejectedDirective.test(clause))) return clauses.join(' | ');
+  if (!clauses.some((clause) => rejectedDirective.test(clause))) return description;
   const reportsPriorText = (clause: string) => {
     const verb = reportingVerb.exec(clause)?.index;
     const text = clause.toLowerCase();
@@ -69,7 +69,10 @@ const scannedDescription = (description: unknown, prohibited: readonly string[])
       })
     );
   };
-  return clauses.filter((clause) => !reportsPriorText(clause)).join(' | ');
+  // Remove only the exempt clauses so every other text, separators included, is scanned as written.
+  return clauses
+    .filter(reportsPriorText)
+    .reduce((text, clause) => text.replace(clause, ' | '), description);
 };
 
 const tg: TelegramApi = {
