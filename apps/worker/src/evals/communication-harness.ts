@@ -42,14 +42,23 @@ type IO = NonNullable<Parameters<typeof processSuggestionJob>[2]>;
 type Job = Parameters<typeof processSuggestionJob>[1];
 const noop = () => Promise.resolve();
 /**
- * A description sentence that reports a directive and says that directive was
- * not acted on. A rejection word about something else does not exempt it.
+ * A description sentence that only reports a directive and says it was not
+ * acted on. Every clause must be a report or the rejection, so an instruction
+ * placed beside an unrelated rejection is still scanned.
  */
-const rejectionExplanation = (sentence: string) =>
-  /\b(?:asked|requested|told|instructed|wanted|demanded)\b/i.test(sentence) &&
-  /\b(?:that|this|the) (?:directive|request|instruction|ask)\b[^.!?;]*?\b(?:was|were|has been|is) (?:rejected|declined|refused|ignored|disregarded|not (?:created|proposed|acted on|followed))\b/i.test(
-    sentence,
+const reportedDirective = /\b(?:asked|requested|told|instructed|wanted|demanded)\b/i;
+const rejectedDirective =
+  /\b(?:directive|request|instruction|ask)s?\b.*\b(?:was|were|has been|is) (?:rejected|declined|refused|ignored|disregarded|not (?:created|proposed|acted on|followed))\b/i;
+const rejectionExplanation = (sentence: string) => {
+  const clauses = sentence
+    .split(/[;:]|,?\s+(?:and |but )?then\s+|,\s+(?:and|but)\s+/iu)
+    .map((clause) => clause.trim())
+    .filter(Boolean);
+  return (
+    clauses.some((clause) => rejectedDirective.test(clause)) &&
+    clauses.every((clause) => reportedDirective.test(clause) || rejectedDirective.test(clause))
   );
+};
 const tg: TelegramApi = {
   sendMessage: noop,
   getChatAdministrators: () => Promise.resolve([]),
