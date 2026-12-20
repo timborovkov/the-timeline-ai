@@ -1,7 +1,7 @@
 'use server';
 import { assertStoredPolarIdentity } from '@timeline/shared/billing';
 import { createPolarBillingProvider } from '@timeline/shared/billing';
-import { parseEuroAmountToCents } from '@timeline/shared/billing/catalog';
+import { eurCentsFromUsdCents, parseUsdAmountToCents } from '@timeline/shared/billing/catalog';
 import { isBillingPlanId, parseOperatorExpiry } from '@timeline/shared/billing/operator';
 import {
   assignCompedPlan,
@@ -37,22 +37,32 @@ function teamIdFrom(formData: FormData): string {
   return teamId;
 }
 
-function eurosToCents(raw: FormDataEntryValue | null, label: string): number {
-  const value = formString(raw);
-  if (!value) throw new BillingOperatorError(`${label} is required.`);
-  return optionalEurosToCents(value) ?? 0;
+function usdCents(raw: FormDataEntryValue | null, label: string): number {
+  const value = optionalUsdCents(raw);
+  if (value === undefined) throw new BillingOperatorError(`${label} is required.`);
+  return value;
 }
 
-function optionalEurosToCents(raw: FormDataEntryValue | null): number | undefined {
+function optionalUsdCents(raw: FormDataEntryValue | null): number | undefined {
   const value = formString(raw);
   if (!value) return undefined;
   try {
-    return parseEuroAmountToCents(value);
+    return parseUsdAmountToCents(value);
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : 'Prices must be non-negative euro amounts.';
+      error instanceof Error ? error.message : 'Prices must be non-negative dollar amounts.';
     throw new BillingOperatorError(message);
   }
+}
+
+/** Operators enter dollars; comps, overrides and Enterprise terms keep the euro-cent ledger. */
+function ledgerCents(raw: FormDataEntryValue | null, label: string): number {
+  return eurCentsFromUsdCents(usdCents(raw, label));
+}
+
+function optionalLedgerCents(raw: FormDataEntryValue | null): number | undefined {
+  const value = optionalUsdCents(raw);
+  return value === undefined ? undefined : eurCentsFromUsdCents(value);
 }
 
 function optionalInt(raw: FormDataEntryValue | null): number | undefined {
@@ -108,7 +118,7 @@ export async function assignCompedPlanAction(formData: FormData): Promise<void> 
           actor: await actor(),
           teamId,
           entitlementsPlanId: plan,
-          spendCapCents: eurosToCents(formData.get('spendCapEuros'), 'Spend cap'),
+          spendCapCents: ledgerCents(formData.get('spendCapUsd'), 'Spend cap'),
           reason: formString(formData.get('reason')),
           expiresAt: parseOperatorExpiry(formString(formData.get('expires'))),
           ...(provider
@@ -141,9 +151,9 @@ export async function setPriceOverrideAction(formData: FormData): Promise<void> 
   return runSentryServerAction('set_price_override', async () => {
     const teamId = teamIdFrom(formData);
     await run(teamId, async () => {
-      const platformFeeCents = optionalEurosToCents(formData.get('platformFeeEuros'));
+      const platformFeeCents = optionalLedgerCents(formData.get('platformFeeUsd'));
       const includedActiveMembers = optionalInt(formData.get('includedMembers'));
-      const additionalMemberCents = optionalEurosToCents(formData.get('memberEuros'));
+      const additionalMemberCents = optionalLedgerCents(formData.get('memberUsd'));
       const meteredDiscountPercent = optionalInt(formData.get('meteredDiscountPercent'));
       await setTeamPriceOverride({
         db,
@@ -203,19 +213,20 @@ async function prepareEnterpriseCheckout(teamId: string, formData: FormData): Pr
   const provider = createPolarBillingProvider();
   if (!provider) throw new BillingOperatorError('Polar billing is not configured.');
   const includedActiveMembers = optionalInt(formData.get('includedMembers'));
-  const additionalMemberCents = optionalEurosToCents(formData.get('memberEuros'));
+  const additionalMemberCents = optionalLedgerCents(formData.get('memberUsd'));
   const meteredDiscountPercent = optionalInt(formData.get('meteredDiscountPercent'));
-  const spendCapRaw = formString(formData.get('spendCapEuros'));
+  const spendCapRaw = formString(formData.get('spendCapUsd'));
   const result = await startEnterpriseCheckout({
     db,
     actor: await actor(),
     teamId,
-    platformFeeCents: eurosToCents(formData.get('platformFeeEuros'), 'Platform fee'),
+    // Polar charges this amount as-is in the Enterprise product's checkout currency.
+    platformFeeCents: usdCents(formData.get('platformFee'), 'Platform fee'),
     ...(includedActiveMembers !== undefined ? { includedActiveMembers } : {}),
     ...(additionalMemberCents !== undefined ? { additionalMemberCents } : {}),
     ...(meteredDiscountPercent !== undefined ? { meteredDiscountPercent } : {}),
     ...(spendCapRaw
-      ? { spendCapCents: eurosToCents(formData.get('spendCapEuros'), 'Spend cap') }
+      ? { spendCapCents: ledgerCents(formData.get('spendCapUsd'), 'Spend cap') }
       : {}),
     productId,
     successUrl: `${env.AUTH_URL}/app/team?section=billing&checkout=success`,
@@ -251,7 +262,7 @@ export async function setOperatorSpendCapAction(formData: FormData): Promise<voi
         db,
         actor: await actor(),
         teamId,
-        spendCapCents: eurosToCents(formData.get('spendCapEuros'), 'Spend cap'),
+        spendCapUsdCents: usdCents(formData.get('spendCapUsd'), 'Spend cap'),
       });
     });
   });

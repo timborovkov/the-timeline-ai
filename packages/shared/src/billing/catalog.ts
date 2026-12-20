@@ -237,16 +237,25 @@ export function formatUsdFromCents(cents: number): string {
   return (cents % 100 === 0 ? USD_INTEGER : USD_CENTS).format(cents / 100);
 }
 
-const EURO_AMOUNT_RE = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/u;
+const AMOUNT_RE = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/u;
 
 /**
  * Parse a non-negative euro amount into integer cents.
  * Rejects extra decimal places and binary-float inputs such as 1.005.
  */
 export function parseEuroAmountToCents(raw: string): number {
+  return parseAmountToCents(raw, 'euro');
+}
+
+/** Parse a non-negative dollar amount, as people enter it, into integer USD cents. */
+export function parseUsdAmountToCents(raw: string): number {
+  return parseAmountToCents(raw, 'dollar');
+}
+
+function parseAmountToCents(raw: string, unit: 'euro' | 'dollar'): number {
   const value = raw.trim();
-  if (!EURO_AMOUNT_RE.test(value)) {
-    throw new Error('Enter a non-negative euro amount with at most two decimal places.');
+  if (!AMOUNT_RE.test(value)) {
+    throw new Error(`Enter a non-negative ${unit} amount with at most two decimal places.`);
   }
   const [whole, frac = ''] = value.split('.');
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
