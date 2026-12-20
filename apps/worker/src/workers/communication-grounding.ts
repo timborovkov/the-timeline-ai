@@ -3467,13 +3467,12 @@ export function groundCommunicationBundles<T extends Item>(args: {
       // update whose real change failed verification survives as a no-op duplicate.
       if (operation === 'update' && item.targetId) {
         const target = args.objects?.find((object) => object.id === item.targetId);
-        for (const key of ['canonicalName', 'name'] as const)
-          if (
-            typeof payload[key] === 'string' &&
-            target?.name &&
-            normalize(payload[key]) === normalize(target.name)
-          )
-            delete payload[key];
+        const restates = (value: unknown) =>
+          typeof value === 'string' &&
+          !!target?.name &&
+          normalize(value) === normalize(target.name);
+        if (restates(payload.canonicalName)) delete payload.canonicalName;
+        if (restates(payload.name)) delete payload.name;
       }
       if (operation === 'update' && Object.keys(payload).length === 0) return [];
       return [{ ...item, operation, proposedPayload: payload }];
