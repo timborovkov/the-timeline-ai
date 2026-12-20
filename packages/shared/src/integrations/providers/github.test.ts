@@ -1565,8 +1565,12 @@ describe('githubProvider.handleWebhook', () => {
 });
 
 describe('githubProvider.backfill', () => {
-  beforeEach(() => setSystemTime(new Date('2026-06-25T12:00:00.000Z')));
-  afterEach(() => setSystemTime());
+  beforeEach(() => {
+    setSystemTime(new Date('2026-06-25T12:00:00.000Z'));
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {
@@ -1768,8 +1772,12 @@ describe('githubProvider.backfill', () => {
 });
 
 describe('githubProvider selected-repository conversation sync', () => {
-  beforeEach(() => setSystemTime(new Date('2026-06-25T12:00:00.000Z')));
-  afterEach(() => setSystemTime());
+  beforeEach(() => {
+    setSystemTime(new Date('2026-06-25T12:00:00.000Z'));
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {
@@ -1978,8 +1986,12 @@ describe('githubProvider selected-repository conversation sync', () => {
 });
 
 describe('githubProvider.incrementalSync', () => {
-  beforeEach(() => setSystemTime(new Date('2026-06-25T12:00:00.000Z')));
-  afterEach(() => setSystemTime());
+  beforeEach(() => {
+    setSystemTime(new Date('2026-06-25T12:00:00.000Z'));
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {
