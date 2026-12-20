@@ -1422,6 +1422,10 @@ export async function flushDeferredEmailEnrichment(
             sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${stamp}::jsonb`,
           })
           .where(eq(rawEvents.id, row.id));
+        // Metering refuses for the whole workspace, so its other rows would be
+        // refused too. Leave them for the next flush instead of metering each.
+        usage.markPaused(row.teamId);
+        progressed = true;
         continue;
       }
       const outcomes = await enqueueRawEventEnrichment(

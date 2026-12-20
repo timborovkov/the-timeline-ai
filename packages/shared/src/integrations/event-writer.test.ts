@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer';
 import { PGlite } from '@electric-sql/pglite';
 import { expect, vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 await vi.mock(
@@ -2595,6 +2595,55 @@ describe('writeIntegrationEvents visibility', () => {
     expect(enqueueExtractJob).not.toHaveBeenCalled();
     const [cleared] = await db.select().from(rawEvents).where(eq(rawEvents.id, eventId));
     expect(cleared?.sourceMetadata).toMatchObject({ billing_enrichment_deferred: false });
+  });
+
+  it('meters a refused workspace once per flush instead of once per deferred row', async () => {
+    await insertRestrictedFreeBillingAccount({ db: db as never, teamId: TEAM_ID });
+    const [integration] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        connectedByUserId: USER_ID,
+        provider: 'github',
+        displayName: 'GitHub',
+        externalAccountId: 'acct-refused-backlog',
+        visibilityDefault: 'team',
+      })
+      .returning();
+    if (!integration) throw new Error('integration insert failed');
+    const eventIds = await writeIntegrationEvents({
+      db: db as never,
+      integration,
+      events: [1, 2, 3].map((n) => ({
+        dedupKey: `github:refused-backlog:${n}`,
+        provider: 'github',
+        externalObjectId: `repo#refused-backlog-${n}`,
+        eventType: 'issue.opened',
+        occurredAt: new Date(`2026-05-27T09:0${n}:00Z`),
+        contentText: `Deferred while metering is refused ${n}`,
+      })),
+    });
+    expect(eventIds).toHaveLength(3);
+    // Usage is available again, but this month's Free source capacity is used
+    // up, so metering refuses every accepted source in the workspace.
+    await pg.exec(`
+      UPDATE team_billing_accounts
+      SET billing_state = 'free', spend_cap_cents = 0
+      WHERE team_id = '${TEAM_ID}';
+      INSERT INTO billing_usage_counters (team_id, period_ym, meter_id, native_units)
+      VALUES ('${TEAM_ID}', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM'), 'accepted_sources', 1000);
+    `);
+
+    expect(await flushDeferredAcceptedSourceEnrichment(db as never)).toBe(0);
+    const rows = await db.select().from(rawEvents).where(inArray(rawEvents.id, eventIds));
+    for (const row of rows) {
+      expect(row.sourceMetadata).toMatchObject({ billing_enrichment_deferred: true });
+    }
+    const checked = rows.filter(
+      (row) =>
+        (row.sourceMetadata as Record<string, unknown> | null)?.billing_enrichment_checked_at,
+    );
+    expect(checked).toHaveLength(1);
   });
 
   it('keeps accepted-source enrichment deferred while AI usage is paused, then releases it', async () => {
