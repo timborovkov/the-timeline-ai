@@ -2646,6 +2646,68 @@ describe('writeIntegrationEvents visibility', () => {
     expect(checked).toHaveLength(1);
   });
 
+  it('retries an already-metered row after a newer row in its workspace is refused', async () => {
+    await insertRestrictedFreeBillingAccount({ db: db as never, teamId: TEAM_ID });
+    const [integration] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        connectedByUserId: USER_ID,
+        provider: 'github',
+        displayName: 'GitHub',
+        externalAccountId: 'acct-metered-retry',
+        visibilityDefault: 'team',
+      })
+      .returning();
+    if (!integration) throw new Error('integration insert failed');
+    const event = (n: number) => ({
+      dedupKey: `github:metered-retry:${n}`,
+      provider: 'github',
+      externalObjectId: `repo#metered-retry-${n}`,
+      eventType: 'issue.opened',
+      occurredAt: new Date(`2026-05-27T09:0${n}:00Z`),
+      contentText: `Deferred source ${n}`,
+    });
+    const [meteredId] = await writeIntegrationEvents({
+      db: db as never,
+      integration,
+      events: [event(1)],
+    });
+    if (!meteredId) throw new Error('event insert failed');
+    await pg.exec(`
+      UPDATE team_billing_accounts
+      SET billing_state = 'free', spend_cap_cents = 0
+      WHERE team_id = '${TEAM_ID}';
+    `);
+    // Metering succeeds, then the enqueue fails: the row stays deferred but is paid for.
+    vi.mocked(enqueueEmbedJob).mockRejectedValueOnce(new Error('redis down'));
+    expect(await flushDeferredAcceptedSourceEnrichment(db as never)).toBe(0);
+
+    // The month's source capacity then runs out and a newer source is refused.
+    await pg.exec(`
+      UPDATE billing_usage_counters SET native_units = 1000
+      WHERE team_id = '${TEAM_ID}' AND meter_id = 'accepted_sources';
+      UPDATE team_billing_accounts SET billing_state = 'restricted'
+      WHERE team_id = '${TEAM_ID}';
+    `);
+    const [refusedId] = await writeIntegrationEvents({
+      db: db as never,
+      integration,
+      events: [event(2)],
+    });
+    if (!refusedId) throw new Error('event insert failed');
+    await pg.exec(`
+      UPDATE team_billing_accounts SET billing_state = 'free'
+      WHERE team_id = '${TEAM_ID}';
+    `);
+
+    expect(await flushDeferredAcceptedSourceEnrichment(db as never)).toBe(1);
+    const [metered] = await db.select().from(rawEvents).where(eq(rawEvents.id, meteredId));
+    expect(metered?.sourceMetadata).toMatchObject({ billing_enrichment_deferred: false });
+    const [refused] = await db.select().from(rawEvents).where(eq(rawEvents.id, refusedId));
+    expect(refused?.sourceMetadata).toMatchObject({ billing_enrichment_deferred: true });
+  });
+
   it('keeps accepted-source enrichment deferred while AI usage is paused, then releases it', async () => {
     await insertRestrictedFreeBillingAccount({ db: db as never, teamId: TEAM_ID });
     const [integration] = await db

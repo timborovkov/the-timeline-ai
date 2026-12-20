@@ -40,6 +40,9 @@ import { activeWorkspaceCondition, principalIsActive } from '#src/platform-admin
 import {
   BILLING_ENRICHMENT_CHECKED_AT,
   BILLING_ENRICHMENT_DEFERRED,
+  BILLING_ENRICHMENT_METERED_AT,
+  deferredFlushRefusedTeamFilter,
+  isBillingEnrichmentMetered,
 } from '#src/raw-events/billing-deferral.js';
 import {
   enqueueEnrichmentStage,
@@ -1354,6 +1357,7 @@ export async function flushDeferredEmailEnrichment(
   // then has its enrichment refused. It stays deferred, untouched, and is
   // released on the first flush after usage returns.
   const usage = createCostBearingPauseReader(db);
+  const refusedTeamIds = new Set<string>();
   while (flushed < limit && scanned < maxScan) {
     const paused = usage.pausedTeamIds();
     const rows = await db
@@ -1375,6 +1379,7 @@ export async function flushDeferredEmailEnrichment(
           sql`${rawEvents.sourceMetadata}->>'billing_enrichment_deferred' = 'true'`,
           sql`COALESCE(${rawEvents.sourceMetadata}->>'deleted', 'false') <> 'true'`,
           paused.length > 0 ? notInArray(rawEvents.teamId, paused) : undefined,
+          deferredFlushRefusedTeamFilter(refusedTeamIds),
         ),
       )
       .orderBy(
@@ -1388,6 +1393,10 @@ export async function flushDeferredEmailEnrichment(
       scanned += 1;
       if (await usage.isPaused(row.teamId)) {
         // The next page leaves this workspace out.
+        progressed = true;
+        continue;
+      }
+      if (refusedTeamIds.has(row.teamId) && !isBillingEnrichmentMetered(row.sourceMetadata)) {
         progressed = true;
         continue;
       }
@@ -1422,9 +1431,9 @@ export async function flushDeferredEmailEnrichment(
             sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${stamp}::jsonb`,
           })
           .where(eq(rawEvents.id, row.id));
-        // Metering refuses for the whole workspace, so its other rows would be
-        // refused too. Leave them for the next flush instead of metering each.
-        usage.markPaused(row.teamId);
+        // Metering refuses new operations for the whole workspace, so its other
+        // unmetered rows would be refused too. Leave them for the next flush.
+        refusedTeamIds.add(row.teamId);
         progressed = true;
         continue;
       }
@@ -1445,6 +1454,7 @@ export async function flushDeferredEmailEnrichment(
       if (Object.values(outcomes).includes('failed')) {
         const stamp = JSON.stringify({
           [BILLING_ENRICHMENT_CHECKED_AT]: new Date().toISOString(),
+          [BILLING_ENRICHMENT_METERED_AT]: new Date().toISOString(),
         });
         await db
           .update(rawEvents)
@@ -1510,6 +1520,7 @@ export async function flushDeferredEmailEnrichment(
       if (attachmentRecoveryIncomplete || !attachmentsLinked) {
         const stamp = JSON.stringify({
           [BILLING_ENRICHMENT_CHECKED_AT]: new Date().toISOString(),
+          [BILLING_ENRICHMENT_METERED_AT]: new Date().toISOString(),
         });
         await db
           .update(rawEvents)
