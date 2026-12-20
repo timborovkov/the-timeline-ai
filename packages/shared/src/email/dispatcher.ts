@@ -9,7 +9,7 @@ import {
   teams,
   users,
 } from '@timeline/db';
-import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 
 import { assertTeamWriteCapacity } from '#src/billing/capacity.js';
 import { BillingAdmissionError } from '#src/billing/errors.js';
@@ -40,9 +40,6 @@ import { activeWorkspaceCondition, principalIsActive } from '#src/platform-admin
 import {
   BILLING_ENRICHMENT_CHECKED_AT,
   BILLING_ENRICHMENT_DEFERRED,
-  BILLING_ENRICHMENT_METERED_AT,
-  deferredFlushRefusedTeamFilter,
-  isBillingEnrichmentMetered,
 } from '#src/raw-events/billing-deferral.js';
 import {
   enqueueEnrichmentStage,
@@ -1358,6 +1355,16 @@ export async function flushDeferredEmailEnrichment(
   // released on the first flush after usage returns.
   const usage = createCostBearingPauseReader(db);
   const refusedTeamIds = new Set<string>();
+  // Billing accepts an operation it already settled before it checks its
+  // allowance, so a refused workspace's already-metered messages (metered, then a
+  // release step failed) are still retried in this flush.
+  // Drizzle leaves selected columns unqualified, which inside this subquery
+  // would resolve to the ledger's own columns, so both tables are named outright.
+  const alreadyMetered = sql<boolean>`EXISTS (
+    SELECT 1 FROM "billing_usage_ledger"
+    WHERE "billing_usage_ledger"."team_id" = "raw_events"."team_id"
+      AND "billing_usage_ledger"."operation_id" = 'email_in:' || ("raw_events"."source_metadata" ->> 'message_id')
+  )`;
   while (flushed < limit && scanned < maxScan) {
     const paused = usage.pausedTeamIds();
     const rows = await db
@@ -1369,6 +1376,7 @@ export async function flushDeferredEmailEnrichment(
         visibility: rawEvents.visibility,
         visibilityOwnerUserId: rawEvents.visibilityOwnerUserId,
         sourceMetadata: rawEvents.sourceMetadata,
+        alreadyMetered,
       })
       .from(rawEvents)
       .where(
@@ -1379,7 +1387,9 @@ export async function flushDeferredEmailEnrichment(
           sql`${rawEvents.sourceMetadata}->>'billing_enrichment_deferred' = 'true'`,
           sql`COALESCE(${rawEvents.sourceMetadata}->>'deleted', 'false') <> 'true'`,
           paused.length > 0 ? notInArray(rawEvents.teamId, paused) : undefined,
-          deferredFlushRefusedTeamFilter(refusedTeamIds),
+          refusedTeamIds.size > 0
+            ? or(notInArray(rawEvents.teamId, [...refusedTeamIds]), alreadyMetered)
+            : undefined,
         ),
       )
       .orderBy(
@@ -1396,7 +1406,7 @@ export async function flushDeferredEmailEnrichment(
         progressed = true;
         continue;
       }
-      if (refusedTeamIds.has(row.teamId) && !isBillingEnrichmentMetered(row.sourceMetadata)) {
+      if (refusedTeamIds.has(row.teamId) && !row.alreadyMetered) {
         progressed = true;
         continue;
       }
@@ -1454,7 +1464,6 @@ export async function flushDeferredEmailEnrichment(
       if (Object.values(outcomes).includes('failed')) {
         const stamp = JSON.stringify({
           [BILLING_ENRICHMENT_CHECKED_AT]: new Date().toISOString(),
-          [BILLING_ENRICHMENT_METERED_AT]: new Date().toISOString(),
         });
         await db
           .update(rawEvents)
@@ -1520,7 +1529,6 @@ export async function flushDeferredEmailEnrichment(
       if (attachmentRecoveryIncomplete || !attachmentsLinked) {
         const stamp = JSON.stringify({
           [BILLING_ENRICHMENT_CHECKED_AT]: new Date().toISOString(),
-          [BILLING_ENRICHMENT_METERED_AT]: new Date().toISOString(),
         });
         await db
           .update(rawEvents)
