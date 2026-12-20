@@ -17,6 +17,7 @@ import {
   readOperatorBillingAccount,
   assignCompedPlan,
   clearCompedPlan,
+  listBillingOperatorAudit,
   clearTeamPriceOverride,
   setOperatorSpendCap,
   setTeamPolarDiscount,
@@ -465,6 +466,10 @@ describe('billing operator store', () => {
     );
     await setOperatorSpendCap({ db, actor, teamId: TEAM_ID, spendCapUsdCents: 2_000 });
     expect(await readCap()).toBe(2_000);
+
+    const [latest, first] = await listBillingOperatorAudit({ db, actor, teamId: TEAM_ID });
+    expect(first?.after).toMatchObject({ spendCapCents: 1_840, spendCapCurrency: 'EUR' });
+    expect(latest?.after).toMatchObject({ spendCapCents: 2_000, spendCapCurrency: 'USD' });
   });
 
   it('rejects a Polar discount id with unexpected characters', async () => {

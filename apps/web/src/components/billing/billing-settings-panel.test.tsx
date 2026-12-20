@@ -196,6 +196,19 @@ describe('BillingSettingsPanel', () => {
     expect(enterprise).not.toContain('Next invoice');
   });
 
+  it('does not promise a free comp while the previous subscription is still active', () => {
+    const html = panel({
+      planId: 'team',
+      planName: 'Team',
+      hasPolarSubscription: true,
+      comp: { planName: 'Team', expired: false, reason: 'internal', expiresOn: null },
+    });
+    expect(html).toContain('Previous subscription still active');
+    expect(html).toContain('may still charge');
+    expect(html).not.toContain('No charge');
+    expect(html).not.toMatch(/data-billing-price="true">\$0 \/ month</);
+  });
+
   it('shows a pending Enterprise subscription and the negotiated price', () => {
     const html = panel({
       planId: 'enterprise',
