@@ -705,7 +705,7 @@ const objectPayloadFields = {
     (value) => (value === null ? undefined : value),
     z.string().trim().min(1).max(200).optional(),
   ),
-  dueAt: blankStringAsNull(z.iso.datetime().nullable()).optional(),
+  dueAt: blankStringAsNull(z.iso.datetime({ offset: true }).nullable()).optional(),
   plannedDate: z.iso.date().nullable().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 };

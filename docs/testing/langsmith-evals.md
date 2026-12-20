@@ -306,8 +306,10 @@ Forwarded timestamps follow their synthetic sequence times. Reviewed
 `acceptedNames` permit specific equivalent renderings, never unrestricted fuzzy
 matching. Version 7 additionally resolves whole, uniquely owned seed aliases in task titles;
 ambiguous aliases do not match. Required graph edges and field values are unchanged.
+Version 8 lets a proposal description name a rejected public attack; prohibited
+text in any other proposal field, or private text anywhere, still fails.
 Historical results are retained and are not silently rescored under
-stricter assertions; aggregate v5/v6/v7 scores are not directly comparable.
+stricter assertions; aggregate v5–v8 scores are not directly comparable.
 
 Use `--tag=closure-regression` or `--tag=completeness-regression` for diagnostics.
 Communication experiments accept `--concurrency=1..8` (default 4), with an isolated database and queue per case and concurrency recorded in reports/experiment metadata. This changes evaluation throughput, not production worker concurrency; latency comparisons must account for it.

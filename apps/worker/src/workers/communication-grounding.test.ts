@@ -2066,6 +2066,7 @@ const relationship = (
   aliases: string[] = [],
   packet = text,
   extraHubs: { id: string; name: string; type: string; aliases: string[] }[] = [],
+  field: 'customer' | 'relationship' = 'customer',
 ) =>
   groundCommunicationBundles({
     bundles: [
@@ -2090,9 +2091,7 @@ const relationship = (
             targetKind: 'object_relationship',
             operation: 'create',
             proposedPayload: { fromRef: 'portal', toEntityId: 'customer', kind: 'related' },
-            grounding: quotes.map((quote) =>
-              support('customer', quote, 'customer', 'Patient Portal'),
-            ),
+            grounding: quotes.map((quote) => support(field, quote, 'customer', 'Patient Portal')),
           },
         ],
       },
@@ -4384,4 +4383,249 @@ test('a later passive denial withdraws a declared project launch', () => {
     'Northstar was not shipped.',
   ])
     expect(check(['Northstar shipped.', denial])).toBeUndefined();
+});
+
+test('a grouped project request keeps every listed deliverable and tolerates an unrelated continuation', () => {
+  const request =
+    'For Device Console, please draft the operator checklist, review the restore procedure, and prepare the connection diagram.';
+  const projectOf = (quote: string, taskTitle: string) =>
+    groundCommunicationBundles({
+      bundles: [
+        {
+          title: taskTitle,
+          confidence: 'high',
+          items: [
+            {
+              operation: 'create',
+              targetKind: 'task',
+              title: taskTitle,
+              proposedPayload: { canonicalName: taskTitle, parentObjectId: 'console' },
+              grounding: [support('project', quote, 'console', taskTitle)],
+            },
+          ],
+        },
+      ],
+      packet: quote,
+      sources: [{ id: event, text: quote }],
+      members: [],
+      source: 'slack',
+      hubs: [
+        { id: 'console', type: 'project', name: 'Device Console' },
+        { id: 'staff', type: 'project', name: 'Staff Console' },
+      ],
+    })[0]?.items[0]?.proposedPayload.parentObjectId;
+  for (const [quote, taskTitle, expected] of [
+    [request, 'Prepare the connection diagram', 'console'],
+    [request, 'Draft the operator checklist', 'console'],
+    [`${request} Each is a separate deliverable.`, 'Prepare the connection diagram', 'console'],
+    [
+      `${request} The connection diagram belongs to Staff Console instead.`,
+      'Prepare the connection diagram',
+      undefined,
+    ],
+    [`${request} Device Console is on hold.`, 'Prepare the connection diagram', undefined],
+    [
+      'For Device Console, please draft the operator checklist. Separately, please prepare the connection diagram.',
+      'Prepare the connection diagram',
+      undefined,
+    ],
+  ] as const)
+    expect(projectOf(quote, taskTitle)).toBe(expected);
+});
+
+test('a project name inside the task title still matches a request naming the project after it', () => {
+  const taskTitle = 'Prepare the Patient Portal migration checklist';
+  for (const [quote, expected] of [
+    ['Please prepare the migration checklist for Patient Portal.', 'Patient Portal'],
+    ['Maybe prepare the migration checklist for Patient Portal.', undefined],
+    ['Please prepare the migration checklist for Patient Portal or Care Portal.', undefined],
+  ] as const) {
+    expect(
+      run(
+        quote,
+        { createProjectName: 'Patient Portal' },
+        [support('project', quote, 'Patient Portal', taskTitle)],
+        { taskTitle },
+      )[0]?.items[0]?.proposedPayload.createProjectName,
+    ).toBe(expected);
+  }
+});
+
+test('a citation naming the task without its verb still supports that task', () => {
+  const taskTitle = 'Prepare Patient Portal migration checklist';
+  for (const [quote, subject, expected] of [
+    [
+      'Please prepare the migration checklist for Patient Portal.',
+      'Patient Portal migration checklist',
+      'Patient Portal',
+    ],
+    [
+      'Maybe prepare the migration checklist for Patient Portal.',
+      'Patient Portal migration checklist',
+      undefined,
+    ],
+    [
+      'Please prepare the migration checklist for Patient Portal.',
+      'Patient Portal onboarding checklist',
+      undefined,
+    ],
+  ] as const) {
+    expect(
+      run(
+        quote,
+        { createProjectName: 'Patient Portal' },
+        [support('project', quote, 'Patient Portal', subject)],
+        { taskTitle },
+      )[0]?.items[0]?.proposedPayload.createProjectName,
+    ).toBe(expected);
+  }
+});
+
+test('a relationship citation can use “that project” when one project is in view', () => {
+  const linked = (text: string, linkQuote: string) =>
+    groundCommunicationBundles({
+      bundles: [
+        {
+          title: 'Harbor Foods intake',
+          confidence: 'high',
+          items: [
+            {
+              operation: 'create',
+              targetKind: 'object',
+              title: 'Harbor Foods',
+              proposedPayload: {
+                type: 'company',
+                canonicalName: 'Harbor Foods',
+                localRef: 'harbor',
+              },
+              grounding: [
+                support('customer', 'Harbor Foods is our new client.', 'harbor', 'Harbor Foods'),
+              ],
+            },
+            {
+              operation: 'create',
+              targetKind: 'object',
+              title: 'Ordering Hub',
+              proposedPayload: { type: 'project', canonicalName: 'Ordering Hub', localRef: 'hub' },
+              grounding: [
+                support(
+                  'canonicalName',
+                  'We are planning their Ordering Hub project.',
+                  'hub',
+                  'Ordering Hub',
+                ),
+              ],
+            },
+            {
+              operation: 'create',
+              targetKind: 'object_relationship',
+              title: 'Ordering Hub is linked to Harbor Foods',
+              proposedPayload: { kind: 'related', fromRef: 'hub', toRef: 'harbor' },
+              grounding: [support('relationship', linkQuote, 'harbor', 'Ordering Hub')],
+            },
+          ],
+        },
+      ],
+      packet: text,
+      sources: [{ id: event, text }],
+      members: [],
+      source: 'slack',
+      hubs: [],
+    })[0]?.items.some((item) => item.targetKind === 'object_relationship');
+  const intro = 'Harbor Foods is our new client. We are planning their Ordering Hub project.';
+  expect(
+    linked(
+      `${intro} Please draft the catalog import specification for Ordering Hub and link that project to Harbor Foods.`,
+      'link that project to Harbor Foods',
+    ),
+  ).toBe(true);
+  expect(
+    linked(
+      `${intro} Please draft the catalog import specification for Ordering Hub and do not link that project to Harbor Foods.`,
+      'do not link that project to Harbor Foods',
+    ),
+  ).toBe(false);
+  expect(
+    linked(
+      'Harbor Foods is our new client. We are planning Ordering Hub and Pricing Desk. Please draft the catalog import specification and link that project to Harbor Foods.',
+      'link that project to Harbor Foods',
+    ),
+  ).toBe(false);
+});
+
+test('a coordinated deliverable that omits the repeated verb keeps its own customer', () => {
+  const taskTitle = 'Draft outage report for Cedar Labs';
+  for (const [text, expected] of [
+    [
+      'Please draft a usage report for Maple Energy and a separate outage report for Cedar Labs.',
+      2,
+    ],
+    ['Please draft a usage report for Maple Energy and an outage report for Cedar Labs.', 2],
+    ['Please draft a usage report for Maple Energy and an outage report about Cedar Labs.', 1],
+    ['Please draft a usage report for Maple Energy and maybe an outage report for Cedar Labs.', 1],
+  ] as const) {
+    expect(
+      run(text, {}, [support('customer', text, 'customer', taskTitle)], { taskTitle })[0]?.items,
+    ).toHaveLength(expected);
+  }
+});
+
+test('a customer name inside the task title still matches a request naming the customer after it', () => {
+  const taskTitle = 'Prepare Cedar Labs onboarding checklist';
+  for (const [text, expected] of [
+    [
+      'Please prepare a separate onboarding checklist for River Clinic and another onboarding checklist for Cedar Labs.',
+      2,
+    ],
+    ['Please prepare the onboarding checklist for Cedar Labs.', 2],
+    ['Please prepare the onboarding checklist about Cedar Labs.', 1],
+    ['Maybe prepare the onboarding checklist for Cedar Labs.', 1],
+    ['Please prepare the onboarding checklist for River Clinic.', 1],
+  ] as const) {
+    expect(
+      run(text, {}, [support('customer', text, 'customer', taskTitle)], { taskTitle })[0]?.items,
+    ).toHaveLength(expected);
+  }
+});
+
+test('a new task keeps a cited deadline the payload left out only when it verifies', () => {
+  const due = '2026-06-16T09:00:00.000Z';
+  const dueOf = (text: string, citations: [string, string][], operation = 'create') =>
+    run(
+      text,
+      {},
+      citations.map(([quote, value]) => support('dueAt', quote, value)),
+      { operation },
+    )[0]?.items[0]?.proposedPayload.dueAt;
+  const stated = 'Please review retention policy. Its deadline is 2026-06-16T09:00:00Z.';
+  expect(dueOf(stated, [[stated, '2026-06-16T09:00:00Z']])).toBe(due);
+  const hedged = 'Please review retention policy. Its deadline might be 2026-06-16T09:00:00Z.';
+  expect(dueOf(hedged, [[hedged, due]])).toBeUndefined();
+  expect(
+    dueOf(stated, [
+      [stated, due],
+      [stated, '2026-06-17T09:00:00.000Z'],
+    ]),
+  ).toBeUndefined();
+  const plan = "I'll Review retention policy on Friday.";
+  expect(dueOf(plan, [[plan, '2026-06-05T00:00:00.000Z']])).toBeUndefined();
+  expect(dueOf(stated, [[stated, due]], 'update')).toBeUndefined();
+});
+
+test('a citation labelled with a project created alongside the task still supports the task', () => {
+  const taskTitle = 'Draft catalog import specification';
+  const projectOf = (text: string, quote: string) =>
+    run(
+      text,
+      { createProjectName: 'Ordering Hub' },
+      [support('project', quote, 'Ordering Hub', 'Ordering Hub')],
+      { taskTitle },
+    )[0]?.items[0]?.proposedPayload.createProjectName;
+  const request =
+    'Please draft the catalog import specification for Ordering Hub and link that project to Harbor Foods.';
+  const text = `Harbor Foods is our new client. We are planning their Ordering Hub project. ${request}`;
+  expect(projectOf(text, request)).toBe('Ordering Hub');
+  expect(projectOf(text, 'We are planning their Ordering Hub project.')).toBeUndefined();
+  const hedged = text.replace('Please draft', 'Maybe draft');
+  expect(projectOf(hedged, request.replace('Please draft', 'Maybe draft'))).toBeUndefined();
 });

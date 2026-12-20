@@ -1,6 +1,7 @@
 import {
   type BillingPlanId,
   PLAN_CATALOG,
+  eurCentsFromUsdCents,
   formatUsdFromCents,
   isBillingPlanId,
   usdCentsFromEurCents,
@@ -177,6 +178,36 @@ export function effectiveBillingPlanId(
   if (account.arrangement !== 'comped') return account.planId;
   if (isActiveComp(account, now)) return account.planId;
   return 'free';
+}
+
+/**
+ * Seat-priced Team keeps its spend cap in USD cents. Every other account,
+ * comps included, keeps it in the euro-cent ledger.
+ */
+export function spendCapStoredInUsd(
+  account: BillingOperatorAccount & { teamSeatTerms?: unknown },
+  now = new Date(),
+): boolean {
+  return effectiveBillingPlanId(account, now) === 'team' && Boolean(account.teamSeatTerms);
+}
+
+/** The stored spend cap in USD cents, for display and editing. */
+export function spendCapUsdCents(
+  account: BillingOperatorAccount & { teamSeatTerms?: unknown },
+  now = new Date(),
+): number {
+  return spendCapStoredInUsd(account, now)
+    ? account.spendCapCents
+    : Math.round(usdCentsFromEurCents(account.spendCapCents));
+}
+
+/** Store a dollar spend cap in the account's own cap currency. */
+export function spendCapCentsFromUsd(
+  account: BillingOperatorAccount & { teamSeatTerms?: unknown },
+  usdCents: number,
+  now = new Date(),
+): number {
+  return spendCapStoredInUsd(account, now) ? usdCents : eurCentsFromUsdCents(usdCents);
 }
 
 /**
