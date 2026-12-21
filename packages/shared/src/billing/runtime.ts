@@ -565,9 +565,14 @@ export async function meterEmailUnits(input: {
   return settleEmailUnits(input);
 }
 
+// Postgres jsonb rejects U+0000, and models occasionally emit it. Without
+// stripping, the post-call metadata patch fails after the provider was paid.
 function jsonSafeProviderValue(value: unknown): unknown {
   try {
-    return JSON.parse(JSON.stringify(value)) as unknown;
+    const json = JSON.stringify(value, (_key, item: unknown) =>
+      typeof item === 'string' ? item.replaceAll('\u0000', '') : item,
+    );
+    return JSON.parse(json) as unknown;
   } catch {
     return undefined;
   }
