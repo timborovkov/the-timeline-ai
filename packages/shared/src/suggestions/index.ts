@@ -7,7 +7,6 @@ import {
   agentSuggestions,
   boardItemChanges,
   boardItems,
-  boardLanes,
   boards as boardsTable,
   calendarEvents,
   documentChunks,
@@ -57,11 +56,7 @@ import {
 import { isBillingAdmissionError } from '#src/billing/errors.js';
 import { assertBoardObjectType } from '#src/boards/qualification-policy.js';
 import { boardQualificationFacts } from '#src/boards/qualification.js';
-import type {
-  CalendarEventWithRedaction,
-  CreateCalendarEventInput,
-  UpdateCalendarEventInput,
-} from '#src/calendar/index.js';
+import type { UpdateCalendarEventInput } from '#src/calendar/index.js';
 import {
   calendarEventMutationLockKey,
   calendarEventMutationTargetId,
@@ -90,7 +85,6 @@ import {
   MAINTAINED_RECORD_FIELDS,
   type MaintainedRecordField,
   maintainedRecordFields,
-  normalizeDecisionStatus,
   OBJECT_TYPES,
 } from '#src/objects/types.js';
 import { decodeCursor } from '#src/pagination.js';
@@ -102,6 +96,15 @@ import {
 } from '#src/reconciliation/core.js';
 import { sourcePayloadRefFromMetadata } from '#src/reconciliation/source-snapshot.js';
 import { likePattern } from '#src/sql-like.js';
+import {
+  calendarCreateResolution,
+  listCalendarCreateResolutionCandidates,
+  normalizeAllDayRange,
+  normalizeCalendarCreateSuggestionItem,
+  normalizeCalendarPayload,
+  oneDayAfter,
+  withCalendarResolutionHints,
+} from '#src/suggestions/calendar-resolution.js';
 import {
   type DbOrTx,
   log,
@@ -123,7 +126,7 @@ import {
 } from '#src/suggestions/hub-context.js';
 import { identitiesConflict, identityMatchReason } from '#src/suggestions/identity-resolution.js';
 import { boardItemUpdatePayload, boardMembershipPayload } from '#src/suggestions/kinds/board.js';
-import { calendarCreatePayload, calendarUpdatePayload } from '#src/suggestions/kinds/calendar.js';
+import { calendarUpdatePayload } from '#src/suggestions/kinds/calendar.js';
 import { uuid } from '#src/suggestions/kinds/fields.js';
 import {
   canonicalProposalPayloadIssues,
@@ -145,6 +148,26 @@ import {
   objectUpdatePayload,
 } from '#src/suggestions/kinds/object.js';
 import {
+  mergeAliases,
+  normalizeLifecyclePayload,
+  normalizeSuggestionSourceEventPayload,
+  objectTypeFromValue,
+} from '#src/suggestions/lifecycle-payload.js';
+import {
+  approvalEntityNamesForPayloads,
+  boardPayloadLabelsForPayloads,
+  normalizeSuggestionItemForStorage,
+  objectTypeForTarget,
+  objectTypesForItems,
+  resolveApprovalEntityLabels,
+  resolveBoardItemRefs,
+  resolveCurrentObjectId,
+  resolveCurrentObjectIds,
+  resolveParentObjectRef,
+  resolvePayloadMemberRefs,
+  teamMemberDirectory,
+} from '#src/suggestions/payload-refs.js';
+import {
   captureItemsPredicate,
   failedItemExistsPredicate,
   nonFailedItemExistsPredicate,
@@ -155,10 +178,6 @@ import {
   suggestionVisibilityPredicate,
 } from '#src/suggestions/predicates.js';
 import {
-  coerceMemberIdFields,
-  normalizeCalendarProposalAliases,
-} from '#src/suggestions/proposal-payload.js';
-import {
   type SuggestionRejectionReason,
   suggestionRejectionReason,
 } from '#src/suggestions/rejection.js';
@@ -166,8 +185,6 @@ import { ACTIONABLE_ITEM_STATUSES } from '#src/suggestions/status.js';
 import {
   type ApprovalItemCounts,
   type AutomaticApproval,
-  type CalendarResolutionEventSummary,
-  type CalendarResolutionHint,
   type CreateSuggestionInput,
   type DuplicatePendingApprovalPair,
   type DuplicatePendingApprovalReconcileResult,
@@ -180,14 +197,13 @@ import {
   type SuggestionEvidence,
   type SuggestionEvidenceChange,
   type SuggestionItem,
-  type SuggestionItemInput,
   type SuggestionListStatus,
   type SuggestionStatus,
   type TargetKind,
   type Visibility,
 } from '#src/suggestions/types.js';
 import { TASK_CATEGORY_TAXONOMY_VERSION, type TaskCategory } from '#src/task-categories/types.js';
-import { localDateFromInstant, localDateSpanToUtcRange } from '#src/time/index.js';
+import { localDateFromInstant } from '#src/time/index.js';
 import {
   emailSenderAddress,
   emailSenderLabel,
@@ -359,94 +375,12 @@ function suggestionEvidenceMetadata(
   };
 }
 
-const LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const CALENDAR_SUBJECT_STOPWORDS = new Set([
-  'and',
-  'audit',
-  'auditing',
-  'calendar',
-  'call',
-  'discussion',
-  'discuss',
-  'event',
-  'for',
-  'kanssa',
-  'meeting',
-  'model',
-  'operating',
-  'palaveri',
-  'pipeline',
-  'regarding',
-  'review',
-  'scheduled',
-  'tapaaminen',
-  'team',
-  'teams',
-  'the',
-  'with',
-]);
-const CALENDAR_SEMANTIC_MATCH_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
-const CALENDAR_MATCH_PAGE_SIZE = 200;
-
 const suggestionRevisionSchema = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(2000).nullable(),
   proposedPayload: z.record(z.string(), z.unknown()),
   explanation: z.string().trim().min(1).max(1000),
 });
-
-function normalizeCalendarPayload(
-  item: { title: string; proposedPayload: unknown },
-  opts: {
-    fallbackTitle: boolean;
-    defaultTimezone?: string;
-    inferAllDayFromDateOnly?: boolean;
-    materializeDefaultTimezone?: boolean;
-  },
-): Record<string, unknown> {
-  const payload =
-    item.proposedPayload &&
-    typeof item.proposedPayload === 'object' &&
-    !Array.isArray(item.proposedPayload)
-      ? (item.proposedPayload as Record<string, unknown>)
-      : {};
-  const normalized = normalizeCalendarProposalAliases(payload);
-  if (!Object.hasOwn(normalized, 'title') && opts.fallbackTitle) normalized.title = item.title;
-  if (
-    opts.inferAllDayFromDateOnly === true &&
-    !Object.hasOwn(normalized, 'allDay') &&
-    typeof normalized.startDate === 'string' &&
-    LOCAL_DATE_RE.test(normalized.startDate) &&
-    !Object.hasOwn(normalized, 'startAt') &&
-    !Object.hasOwn(normalized, 'endAt')
-  ) {
-    normalized.allDay = true;
-  }
-  if (
-    normalized.allDay === true &&
-    typeof normalized.startDate === 'string' &&
-    LOCAL_DATE_RE.test(normalized.startDate) &&
-    (typeof normalized.endDate !== 'string' || LOCAL_DATE_RE.test(normalized.endDate)) &&
-    !Object.hasOwn(normalized, 'startAt') &&
-    !Object.hasOwn(normalized, 'endAt')
-  ) {
-    const timezone =
-      typeof normalized.timezone === 'string'
-        ? normalized.timezone
-        : (opts.defaultTimezone ?? 'UTC');
-    const endDate =
-      typeof normalized.endDate === 'string'
-        ? normalized.endDate
-        : oneDayAfter(normalized.startDate);
-    const range = localDateSpanToUtcRange(normalized.startDate, endDate, timezone);
-    if (!Object.hasOwn(normalized, 'startAt')) normalized.startAt = range.from.toISOString();
-    if (!Object.hasOwn(normalized, 'endAt')) normalized.endAt = range.to.toISOString();
-    if (opts.materializeDefaultTimezone === true && !Object.hasOwn(normalized, 'timezone')) {
-      normalized.timezone = timezone;
-    }
-  }
-  return normalized;
-}
 
 const MAX_CALENDAR_DEDUPE_AI_ADJUDICATIONS = 25;
 const MAX_CALENDAR_ADJUDICATION_EVIDENCE_CHARS = 1200;
@@ -559,8 +493,6 @@ const APPROVAL_TOKEN_STOPWORDS = new Set([
   'tehtava',
   'viel',
 ]);
-
-const OBJECT_TYPE_SET = new Set<string>(OBJECT_TYPES);
 const APPROVAL_NEGATION_TOKENS = new Set(['no', 'not', 'never', 'without', 'cannot', 'cant']);
 const CREATE_CONFLICT_KEYS = [
   'stage',
@@ -577,154 +509,6 @@ const CREATE_CONFLICT_KEYS = [
   'endDate',
   'parentObjectId',
 ] as const;
-type LifecycleStatusType = 'task' | 'follow_up' | 'project' | 'decision';
-
-function objectTypeFromValue(value: unknown): ObjectType | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  return OBJECT_TYPE_SET.has(trimmed) ? (trimmed as ObjectType) : null;
-}
-
-function lifecycleStatusTypeForPayload(
-  item: Pick<typeof agentSuggestionItems.$inferSelect, 'targetKind'>,
-  payload: Record<string, unknown>,
-  objectType?: ObjectType | null,
-): LifecycleStatusType | null {
-  if (item.targetKind === 'task') return 'task';
-  if (item.targetKind !== 'object') return null;
-  const type = objectType ?? objectTypeFromValue(payload.type);
-  return type === 'task' || type === 'follow_up' || type === 'project' || type === 'decision'
-    ? type
-    : null;
-}
-
-function normalizeLifecycleStatus(value: unknown, type: LifecycleStatusType): unknown {
-  if (typeof value !== 'string') return value;
-  const normalized = value.trim().toLowerCase().replace(/\s+/g, ' ');
-  if (type === 'decision') return normalizeDecisionStatus(normalized);
-  if (type === 'project') {
-    if (normalized === 'proposed') return 'planning';
-    if (
-      normalized === 'in progress' ||
-      normalized === 'in_progress' ||
-      normalized === 'in-progress'
-    ) {
-      return 'active';
-    }
-    if (normalized === 'started' || normalized === 'doing') return 'active';
-    if (normalized === 'complete' || normalized === 'completed' || normalized === 'finished') {
-      return 'shipped';
-    }
-    if (normalized === 'done') return 'shipped';
-    if (normalized === 'canceled') return 'cancelled';
-    return normalized;
-  }
-  if (normalized === 'proposed' || normalized === 'suggested' || normalized === 'pending') {
-    return 'todo';
-  }
-  if (
-    normalized === 'in progress' ||
-    normalized === 'in_progress' ||
-    normalized === 'in-progress' ||
-    normalized === 'started'
-  ) {
-    return 'doing';
-  }
-  if (normalized === 'complete' || normalized === 'completed' || normalized === 'finished') {
-    return 'done';
-  }
-  if (normalized === 'open') return 'todo';
-  if (normalized === 'canceled') return 'cancelled';
-  return normalized;
-}
-
-function normalizeLifecyclePriority(value: unknown): unknown {
-  if (value === null || typeof value === 'number') return value;
-  if (typeof value !== 'string') return value;
-  const normalized = value.trim().toLowerCase().replace(/\s+/g, ' ');
-  if (!normalized) return value;
-  if (normalized === 'urgent' || normalized === 'critical' || normalized === 'p1') return 1;
-  if (normalized === 'high' || normalized === 'p2') return 2;
-  if (normalized === 'medium' || normalized === 'normal' || normalized === 'p3') return 3;
-  if (normalized === 'low' || normalized === 'p4') return 4;
-  const numeric = /^p?([1-4])$/.exec(normalized);
-  return numeric ? Number(numeric[1]) : value;
-}
-
-function normalizeLifecycleDueAt(value: unknown): unknown {
-  if (typeof value !== 'string') return value;
-  const normalized = value.trim();
-  if (!LOCAL_DATE_RE.test(normalized)) return value;
-  const instant = new Date(`${normalized}T00:00:00.000Z`);
-  return !Number.isNaN(instant.getTime()) && instant.toISOString().slice(0, 10) === normalized
-    ? instant.toISOString()
-    : value;
-}
-
-function normalizeLifecyclePayload(
-  item: Pick<
-    typeof agentSuggestionItems.$inferSelect,
-    'operation' | 'targetKind' | 'proposedPayload'
-  > & {
-    objectType?: ObjectType | null;
-    title?: string;
-  },
-): Record<string, unknown> {
-  const payload = normalizeProposalPayload({
-    operation: item.operation,
-    targetKind: item.targetKind,
-    proposedPayload: item.proposedPayload,
-  });
-  if (typeof payload.ownerUserId === 'string' && UUID_RE.test(payload.ownerUserId)) {
-    delete payload.ownerName;
-  }
-  if (typeof payload.assigneeUserId === 'string' && UUID_RE.test(payload.assigneeUserId)) {
-    delete payload.assigneeName;
-  }
-  if (
-    item.operation === 'create' &&
-    (item.targetKind === 'object' || item.targetKind === 'task') &&
-    typeof item.title === 'string' &&
-    item.title.trim().length > 0 &&
-    item.title.trim().length <= 200 &&
-    typeof payload.canonicalName !== 'string' &&
-    typeof payload.title !== 'string'
-  ) {
-    payload.canonicalName = item.title.trim();
-  }
-  const lifecycleType = lifecycleStatusTypeForPayload(item, payload, item.objectType);
-  if (lifecycleType && Object.hasOwn(payload, 'status')) {
-    payload.status = normalizeLifecycleStatus(payload.status, lifecycleType);
-  }
-  if (lifecycleType && Object.hasOwn(payload, 'priority')) {
-    payload.priority = normalizeLifecyclePriority(payload.priority);
-  }
-  if (lifecycleType && Object.hasOwn(payload, 'dueAt')) {
-    payload.dueAt = normalizeLifecycleDueAt(payload.dueAt);
-  }
-  return payload;
-}
-
-function normalizeSuggestionSourceEventPayload(
-  payload: Record<string, unknown>,
-): Record<string, unknown> {
-  if (!Object.hasOwn(payload, 'sourceEventId')) return payload;
-  const normalized = { ...payload };
-  delete normalized.sourceEventId;
-  return normalized;
-}
-
-function memberRefKeys(value: string | null): string[] {
-  if (!value) return [];
-  const normalized = value.trim().toLowerCase();
-  if (!normalized) return [];
-  const keys = [normalized];
-  if (normalized.includes('@')) keys.push(normalized.split('@')[0] ?? '');
-  for (const token of normalized.split(/\s+/)) {
-    if (token.length >= 2) keys.push(token);
-  }
-  return [...new Set(keys.filter(Boolean))];
-}
 
 type ProposalRevisionSnapshot = Pick<
   typeof agentSuggestionItems.$inferSelect,
@@ -785,20 +569,6 @@ function sourceRefValidationMetadata(sourceRefs: SourceRef[]): SourceRefValidati
     throw new Error(`Invalid suggestion source refs: ${validation.errors.join('; ')}`);
   }
   return { ok: true, source_ref_count: sourceRefs.length };
-}
-
-function mergeAliases(existing: string[], proposed: string[]): string[] {
-  const aliases: string[] = [];
-  const seen = new Set<string>();
-  for (const alias of [...existing, ...proposed]) {
-    const trimmed = alias.trim();
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    aliases.push(trimmed);
-  }
-  return aliases;
 }
 
 function normalizedApprovalText(value: unknown): string {
@@ -1459,209 +1229,6 @@ function shouldSupersedePendingItem(args: {
   );
 }
 
-function oneDayAfter(date: string): string {
-  const d = new Date(`${date}T00:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().slice(0, 10);
-}
-
-function normalizeAllDayRange(payload: {
-  startAt: string;
-  endAt: string;
-  timezone: string;
-  startDate?: string;
-  endDate?: string;
-}): {
-  startAt: Date;
-  endAt: Date;
-} {
-  const startDate = payload.startDate ?? localDateFromInstant(payload.startAt, payload.timezone);
-  let endDate = payload.endDate ?? localDateFromInstant(payload.endAt, payload.timezone);
-  if (endDate <= startDate) endDate = oneDayAfter(startDate);
-  const range = localDateSpanToUtcRange(startDate, endDate, payload.timezone);
-  return { startAt: range.from, endAt: range.to };
-}
-
-function calendarSubjectTokens(...values: (string | null | undefined)[]): Set<string> {
-  return new Set(
-    values
-      .join(' ')
-      .toLowerCase()
-      .normalize('NFKD')
-      .replace(/[^\p{Letter}\p{Number}\s]/gu, ' ')
-      .split(/\s+/)
-      .filter((token) => token.length >= 4 && !CALENDAR_SUBJECT_STOPWORDS.has(token)),
-  );
-}
-
-function normalizeCalendarSubject(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^\p{Letter}\p{Number}\s]/gu, ' ')
-    .trim()
-    .replace(/\s+/g, ' ');
-}
-
-function sameInstant(left: Date, right: Date): boolean {
-  return left.getTime() === right.getTime();
-}
-
-function sameNullableStringArray(
-  left: string[] | null | undefined,
-  right: string[] | null | undefined,
-): boolean {
-  const normalize = (value: string[] | null | undefined) => [...(value ?? [])].sort();
-  return stableStringify(normalize(left)) === stableStringify(normalize(right));
-}
-
-function sameCalendarVisibilityAudience(
-  candidate: CalendarEventWithRedaction,
-  proposed: CreateCalendarEventInput,
-): boolean {
-  const proposedVisibility = proposed.visibility ?? 'team';
-  if (candidate.visibility !== proposedVisibility) return false;
-  if (proposedVisibility !== 'specific_users') return true;
-  return sameNullableStringArray(candidate.visibilityUserIds, proposed.visibilityUserIds);
-}
-
-function calendarEventSummary(event: CalendarEventWithRedaction): CalendarResolutionEventSummary {
-  return {
-    id: event.id,
-    title: event.title,
-    description: event.redacted ? null : event.description,
-    startAt: event.startAt,
-    endAt: event.endAt,
-    timezone: event.timezone,
-    allDay: event.allDay,
-    location: event.redacted ? null : event.location,
-    showAs: event.showAs,
-    visibility: event.visibility,
-    rrule: event.rrule,
-  };
-}
-
-function compareCalendarReuseCandidates(
-  left: CalendarEventWithRedaction,
-  right: CalendarEventWithRedaction,
-): number {
-  if (left.agentSuggested !== right.agentSuggested) return left.agentSuggested ? 1 : -1;
-  if (left.source !== right.source) return left.source === 'internal' ? -1 : 1;
-  const createdAtDelta = left.createdAt.getTime() - right.createdAt.getTime();
-  if (createdAtDelta !== 0) return createdAtDelta;
-  return left.id.localeCompare(right.id);
-}
-
-function calendarCreateResolutionDetails(
-  proposed: CreateCalendarEventInput,
-  candidates: CalendarEventWithRedaction[],
-): CalendarResolutionHint {
-  const proposedTokens = calendarSubjectTokens(proposed.title, proposed.description);
-  const proposalMetadata = proposed.metadata ?? {};
-  const isProposalSlot =
-    proposed.showAs === 'tentative' ||
-    typeof proposalMetadata.proposalGroupId === 'string' ||
-    typeof proposalMetadata.proposalStatus === 'string' ||
-    typeof proposalMetadata.proposalRole === 'string';
-  const semanticMatches: CalendarEventWithRedaction[] = [];
-  const exactMatches: CalendarEventWithRedaction[] = [];
-  for (const candidate of candidates) {
-    if (candidate.redacted || candidate.deletedAt) continue;
-    if (!sameCalendarVisibilityAudience(candidate, proposed)) continue;
-    const candidateTokens = calendarSubjectTokens(candidate.title, candidate.description);
-    const sharedTokens = [...proposedTokens].filter((token) => candidateTokens.has(token));
-    const sameNormalizedTitle =
-      normalizeCalendarSubject(candidate.title) === normalizeCalendarSubject(proposed.title);
-    if (
-      !isProposalSlot &&
-      sameNormalizedTitle &&
-      sameInstant(candidate.startAt, proposed.startAt) &&
-      sameInstant(candidate.endAt, proposed.endAt) &&
-      candidate.allDay === (proposed.allDay ?? false) &&
-      candidate.description === (proposed.description ?? null) &&
-      candidate.timezone === (proposed.timezone ?? 'UTC') &&
-      candidate.location === (proposed.location ?? null) &&
-      candidate.showAs === (proposed.showAs ?? 'busy') &&
-      candidate.rrule === (proposed.rrule ?? null) &&
-      candidate.reminderMinutes === (proposed.reminderMinutes ?? null) &&
-      (proposed.linkedEntityIds?.length ?? 0) === 0
-    ) {
-      exactMatches.push(candidate);
-      continue;
-    }
-    if (sharedTokens.length === 0) continue;
-    if (isProposalSlot) continue;
-    semanticMatches.push(candidate);
-  }
-  const exactMatch = [...exactMatches].sort(compareCalendarReuseCandidates)[0];
-  if (exactMatch) {
-    return { kind: 'exact_duplicate_reuse', event: calendarEventSummary(exactMatch) };
-  }
-  const semanticMatch = semanticMatches[0];
-  if (semanticMatches.length === 1 && semanticMatch) {
-    return { kind: 'semantic_update_candidate', event: calendarEventSummary(semanticMatch) };
-  }
-  if (semanticMatches.length > 1) {
-    return { kind: 'ambiguous_match', events: semanticMatches.map(calendarEventSummary) };
-  }
-  return { kind: 'new_event' };
-}
-
-function calendarCreateResolution(
-  proposed: CreateCalendarEventInput,
-  candidates: CalendarEventWithRedaction[],
-): { event: CalendarResolutionEventSummary; action: 'reuse' } | null {
-  const details = calendarCreateResolutionDetails(proposed, candidates);
-  if (details.kind === 'exact_duplicate_reuse') return { event: details.event, action: 'reuse' };
-  return null;
-}
-
-function normalizeCalendarCreateSuggestionItem(
-  item: { proposedPayload: unknown; title: string; id: string },
-  defaultTimezone: string,
-): CreateCalendarEventInput {
-  const normalizedCreatePayload = normalizeCalendarPayload(item, {
-    fallbackTitle: true,
-    defaultTimezone,
-    inferAllDayFromDateOnly: true,
-    materializeDefaultTimezone: true,
-  });
-  const parsed = calendarCreatePayload.parse(normalizedCreatePayload);
-  const normalizedRange = parsed.allDay
-    ? normalizeAllDayRange({
-        startAt: parsed.startAt,
-        endAt: parsed.endAt,
-        timezone: parsed.timezone,
-        ...(parsed.startDate ? { startDate: parsed.startDate } : {}),
-        ...(parsed.endDate ? { endDate: parsed.endDate } : {}),
-      })
-    : { startAt: new Date(parsed.startAt), endAt: new Date(parsed.endAt) };
-  const input: CreateCalendarEventInput = {
-    title: parsed.title,
-    description: parsed.description ?? null,
-    startAt: normalizedRange.startAt,
-    endAt: normalizedRange.endAt,
-    timezone: parsed.timezone,
-    allDay: parsed.allDay,
-    location: parsed.location ?? null,
-    showAs: parsed.showAs ?? 'busy',
-    rrule: parsed.rrule ?? null,
-    visibility: parsed.visibility,
-    visibilityUserIds: parsed.visibilityUserIds ?? null,
-    reminderMinutes: parsed.reminderMinutes ?? null,
-    agentSuggested: false,
-    metadata: {
-      ...(parsed.metadata ?? {}),
-      ...(parsed.proposalGroupId ? { proposalGroupId: parsed.proposalGroupId } : {}),
-      ...(parsed.proposalStatus ? { proposalStatus: parsed.proposalStatus } : {}),
-      ...(parsed.proposalRole ? { proposalRole: parsed.proposalRole } : {}),
-      agent_suggestion_item_id: item.id,
-    },
-  };
-  if (parsed.linkedEntityIds !== undefined) input.linkedEntityIds = parsed.linkedEntityIds;
-  return input;
-}
-
 function toBundle(
   row: typeof agentSuggestions.$inferSelect,
   items: (typeof agentSuggestionItems.$inferSelect)[],
@@ -1831,468 +1398,6 @@ function suggestionEvidenceSourceContext(
   return { senderName: null, senderHandle: null, conversationName: null };
 }
 
-async function teamMemberDirectory(ctx: SuggestionContext): Promise<{
-  labelsById: Map<string, string>;
-  refs: Map<string, Set<string>>;
-}> {
-  ctx.teamMemberDirectoryPromise ??= (async () => {
-    const rows = await ctx.db
-      .select({ userId: teamMembers.userId, name: users.name, email: users.email })
-      .from(teamMembers)
-      .innerJoin(users, eq(users.id, teamMembers.userId))
-      .where(and(eq(teamMembers.teamId, ctx.teamId), isNull(teamMembers.removedAt)));
-    const refs = new Map<string, Set<string>>();
-    const labelsById = new Map<string, string>();
-    for (const row of rows) {
-      const trimmedName = row.name?.trim();
-      let label = row.email.trim();
-      if (trimmedName) label = trimmedName;
-      if (label) labelsById.set(row.userId, label);
-      for (const key of [...memberRefKeys(row.name), ...memberRefKeys(row.email)]) {
-        const userIds = refs.get(key) ?? new Set<string>();
-        userIds.add(row.userId);
-        refs.set(key, userIds);
-      }
-    }
-    return { labelsById, refs };
-  })();
-  return ctx.teamMemberDirectoryPromise;
-}
-
-async function resolveTeamMemberRef(
-  ctx: SuggestionContext,
-  value: unknown,
-): Promise<string | null> {
-  if (typeof value !== 'string') return null;
-  const ids = (await teamMemberDirectory(ctx)).refs.get(value.trim().toLowerCase());
-  if (ids?.size !== 1) return null;
-  return [...ids][0] ?? null;
-}
-
-async function teamMemberLabel(ctx: SuggestionContext, memberId: string): Promise<string | null> {
-  return (await teamMemberDirectory(ctx)).labelsById.get(memberId) ?? null;
-}
-
-async function resolvePayloadMemberRefs(
-  ctx: SuggestionContext,
-  payload: Record<string, unknown>,
-  options: { includeLabels?: boolean; requireUnique?: boolean } = {},
-): Promise<Record<string, unknown>> {
-  const normalized = coerceMemberIdFields(payload);
-  for (const [idKey, nameKey] of [
-    ['ownerUserId', 'ownerName'],
-    ['assigneeUserId', 'assigneeName'],
-  ] as const) {
-    if (typeof normalized[idKey] === 'string' && UUID_RE.test(normalized[idKey])) {
-      if (options.includeLabels) {
-        normalized[nameKey] =
-          (await teamMemberLabel(ctx, normalized[idKey])) ?? 'Unavailable team member';
-      } else {
-        normalized[nameKey] = undefined;
-      }
-      continue;
-    }
-    if (normalized[idKey] !== undefined && normalized[idKey] !== null && normalized[idKey] !== '') {
-      continue;
-    }
-    const resolved = await resolveTeamMemberRef(ctx, normalized[nameKey]);
-    if (resolved) {
-      normalized[idKey] = resolved;
-      if (options.includeLabels) {
-        normalized[nameKey] = (await teamMemberLabel(ctx, resolved)) ?? 'Unavailable team member';
-      } else {
-        normalized[nameKey] = undefined;
-      }
-    } else if (options.requireUnique && typeof normalized[nameKey] === 'string') {
-      throw new Error(`${nameKey} was not uniquely matched to an active team member`);
-    }
-  }
-  if (options.includeLabels && Array.isArray(normalized.visibilityUserIds)) {
-    normalized.visibilityUserNames = await Promise.all(
-      normalized.visibilityUserIds.map(async (memberId) =>
-        typeof memberId === 'string' && UUID_RE.test(memberId)
-          ? ((await teamMemberLabel(ctx, memberId)) ?? 'Unavailable team member')
-          : 'Unavailable team member',
-      ),
-    );
-  } else {
-    delete normalized.visibilityUserNames;
-  }
-  return normalized;
-}
-
-async function boardLaneLabel(
-  ctx: SuggestionContext,
-  boardItemId: unknown,
-  laneId: string,
-): Promise<string | null> {
-  if (typeof boardItemId !== 'string' || !UUID_RE.test(boardItemId)) return null;
-  const item = await ctx.boards.getBoardItem(boardItemId);
-  if (!item) return null;
-  let labelsPromise = ctx.boardLaneLabelsByBoardId.get(item.boardId);
-  if (!labelsPromise) {
-    labelsPromise = ctx.boards
-      .getBoard(item.boardId, { itemLimit: 0 })
-      .then((board) => new Map(board?.lanes.map((lane) => [lane.id, lane.name]) ?? []));
-    ctx.boardLaneLabelsByBoardId.set(item.boardId, labelsPromise);
-  }
-  return (await labelsPromise).get(laneId) ?? null;
-}
-
-interface BoardPayloadLabels {
-  boardNamesById: ReadonlyMap<string, string>;
-  entityNamesById: ReadonlyMap<string, string>;
-  itemLaneNamesByRef: ReadonlyMap<string, string>;
-  membershipLaneNamesByRef: ReadonlyMap<string, string>;
-}
-
-function boardLaneRefKey(boardItemId: string, laneId: string): string {
-  return `${boardItemId}:${laneId}`;
-}
-
-function boardMembershipLaneRefKey(boardId: string, laneId: string): string {
-  return `${boardId}:${laneId}`;
-}
-
-async function boardPayloadLabelsForPayloads(
-  ctx: SuggestionContext,
-  payloads: readonly Record<string, unknown>[],
-): Promise<BoardPayloadLabels> {
-  const itemLaneRefs = payloads.flatMap((payload) => {
-    if (
-      payload.field !== 'laneId' ||
-      typeof payload.boardItemId !== 'string' ||
-      !UUID_RE.test(payload.boardItemId) ||
-      typeof payload.newValue !== 'string' ||
-      !UUID_RE.test(payload.newValue)
-    ) {
-      return [];
-    }
-    return [{ boardItemId: payload.boardItemId, laneId: payload.newValue }];
-  });
-  const membershipRefs = payloads.flatMap((payload) => {
-    if (
-      typeof payload.boardId !== 'string' ||
-      !UUID_RE.test(payload.boardId) ||
-      typeof payload.entityId !== 'string' ||
-      !UUID_RE.test(payload.entityId)
-    ) {
-      return [];
-    }
-    return [
-      {
-        boardId: payload.boardId,
-        entityId: payload.entityId,
-        laneId:
-          typeof payload.laneId === 'string' && UUID_RE.test(payload.laneId)
-            ? payload.laneId
-            : null,
-      },
-    ];
-  });
-
-  const itemIds = [...new Set(itemLaneRefs.map((ref) => ref.boardItemId))];
-  const itemLaneIds = [...new Set(itemLaneRefs.map((ref) => ref.laneId))];
-  const boardIds = [...new Set(membershipRefs.map((ref) => ref.boardId))];
-  const entityIds = [...new Set(membershipRefs.map((ref) => ref.entityId))];
-  const membershipLaneIds = [
-    ...new Set(membershipRefs.flatMap((ref) => (ref.laneId === null ? [] : [ref.laneId]))),
-  ];
-
-  const [itemLaneRows, boardRows, entityRows, membershipLaneRows] = await Promise.all([
-    itemIds.length > 0 && itemLaneIds.length > 0
-      ? ctx.db
-          .select({
-            boardItemId: boardItems.id,
-            laneId: boardLanes.id,
-            laneName: boardLanes.name,
-          })
-          .from(boardItems)
-          .innerJoin(
-            boardLanes,
-            and(
-              eq(boardLanes.boardId, boardItems.boardId),
-              eq(boardLanes.teamId, boardItems.teamId),
-            ),
-          )
-          .where(
-            and(
-              eq(boardItems.teamId, ctx.teamId),
-              eq(boardLanes.teamId, ctx.teamId),
-              inArray(boardItems.id, itemIds),
-              inArray(boardLanes.id, itemLaneIds),
-              isNull(boardLanes.archivedAt),
-            ),
-          )
-      : Promise.resolve([]),
-    boardIds.length > 0
-      ? ctx.db
-          .select({ id: boardsTable.id, name: boardsTable.name })
-          .from(boardsTable)
-          .where(
-            and(
-              eq(boardsTable.teamId, ctx.teamId),
-              inArray(boardsTable.id, boardIds),
-              isNull(boardsTable.archivedAt),
-            ),
-          )
-      : Promise.resolve([]),
-    entityIds.length > 0
-      ? ctx.db
-          .select({ id: entities.id, name: entities.canonicalName })
-          .from(entities)
-          .where(
-            and(
-              eq(entities.teamId, ctx.teamId),
-              inArray(entities.id, entityIds),
-              isNull(entities.archivedAt),
-              isNull(entities.mergedIntoId),
-            ),
-          )
-      : Promise.resolve([]),
-    boardIds.length > 0 && membershipLaneIds.length > 0
-      ? ctx.db
-          .select({
-            boardId: boardLanes.boardId,
-            laneId: boardLanes.id,
-            laneName: boardLanes.name,
-          })
-          .from(boardLanes)
-          .where(
-            and(
-              eq(boardLanes.teamId, ctx.teamId),
-              inArray(boardLanes.boardId, boardIds),
-              inArray(boardLanes.id, membershipLaneIds),
-              isNull(boardLanes.archivedAt),
-            ),
-          )
-      : Promise.resolve([]),
-  ]);
-
-  return {
-    boardNamesById: new Map(boardRows.map((row) => [row.id, row.name])),
-    entityNamesById: new Map(entityRows.map((row) => [row.id, row.name])),
-    itemLaneNamesByRef: new Map(
-      itemLaneRows.map((row) => [boardLaneRefKey(row.boardItemId, row.laneId), row.laneName]),
-    ),
-    membershipLaneNamesByRef: new Map(
-      membershipLaneRows.map((row) => [
-        boardMembershipLaneRefKey(row.boardId, row.laneId),
-        row.laneName,
-      ]),
-    ),
-  };
-}
-
-async function approvalEntityNamesForPayloads(
-  ctx: SuggestionContext,
-  payloads: readonly Record<string, unknown>[],
-): Promise<ReadonlyMap<string, string>> {
-  const entityIds = [
-    ...new Set(
-      payloads.flatMap((payload) => {
-        const directIds = ['parentObjectId', 'fromEntityId', 'toEntityId'].flatMap((key) =>
-          typeof payload[key] === 'string' && UUID_RE.test(payload[key]) ? [payload[key]] : [],
-        );
-        const linkedIds = Array.isArray(payload.linkedEntityIds)
-          ? payload.linkedEntityIds.filter(
-              (value): value is string => typeof value === 'string' && UUID_RE.test(value),
-            )
-          : [];
-        return [...directIds, ...linkedIds];
-      }),
-    ),
-  ];
-  if (entityIds.length === 0) return new Map();
-
-  const rows = await ctx.db
-    .select({ id: entities.id, name: entities.canonicalName })
-    .from(entities)
-    .where(
-      and(
-        eq(entities.teamId, ctx.teamId),
-        inArray(entities.id, entityIds),
-        isNull(entities.mergedIntoId),
-      ),
-    );
-  return new Map(rows.map((row) => [row.id, row.name]));
-}
-
-function resolveApprovalEntityLabels(
-  payload: Record<string, unknown>,
-  entityNamesById: ReadonlyMap<string, string>,
-): Record<string, unknown> {
-  const normalized = { ...payload };
-  delete normalized.fromDisplayName;
-  delete normalized.toDisplayName;
-  delete normalized.linkedEntityNames;
-  for (const [idKey, nameKey] of [
-    ['fromEntityId', 'fromDisplayName'],
-    ['toEntityId', 'toDisplayName'],
-  ] as const) {
-    if (typeof normalized[idKey] === 'string' && UUID_RE.test(normalized[idKey])) {
-      normalized[nameKey] = entityNamesById.get(normalized[idKey]) ?? 'Unavailable workspace item';
-    }
-  }
-  if (Array.isArray(normalized.linkedEntityIds)) {
-    normalized.linkedEntityNames = normalized.linkedEntityIds.map((entityId) =>
-      typeof entityId === 'string' && UUID_RE.test(entityId)
-        ? (entityNamesById.get(entityId) ?? 'Unavailable workspace item')
-        : 'Unavailable workspace item',
-    );
-  }
-  return normalized;
-}
-
-function stripApprovalEntityLabels(payload: Record<string, unknown>): Record<string, unknown> {
-  const normalized = { ...payload };
-  delete normalized.fromDisplayName;
-  delete normalized.toDisplayName;
-  delete normalized.linkedEntityNames;
-  if (typeof normalized.parentObjectId === 'string' && UUID_RE.test(normalized.parentObjectId)) {
-    delete normalized.parentName;
-  }
-  return normalized;
-}
-
-function resolveParentObjectRef(
-  payload: Record<string, unknown>,
-  parentNamesById: ReadonlyMap<string, string>,
-): Record<string, unknown> {
-  const normalized = { ...payload };
-  delete normalized.parentName;
-  if (typeof normalized.parentObjectId === 'string' && UUID_RE.test(normalized.parentObjectId)) {
-    normalized.parentName =
-      parentNamesById.get(normalized.parentObjectId) ?? 'Unavailable workspace item';
-  }
-  return normalized;
-}
-
-async function resolveBoardItemRefs(
-  ctx: SuggestionContext,
-  payload: Record<string, unknown>,
-  options: {
-    includeLabels?: boolean;
-    requireUnique: boolean;
-    labels?: BoardPayloadLabels;
-  },
-): Promise<Record<string, unknown>> {
-  const normalized = { ...payload };
-  if (
-    typeof normalized.boardId === 'string' &&
-    UUID_RE.test(normalized.boardId) &&
-    typeof normalized.entityId === 'string' &&
-    UUID_RE.test(normalized.entityId)
-  ) {
-    if (options.includeLabels && options.labels) {
-      normalized.boardName =
-        options.labels.boardNamesById.get(normalized.boardId) ?? 'Unavailable board';
-      normalized.entityName =
-        options.labels.entityNamesById.get(normalized.entityId) ?? 'Unavailable workspace item';
-      normalized.laneName =
-        typeof normalized.laneId === 'string' && UUID_RE.test(normalized.laneId)
-          ? (options.labels.membershipLaneNamesByRef.get(
-              boardMembershipLaneRefKey(normalized.boardId, normalized.laneId),
-            ) ?? 'Unavailable lane')
-          : 'No lane';
-    } else {
-      delete normalized.boardName;
-      delete normalized.entityName;
-      delete normalized.laneName;
-    }
-    return normalized;
-  }
-  if (
-    normalized.field === 'laneId' &&
-    typeof normalized.newValue === 'string' &&
-    UUID_RE.test(normalized.newValue)
-  ) {
-    if (!options.includeLabels) {
-      delete normalized.laneName;
-      return normalized;
-    }
-    const label = options.labels
-      ? typeof normalized.boardItemId === 'string'
-        ? (options.labels.itemLaneNamesByRef.get(
-            boardLaneRefKey(normalized.boardItemId, normalized.newValue),
-          ) ?? null)
-        : null
-      : await boardLaneLabel(ctx, normalized.boardItemId, normalized.newValue);
-    normalized.laneName = label ?? 'Unavailable lane';
-    return normalized;
-  }
-  if (normalized.field !== 'responsibleUserId') return normalized;
-  if (typeof normalized.newValue === 'string' && UUID_RE.test(normalized.newValue)) {
-    if (options.includeLabels) {
-      normalized.responsibleName =
-        (await teamMemberLabel(ctx, normalized.newValue)) ?? 'Unavailable team member';
-    } else {
-      delete normalized.responsibleName;
-    }
-    return normalized;
-  }
-  if (
-    (normalized.newValue === null ||
-      normalized.newValue === undefined ||
-      normalized.newValue === '') &&
-    normalized.responsibleName === undefined
-  ) {
-    return normalized;
-  }
-
-  const ref =
-    typeof normalized.responsibleName === 'string'
-      ? normalized.responsibleName
-      : typeof normalized.newValue === 'string'
-        ? normalized.newValue
-        : null;
-  if (!ref) return normalized;
-  const resolved = await resolveTeamMemberRef(ctx, ref);
-  if (resolved) {
-    normalized.newValue = resolved;
-    if (options.includeLabels) {
-      normalized.responsibleName =
-        (await teamMemberLabel(ctx, resolved)) ?? 'Unavailable team member';
-    } else {
-      delete normalized.responsibleName;
-    }
-    return normalized;
-  }
-  if (options.requireUnique) {
-    throw new Error('Responsible team member was not uniquely matched');
-  }
-  return normalized;
-}
-
-async function normalizeSuggestionItemForStorage(
-  ctx: SuggestionContext,
-  item: SuggestionItemInput,
-  objectTypeByTargetId: ReadonlyMap<string, ObjectType>,
-): Promise<SuggestionItemInput> {
-  const proposedPayload = normalizeSuggestionSourceEventPayload(
-    stripApprovalEntityLabels(
-      await resolveBoardItemRefs(
-        ctx,
-        await resolvePayloadMemberRefs(
-          ctx,
-          normalizeLifecyclePayload({
-            operation: item.operation,
-            targetKind: item.targetKind,
-            title: item.title,
-            proposedPayload: item.proposedPayload,
-            objectType:
-              item.targetKind === 'object' && item.operation !== 'create'
-                ? (objectTypeByTargetId.get(item.targetId ?? '') ?? null)
-                : null,
-          }),
-        ),
-        { requireUnique: false },
-      ),
-    ),
-  );
-  return { ...item, proposedPayload };
-}
-
 async function validateRevisedSuggestionItem(
   ctx: SuggestionContext,
   item: Pick<
@@ -2333,40 +1438,6 @@ async function validateRevisedSuggestionItem(
   ) {
     throw new Error('Identity facet requires exactly one object endpoint');
   }
-}
-
-async function resolveCurrentObjectId(
-  ctx: SuggestionContext,
-  entityId: string,
-): Promise<string | null> {
-  if (!UUID_RE.test(entityId)) return null;
-  const seen = new Set<string>();
-  let currentId = entityId;
-  for (;;) {
-    if (seen.has(currentId)) return null;
-    seen.add(currentId);
-    const rows = await ctx.db
-      .select({ id: entities.id, mergedIntoId: entities.mergedIntoId })
-      .from(entities)
-      .where(and(eq(entities.id, currentId), eq(entities.teamId, ctx.teamId)))
-      .limit(1);
-    const row = rows[0];
-    if (!row) return null;
-    if (!row.mergedIntoId) return row.id;
-    currentId = row.mergedIntoId;
-  }
-}
-
-async function resolveCurrentObjectIds(
-  ctx: SuggestionContext,
-  entityIds: string[],
-): Promise<string[]> {
-  const resolved: string[] = [];
-  for (const entityId of entityIds) {
-    const currentId = await resolveCurrentObjectId(ctx, entityId);
-    if (currentId && !resolved.includes(currentId)) resolved.push(currentId);
-  }
-  return resolved;
 }
 
 function canonicalProjectionEvidenceRefs<
@@ -4692,19 +3763,6 @@ async function resolveDecisionReplacement(
   return replacement.id;
 }
 
-async function objectTypeForTarget(
-  ctx: SuggestionContext,
-  targetId: string | null,
-): Promise<ObjectType | null> {
-  if (!targetId) return null;
-  const [row] = await ctx.db
-    .select({ type: entities.type })
-    .from(entities)
-    .where(and(eq(entities.teamId, ctx.teamId), eq(entities.id, targetId)))
-    .limit(1);
-  return row?.type ?? null;
-}
-
 async function resolveObjectNoteEntityId(
   ctx: SuggestionContext,
   payload: z.infer<typeof objectNotePayload>,
@@ -5392,26 +4450,6 @@ function orderSuggestionItemsForAcceptance(items: SuggestionItem[]): SuggestionI
   });
 }
 
-async function objectTypesForItems(
-  ctx: SuggestionContext,
-  items: readonly SuggestionItemInput[],
-): Promise<Map<string, ObjectType>> {
-  const ids = [
-    ...new Set(
-      items
-        .filter((item) => item.targetKind === 'object' && item.operation !== 'create')
-        .map((item) => item.targetId)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  ];
-  if (ids.length === 0) return new Map();
-  const rows = await ctx.db
-    .select({ id: entities.id, type: entities.type })
-    .from(entities)
-    .where(and(eq(entities.teamId, ctx.teamId), inArray(entities.id, ids)));
-  return new Map(rows.map((row) => [row.id, row.type]));
-}
-
 async function acceptedResultFromSibling(
   ctx: SuggestionContext,
   sibling: typeof agentSuggestionItems.$inferSelect,
@@ -5632,30 +4670,6 @@ async function supersedeObjectDependents(
         : `Referenced object "${ref}" was rejected or superseded.`,
     );
   }
-}
-
-async function listCalendarCreateResolutionCandidates(
-  ctx: SuggestionContext,
-  input: CreateCalendarEventInput,
-): Promise<CalendarEventWithRedaction[]> {
-  const from = new Date(input.startAt.getTime() - CALENDAR_SEMANTIC_MATCH_WINDOW_MS);
-  const to = new Date(input.endAt.getTime() + CALENDAR_SEMANTIC_MATCH_WINDOW_MS);
-  const events: CalendarEventWithRedaction[] = [];
-  let offset = 0;
-  let hasMore = true;
-  while (hasMore) {
-    const page = await ctx.calendar.listCalendarEventPage({
-      from,
-      to,
-      limit: CALENDAR_MATCH_PAGE_SIZE,
-      offset,
-      order: 'asc',
-    });
-    events.push(...page.events);
-    offset += page.events.length;
-    hasMore = page.events.length === CALENDAR_MATCH_PAGE_SIZE && offset < page.total;
-  }
-  return events;
 }
 
 type KindApplier = (
@@ -7709,49 +6723,6 @@ async function listSuggestions(
     ...bundle,
     items: bundle.items.filter((item) => matches.has(item.id)),
   }));
-}
-
-async function calendarResolutionHintForItem(
-  ctx: SuggestionContext,
-  item: SuggestionItem,
-): Promise<CalendarResolutionHint | null> {
-  if (item.targetKind !== 'calendar_event') return null;
-  if (item.operation === 'create') {
-    const settings = await ctx.calendar.getCalendarSettings();
-    try {
-      const input = normalizeCalendarCreateSuggestionItem(
-        { id: item.id, title: item.title, proposedPayload: item.proposedPayload },
-        settings.defaultTimezone,
-      );
-      return calendarCreateResolutionDetails(
-        input,
-        await listCalendarCreateResolutionCandidates(ctx, input),
-      );
-    } catch {
-      return null;
-    }
-  }
-  if (!item.targetId) return { kind: 'missing_target' };
-  const event = await ctx.calendar.getCalendarEvent(item.targetId);
-  return event
-    ? { kind: 'target_event', event: calendarEventSummary(event) }
-    : { kind: 'missing_target' };
-}
-
-async function withCalendarResolutionHints(
-  ctx: SuggestionContext,
-  bundles: SuggestionBundle[],
-): Promise<SuggestionBundle[]> {
-  const nextBundles: SuggestionBundle[] = [];
-  for (const bundle of bundles) {
-    const nextItems: SuggestionItem[] = [];
-    for (const item of bundle.items) {
-      const calendarResolutionHint = await calendarResolutionHintForItem(ctx, item);
-      nextItems.push(calendarResolutionHint ? { ...item, calendarResolutionHint } : item);
-    }
-    nextBundles.push({ ...bundle, items: nextItems });
-  }
-  return nextBundles;
 }
 
 async function reconcileSuggestionArtifactsBestEffort(
