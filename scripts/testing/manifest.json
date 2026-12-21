@@ -746,6 +746,9 @@
   "apps/web/src/components/debounced-filter-form.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/components/navigation-pending.test.tsx": {
+    "group": "dom"
+  },
   "apps/web/src/components/desktop-sidebar-brand.test.tsx": {
     "group": "dom"
   },

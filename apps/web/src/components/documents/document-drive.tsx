@@ -49,6 +49,7 @@ import { InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { EmptyState } from '@/components/empty-state';
 import { EvidenceLink } from '@/components/evidence-link';
+import { IntentLink, ParamLink, PendingRegion } from '@/components/navigation-pending';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
 import { useAppDialog } from '@/components/ui/app-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -674,14 +675,16 @@ function DocumentDriveChrome({
           onVisibilityUserIdsChange={onVisibilityUserIdsChange}
         />
       </div>
-      <DocumentDropZone
-        folders={folders}
-        documents={documents}
-        query={query}
-        fileInputRef={fileInputRef}
-        onDrop={onDrop}
-        onDeleteFolder={onDeleteFolder}
-      />
+      <PendingRegion>
+        <DocumentDropZone
+          folders={folders}
+          documents={documents}
+          query={query}
+          fileInputRef={fileInputRef}
+          onDrop={onDrop}
+          onDeleteFolder={onDeleteFolder}
+        />
+      </PendingRegion>
       {dialogNode}
     </div>
   );
@@ -757,12 +760,12 @@ function Breadcrumbs({ breadcrumbs }: { breadcrumbs: Crumb[] }) {
                 {c.name}
               </span>
             ) : (
-              <Link
+              <ParamLink
                 href={c.id ? `/app/documents?folder=${c.id}` : '/app/documents'}
                 className="rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 {c.name}
-              </Link>
+              </ParamLink>
             )}
           </li>
         ))}
@@ -942,12 +945,12 @@ function FolderList({
                 {f.optimistic ? (
                   <span className="opacity-70">{f.name}</span>
                 ) : (
-                  <Link
+                  <ParamLink
                     href={`/app/documents?folder=${f.id}`}
                     className="block whitespace-normal wrap-anywhere rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {f.name}
-                  </Link>
+                  </ParamLink>
                 )}
               </CollectionRow.Title>
               <CollectionRow.Context>{f.visibility}</CollectionRow.Context>
@@ -1183,12 +1186,12 @@ function DocumentTitleRow({
     return <div className="flex min-w-0 items-center gap-3">{content}</div>;
   }
   return (
-    <Link
+    <IntentLink
       href={`/app/documents/${document.id}`}
       className="flex min-w-0 items-center gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
       {content}
-    </Link>
+    </IntentLink>
   );
 }
 

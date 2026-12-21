@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
@@ -11,6 +10,7 @@ import { priorityTone, statusTone } from '@/components/collections/collection-st
 import { EditableMetadata } from '@/components/collections/editable-metadata';
 import { MetadataDueDateEditor } from '@/components/collections/metadata-date-editor';
 import { DueDateDisplay } from '@/components/due-date-display';
+import { IntentLink } from '@/components/navigation-pending';
 import { DiscussionCountBadge } from '@/components/objects/discussion-count-badge';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
 import { LiveTaskCategoryBadge } from '@/components/tasks/task-category-badge';
@@ -117,12 +117,12 @@ export function WorkQueueRow({
   return (
     <CollectionRow>
       <CollectionRow.Title>
-        <Link
+        <IntentLink
           href={item.href}
           className="block whitespace-normal [overflow-wrap:anywhere] hover:underline"
         >
           {displayText(item.title)}
-        </Link>
+        </IntentLink>
         <DiscussionCountBadge count={item.commentCount} className="ml-2 shrink-0" />
       </CollectionRow.Title>
       {context ? <CollectionRow.Context>{context}</CollectionRow.Context> : null}

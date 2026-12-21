@@ -13,6 +13,7 @@ import { priorityTone } from '@/components/collections/collection-status-tone';
 import { EditableMetadata } from '@/components/collections/editable-metadata';
 import { MetadataDueDateEditor } from '@/components/collections/metadata-date-editor';
 import { DueDateDisplay } from '@/components/due-date-display';
+import { ParamLink } from '@/components/navigation-pending';
 import { ObjectDiscussionPanel } from '@/components/objects/object-discussion-panel';
 import { ObjectOrigin } from '@/components/objects/object-origin';
 import { ObjectPeekFrame } from '@/components/objects/object-peek-frame';
@@ -215,15 +216,16 @@ export function ObjectPeekPanel({
           </h2>
           <div className="flex shrink-0 items-center">
             <ObjectPinButton key={task.id} objectId={task.id} initialPinned={initialPinned} />
-            <Link
+            <ParamLink
               href={closeHref}
               scroll={false}
+              pendingRegion={false}
               aria-label="Close"
               data-peek-close
               className="inline-flex size-8 items-center justify-center rounded-sm text-fg-muted hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X aria-hidden="true" className="size-3.5" />
-            </Link>
+            </ParamLink>
           </div>
           <Link
             href={objectHref}

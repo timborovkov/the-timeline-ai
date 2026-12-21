@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   createContext,
@@ -11,6 +10,8 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react';
+
+import { ParamLink } from '@/components/navigation-pending';
 
 export type TimelineMode = 'moments' | 'events';
 
@@ -98,7 +99,7 @@ export function TimelineModeInput() {
 export function TimelineModeLink({
   href,
   ...props
-}: Omit<ComponentProps<typeof Link>, 'href'> & { href: string }) {
+}: Omit<ComponentProps<typeof ParamLink>, 'href'> & { href: string }) {
   const context = useTimelineMode();
   const mode = context?.mode;
   const resolved = useMemo(() => {
@@ -110,5 +111,5 @@ export function TimelineModeLink({
     const search = params.toString();
     return search ? `${path ?? ''}?${search}` : (path ?? href);
   }, [href, mode]);
-  return <Link href={resolved} {...props} />;
+  return <ParamLink href={resolved} {...props} />;
 }

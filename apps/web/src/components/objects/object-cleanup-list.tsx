@@ -23,6 +23,7 @@ import { SelectionBar } from '@/components/collections/selection-bar';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
 import { EmptyState } from '@/components/empty-state';
+import { ParamLink } from '@/components/navigation-pending';
 import { DiscussionCountBadge } from '@/components/objects/discussion-count-badge';
 import { useObjectListScrollElement } from '@/components/objects/object-list-viewport';
 import { ObjectRowAge } from '@/components/objects/object-row-age';
@@ -576,13 +577,14 @@ function ObjectCollectionItem({
           ) : null}
         </CollectionRow.Leading>
         <CollectionRow.Title>
-          <Link
+          <ParamLink
             href={previewHref}
             scroll={false}
+            pendingRegion={false}
             className="whitespace-normal [overflow-wrap:anywhere] hover:underline"
           >
             {displayText(object.canonicalName)}
-          </Link>
+          </ParamLink>
           <DiscussionCountBadge count={object.commentCount} className="ml-2 shrink-0" />
         </CollectionRow.Title>
         <CollectionRow.Metadata>

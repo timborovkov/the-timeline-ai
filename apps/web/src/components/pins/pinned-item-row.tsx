@@ -1,8 +1,8 @@
 'use client';
 import type { PinnedItem } from '@timeline/shared/pins';
-import Link from 'next/link';
 
 import { CollectionRow } from '@/components/collections/collection-row';
+import { IntentLink } from '@/components/navigation-pending';
 import { PinTargetIcon } from '@/components/pins/pin-icon';
 import { PinMenuItem } from '@/components/pins/pin-menu-item';
 import { ItemActionGroup, ItemOverflowMenu } from '@/components/ui/item-actions';
@@ -41,12 +41,12 @@ export function PinnedItemRow({
           </span>
         </CollectionRow.Leading>
         <CollectionRow.Title>
-          <Link
+          <IntentLink
             href={item.href}
             className="block whitespace-normal [overflow-wrap:anywhere] rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {displayText(item.title)}
-          </Link>
+          </IntentLink>
         </CollectionRow.Title>
         <CollectionRow.Context>
           {item.subtitle ? displayText(item.subtitle) : undefined}

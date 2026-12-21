@@ -1,5 +1,7 @@
 import Link from 'next/link';
 
+import { IntentLink } from '@/components/navigation-pending';
+
 export function WorkOverviewHeader({
   queueCount,
   overdueCount,
@@ -28,22 +30,22 @@ export function WorkOverviewHeader({
           <span className="font-mono text-fg">{queueCount}</span> in your queue
         </span>
         {overdueCount > 0 ? (
-          <Link
+          <IntentLink
             href="/app/tasks?due=overdue"
             aria-label={`${overdueCount} overdue tasks`}
             className="inline-flex min-h-8 items-center gap-1.5 text-danger hover:underline"
           >
             <span className="font-mono">{overdueCount}</span> overdue
-          </Link>
+          </IntentLink>
         ) : null}
         {approvalCount > 0 ? (
-          <Link
+          <IntentLink
             href="/app/approvals?status=pending"
             aria-label={`${approvalCount} pending approvals`}
             className="inline-flex min-h-8 items-center gap-1.5 text-signal hover:underline"
           >
             <span className="font-mono">{approvalCount}</span> pending approvals
-          </Link>
+          </IntentLink>
         ) : null}
         <Link
           href="/app/work/views"

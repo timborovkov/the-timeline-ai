@@ -19,7 +19,6 @@ import { objectActivityRank } from '@timeline/shared/objects/types';
 import { TASK_CATEGORY_OPTIONS, type TaskCategory } from '@timeline/shared/task-categories/types';
 import { taskDisplayStatus } from '@timeline/shared/task-statuses';
 import { GripVertical, ListTodo } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   useCallback,
@@ -53,6 +52,7 @@ import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
 import { EmptyState } from '@/components/empty-state';
 import { CompactKanbanCardSkeleton } from '@/components/loading-states';
+import { ParamLink } from '@/components/navigation-pending';
 import { DiscussionCountBadge } from '@/components/objects/discussion-count-badge';
 import { ObjectPeekPanel } from '@/components/objects/object-peek-panel';
 import { ObjectRowAge } from '@/components/objects/object-row-age';
@@ -1577,13 +1577,14 @@ function TaskListRow({
           />
         </CollectionRow.Leading>
         <CollectionRow.Title>
-          <Link
+          <ParamLink
             href={taskViewHref('list', row.id, filterParams)}
             scroll={false}
+            pendingRegion={false}
             className="whitespace-normal [overflow-wrap:anywhere] hover:text-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {displayText(title)}
-          </Link>
+          </ParamLink>
           <DiscussionCountBadge count={row.commentCount} className="ml-2 shrink-0" />
         </CollectionRow.Title>
         <CollectionRow.Metadata>
@@ -2132,13 +2133,14 @@ function TaskCard({
       )}
     >
       <div className="flex min-w-0 items-start gap-1">
-        <Link
+        <ParamLink
           href={href}
           scroll={false}
+          pendingRegion={false}
           className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere] font-medium leading-snug hover:underline"
         >
           {displayText(title)}
-        </Link>
+        </ParamLink>
         <button
           type="button"
           ref={setActivatorNodeRef}
