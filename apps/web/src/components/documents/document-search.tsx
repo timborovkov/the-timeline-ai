@@ -4,9 +4,9 @@ import { FileText, Search, SearchX } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactNode, useId, useRef, useState } from 'react';
 
-import { plainExcerpt } from '@/components/documents/plain-excerpt';
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { VirtualList } from '@/components/collections/virtual-list';
+import { plainExcerpt } from '@/components/documents/plain-excerpt';
 import { EmptyState } from '@/components/empty-state';
 import { InlineError } from '@/components/inline-error';
 import { Button } from '@/components/ui/button';
