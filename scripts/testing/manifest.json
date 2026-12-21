@@ -2624,6 +2624,9 @@
   "apps/web/src/app/api/health/operations/processing-health.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/app/api/health/operations/slow-queries.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/app/api/cron/reconcile/reconcile-jobs.test.ts": {
     "group": "unit"
   },
