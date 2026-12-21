@@ -1,5 +1,5 @@
 import { conversationReviews, rawEvents } from '@timeline/db';
-import { conversationReview, evidencePacks, queue, type reconciliation } from '@timeline/shared';
+import { conversationReview, evidencePacks, type reconciliation } from '@timeline/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { emailChronologyStatements } from '#src/workers/communication-grounding.js';
@@ -7,9 +7,8 @@ import {
   makeModelVersion,
   type RawEventRow,
   recordFromUnknown,
-  type SuggestionWorkerDeps,
-  type SuggestionWorkerIO,
 } from '#src/workers/suggestions/common.js';
+import type { SuggestionDeps, SuggestionJobState } from '#src/workers/suggestions/deps.js';
 import { runSuggestionExtraction } from '#src/workers/suggestions/extraction.js';
 import { RequiredEvidenceBudgetError } from '#src/workers/suggestions/prompt.js';
 import {
@@ -24,16 +23,16 @@ import {
 const EMAIL_THREAD_PAGES_PER_JOB = 4;
 
 export async function processEmailThreadPages(
-  deps: SuggestionWorkerDeps,
+  deps: SuggestionDeps,
   args: {
     review: typeof conversationReviews.$inferSelect;
     last: typeof rawEvents.$inferSelect;
     identity: conversationReview.ConversationIdentity;
-    io: SuggestionWorkerIO;
+    state: SuggestionJobState;
     modelId: string;
   },
 ): Promise<void> {
-  const { review, last, identity, io, modelId } = args;
+  const { review, last, identity, state, modelId } = args;
   const modelVersion = makeModelVersion(modelId);
   let sourceRefs: reconciliation.SourceRef[] = [];
   const metadata = recordFromUnknown(review.metadata);
@@ -64,7 +63,7 @@ export async function processEmailThreadPages(
     }
     if (pagesReviewed >= EMAIL_THREAD_PAGES_PER_JOB) {
       const checkpoint = pending[0]?.id ?? last.id;
-      await (io.enqueueSuggestionJob ?? queue.enqueueSuggestionJob)(
+      await deps.queue.enqueue(
         { scope: 'conversation_review', conversationReviewId: review.id, teamId: review.teamId },
         { jobIdSuffix: `${review.quietUntil.toISOString()}:email-page:${checkpoint}` },
       );
@@ -141,7 +140,7 @@ export async function processEmailThreadPages(
           teamId: review.teamId,
           modelVersion,
           modelId,
-          io,
+          state,
           conversation: {
             reviewId: review.id,
             key: review.conversationKey,

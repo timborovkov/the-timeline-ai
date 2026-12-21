@@ -1,13 +1,11 @@
 import { conversationReviews, type Db, rawEvents } from '@timeline/db';
-import { conversationReview, queue } from '@timeline/shared';
+import type { queue } from '@timeline/shared';
+import { conversationReview } from '@timeline/shared';
 import { UnrecoverableError } from 'bullmq';
 import { and, eq, sql } from 'drizzle-orm';
 
-import {
-  makeModelVersion,
-  type SuggestionWorkerDeps,
-  type SuggestionWorkerIO,
-} from '#src/workers/suggestions/common.js';
+import { makeModelVersion } from '#src/workers/suggestions/common.js';
+import type { SuggestionDeps, SuggestionJobState } from '#src/workers/suggestions/deps.js';
 import { processEmailThreadPages } from '#src/workers/suggestions/email-thread.js';
 import { runSuggestionExtraction } from '#src/workers/suggestions/extraction.js';
 import {
@@ -18,10 +16,9 @@ import {
 } from '#src/workers/suggestions/review-state.js';
 
 export async function scheduleConversationReview(
-  deps: SuggestionWorkerDeps,
+  deps: SuggestionDeps,
   row: typeof rawEvents.$inferSelect,
   identity: conversationReview.ConversationIdentity,
-  io: SuggestionWorkerIO,
 ): Promise<void> {
   const quietUntil = conversationReview.quietUntilFor();
   const anchorMetadata = {
@@ -80,7 +77,7 @@ export async function scheduleConversationReview(
     review ?? (await loadPendingConversationReview(deps.db, row.teamId, identity.key));
   if (scheduledReview?.status !== 'pending') return;
   const delayMs = Math.max(0, scheduledReview.quietUntil.getTime() - Date.now());
-  await (io.enqueueSuggestionJob ?? queue.enqueueSuggestionJob)(
+  await deps.queue.enqueue(
     {
       scope: 'conversation_review',
       conversationReviewId: scheduledReview.id,
@@ -120,9 +117,9 @@ async function loadPendingConversationReview(
 }
 
 export async function processConversationReviewJob(
-  deps: SuggestionWorkerDeps,
+  deps: SuggestionDeps,
   data: queue.SuggestionConversationReviewJobData,
-  io: SuggestionWorkerIO,
+  state: SuggestionJobState,
   modelId: string,
 ): Promise<void> {
   const modelVersion = makeModelVersion(modelId);
@@ -148,7 +145,7 @@ export async function processConversationReviewJob(
   }
   const now = new Date();
   if (review.quietUntil > now) {
-    await (io.enqueueSuggestionJob ?? queue.enqueueSuggestionJob)(
+    await deps.queue.enqueue(
       { scope: 'conversation_review', conversationReviewId: review.id, teamId: review.teamId },
       {
         delayMs: review.quietUntil.getTime() - now.getTime(),
@@ -165,7 +162,7 @@ export async function processConversationReviewJob(
     return;
   }
   if (identity.source === 'email') {
-    await processEmailThreadPages(deps, { review, last, identity, io, modelId });
+    await processEmailThreadPages(deps, { review, last, identity, state, modelId });
     return;
   }
   const window = await conversationReview.buildConversationEvidenceWindow(deps.db, {
@@ -222,7 +219,7 @@ export async function processConversationReviewJob(
     teamId: review.teamId,
     modelVersion,
     modelId,
-    io,
+    state,
     conversation: {
       reviewId: review.id,
       key: review.conversationKey,

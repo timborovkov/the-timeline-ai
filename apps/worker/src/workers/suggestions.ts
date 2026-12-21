@@ -14,13 +14,16 @@ import {
   recordFromUnknown,
   stampSuggestionMetadata,
   suggestionModelId,
-  type SuggestionWorkerDeps,
-  type SuggestionWorkerIO,
 } from '#src/workers/suggestions/common.js';
 import {
   processConversationReviewJob,
   scheduleConversationReview,
 } from '#src/workers/suggestions/conversation-review.js';
+import {
+  type SuggestionDeps,
+  suggestionDeps,
+  type SuggestionJobState,
+} from '#src/workers/suggestions/deps.js';
 import { processDocumentSuggestions } from '#src/workers/suggestions/document.js';
 import { runSuggestionExtraction } from '#src/workers/suggestions/extraction.js';
 
@@ -45,12 +48,12 @@ async function ingestWebhookProposalsDisabled(db: Db, row: RawEventRow): Promise
 }
 
 export async function processSuggestionJob(
-  deps: SuggestionWorkerDeps,
+  deps: SuggestionDeps,
   data: queue.SuggestionJobData,
-  io: SuggestionWorkerIO = {},
+  state: SuggestionJobState = {},
 ): Promise<{ delayed: true; retryAfterMs: number } | undefined> {
   if ('scope' in data && data.scope === 'document') {
-    await processDocumentSuggestions(deps, data, io);
+    await processDocumentSuggestions(deps, data, state);
     return;
   }
   if ('scope' in data && data.scope === 'record_maintenance') {
@@ -58,11 +61,11 @@ export async function processSuggestionJob(
     return;
   }
   if ('scope' in data && data.scope === 'object_cleanup') {
-    await processObjectCleanupJob(deps, data, io);
+    await processObjectCleanupJob(deps, data, state);
     return;
   }
   if ('scope' in data && data.scope === 'github_task_proposal') {
-    const slot = await (io.takeIngestProcessingSlot ?? integrations.takeConnectionIngestSlot)({
+    const slot = await deps.queue.takeIngestSlot({
       integrationId: data.integrationId,
       stage: 'github_task_proposal',
     });
@@ -78,15 +81,15 @@ export async function processSuggestionJob(
     return;
   }
 
-  const env = (io.getEnv ?? getEnv)();
-  const modelId = suggestionModelId(io, 'events');
+  const env = deps.getEnv();
+  const modelId = suggestionModelId(deps.models, 'events');
   const modelVersion = makeModelVersion(modelId);
 
   if ('scope' in data) {
     if (!env.OPENROUTER_API_KEY) {
       throw new UnrecoverableError('suggestions: OPENROUTER_API_KEY not configured');
     }
-    await processConversationReviewJob(deps, data, io, modelId);
+    await processConversationReviewJob(deps, data, state, modelId);
     return;
   }
 
@@ -162,7 +165,7 @@ export async function processSuggestionJob(
       typeof recordFromUnknown(row.sourceMetadata).email_thread_review_id === 'string'
     )
       return;
-    await scheduleConversationReview(deps, row, identity, io);
+    await scheduleConversationReview(deps, row, identity);
     return;
   }
   if (row.visibility !== 'team') {
@@ -181,7 +184,7 @@ export async function processSuggestionJob(
     teamId,
     modelVersion,
     modelId,
-    io,
+    state,
   });
 }
 
@@ -228,11 +231,12 @@ function createKeyedSerializer(): <T>(key: string, task: () => Promise<T>) => Pr
   };
 }
 
-export function startSuggestionWorker(deps: SuggestionWorkerDeps): Worker<queue.SuggestionJobData> {
+export function startSuggestionWorker({ db }: { db: Db }): Worker<queue.SuggestionJobData> {
+  const deps = suggestionDeps(db);
   const serializeByTeam = createKeyedSerializer();
   return startQueueWorker<queue.SuggestionJobData, unknown>({
     queue: queue.QUEUE_NAMES.suggestions,
-    db: deps.db,
+    db,
     concurrency: getEnv().SUGGESTION_WORKER_CONCURRENCY,
     options: { lockDuration: SUGGESTION_LOCK_DURATION_MS, maxStalledCount: 2 },
     billing: {
@@ -251,7 +255,7 @@ export function startSuggestionWorker(deps: SuggestionWorkerDeps): Worker<queue.
           recordMaintenanceCandidates: candidates,
         });
         if (!result && candidates.size && !queue.isGlobalTickId(job.data.teamId)) {
-          await applyWorkspaceRecordMaintenance(deps.db, job.data.teamId, [...candidates]);
+          await applyWorkspaceRecordMaintenance(db, job.data.teamId, [...candidates]);
         }
         return result;
       }),

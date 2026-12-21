@@ -7,11 +7,8 @@ import { z } from 'zod';
 
 import { normalizeKnownRelationshipReferences } from '#src/workers/communication-grounding.js';
 import { evidenceNamePattern, repairEvidencePassages } from '#src/workers/proposal-evidence.js';
-import type {
-  CleanupObjectRow,
-  EntityType,
-  SuggestionWorkerIO,
-} from '#src/workers/suggestions/common.js';
+import type { CleanupObjectRow, EntityType } from '#src/workers/suggestions/common.js';
+import type { SuggestionModels } from '#src/workers/suggestions/deps.js';
 import { rawCleanupNames } from '#src/workers/suggestions/object-identity.js';
 import {
   aliasesForRow,
@@ -427,7 +424,7 @@ export async function qualifyPersonAndProjectCreates(
   bundles: SuggestionBundleOutput[],
   packSources: readonly { id: string; contentText: string }[],
   findByName: ReturnType<typeof withTeam>['objects']['findActiveObjectsByNameOrAlias'],
-  io: SuggestionWorkerIO,
+  reviewEvidence: SuggestionModels['reviewEvidence'],
   modelId: string,
 ) {
   const identities = new Map<string, Awaited<ReturnType<typeof findByName>>>();
@@ -516,7 +513,7 @@ export async function qualifyPersonAndProjectCreates(
   const quotes = await supportedClaimQuotes(
     claims,
     'Decide whether the source identifies the proposed record in its claimed role. When registeredNames are supplied, the worker has already verified that each is a unique existing alias for this record. Use that identity mapping to interpret the passage. A registered nickname or initials acting as the responsible lead can identify that person without the source spelling out their full name. Still reject incidental file mentions or a passage using the spelling for a different referent. For a new person require an identifiable human in context, such as a named contact, participant or author. For a project require a concrete initiative the team is delivering or tracking. A file title, inventory entry or document about an initiative is insufficient by itself. Apostrophe and dash typography may differ between the proposed name and source. Return the original source punctuation in the quote. Capitalization alone supplies no identity.',
-    io,
+    reviewEvidence,
     modelId,
   );
   for (const bundle of bundles) {

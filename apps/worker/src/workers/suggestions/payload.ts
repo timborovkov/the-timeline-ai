@@ -2,11 +2,8 @@ import { objects, suggestions } from '@timeline/shared';
 import * as taskCategories from '@timeline/shared/task-categories';
 import type { z } from 'zod';
 
-import type {
-  CleanupObjectRow,
-  EntityType,
-  SuggestionWorkerIO,
-} from '#src/workers/suggestions/common.js';
+import type { CleanupObjectRow, EntityType } from '#src/workers/suggestions/common.js';
+import type { SuggestionModels } from '#src/workers/suggestions/deps.js';
 import type {
   SuggestionBundleOutput,
   SuggestionItemOutput,
@@ -130,22 +127,9 @@ function normalizeTaskProjectProposal(
 export async function enrichTaskSuggestionItems(args: {
   bundles: SuggestionBundleOutput[];
   projects: ProjectContextRow[];
-  io: SuggestionWorkerIO;
+  classify: SuggestionModels['classifyTasks'];
 }): Promise<SuggestionBundleOutput[]> {
-  const classifyOne = args.io.classifyTaskCategory;
-  const classify =
-    args.io.classifyTaskCategories ??
-    (classifyOne
-      ? async (items: readonly taskCategories.TaskCategoryBatchItem[]) =>
-          Promise.all(
-            items.map(async ({ key, packet }) => ({
-              key,
-              ...(await classifyOne(packet)),
-            })),
-          )
-      : args.io.chatStructured
-        ? null
-        : taskCategories.classifyTaskCategories);
+  const { classify } = args;
   const bundles = args.bundles.map((bundle) => ({
     ...bundle,
     items: bundle.items.map((item) =>

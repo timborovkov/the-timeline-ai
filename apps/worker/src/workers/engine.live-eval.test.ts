@@ -20,6 +20,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
+import { suggestionDeps } from '#src/workers/suggestions/deps.js';
 import { processSuggestionJob } from '#src/workers/suggestions.js';
 
 // Live models, persisted approvals, real Redis and Qdrant; synthetic isolated teams only.
@@ -109,7 +110,7 @@ live('prelaunch engine end-to-end', () => {
         tokenCount: 70,
       });
       const job = { scope: 'document' as const, teamId, documentVersionId: required(version).id };
-      await processSuggestionJob({ db }, job, { chatStructured: meteredChat });
+      await processSuggestionJob(suggestionDeps(db, { models: { chat: meteredChat } }), job);
       const items = await db
         .select()
         .from(agentSuggestionItems)
@@ -153,7 +154,7 @@ live('prelaunch engine end-to-end', () => {
             [edge.fromEntityId, edge.toEntityId].includes(required(company).id),
         ),
       ).toBe(true);
-      await processSuggestionJob({ db }, job, { chatStructured: meteredChat });
+      await processSuggestionJob(suggestionDeps(db, { models: { chat: meteredChat } }), job);
       expect(
         await db.select().from(agentSuggestionItems).where(eq(agentSuggestionItems.teamId, teamId)),
       ).toHaveLength(items.length);

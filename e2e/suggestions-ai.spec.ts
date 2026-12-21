@@ -21,6 +21,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { processEmbedJob } from '../apps/worker/src/workers/embed.js';
 import { processSuggestionJob } from '../apps/worker/src/workers/suggestions.js';
+import { suggestionDeps } from '../apps/worker/src/workers/suggestions/deps.js';
 import { processWebhookDeliveryJob } from '../apps/worker/src/workers/webhookDelivery.js';
 
 import { newSignedInContext, newSignedInPage } from './helpers.js';
@@ -129,7 +130,7 @@ test('indexes an authenticated ingest webhook without creating an approval for a
     (job) => 'rawEventId' in job.data && job.data.rawEventId === rawEventId,
   );
   if (!review) throw new Error('Expected capture to enqueue proposal review');
-  await processSuggestionJob({ db }, review.data);
+  await processSuggestionJob(suggestionDeps(db), review.data);
   const pending = await scope.suggestions.listPendingSuggestions();
   expect(
     pending.some((bundle) =>
@@ -258,7 +259,7 @@ test('routes a signed and replayed GitHub merge through automatic task completio
       job.data.externalObjectId === `${repo}#42`,
   );
   if (!proposalJob) throw new Error('Expected GitHub to enqueue coalesced proposal review');
-  await processSuggestionJob({ db }, proposalJob.data);
+  await processSuggestionJob(suggestionDeps(db), proposalJob.data);
   await expect(scope.objects.getObject(task.id)).resolves.toMatchObject({ status: 'done' });
   const pending = await scope.suggestions.listPendingSuggestions();
   expect(

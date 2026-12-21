@@ -62,8 +62,6 @@ import {
   PSEUDO_USER,
   recordFromUnknown,
   stampSuggestionMetadata,
-  type SuggestionWorkerDeps,
-  type SuggestionWorkerIO,
   truncate,
 } from '#src/workers/suggestions/common.js';
 import {
@@ -75,6 +73,7 @@ import {
   repairRelationshipBundle,
   rowsMatchingProposedCreates,
 } from '#src/workers/suggestions/create-identity.js';
+import type { SuggestionDeps, SuggestionJobState } from '#src/workers/suggestions/deps.js';
 import {
   collapseRepeatedEventCreates,
   verifyEventLocalPlans,
@@ -147,13 +146,13 @@ function calendarContextRange(occurredAt: Date): { from: Date; to: Date } {
 }
 
 export async function runSuggestionExtraction(
-  deps: SuggestionWorkerDeps,
+  deps: SuggestionDeps,
   args: {
     anchor: typeof rawEvents.$inferSelect;
     teamId: string;
     modelVersion: string;
     modelId: string;
-    io: SuggestionWorkerIO;
+    state: SuggestionJobState;
     document?: { id: string; versionId: string; chunkId: string; chunkIndex: number };
     repairObjectId?: string;
     conversation?: {
@@ -169,7 +168,7 @@ export async function runSuggestionExtraction(
     };
   },
 ): Promise<number> {
-  const { anchor: row, teamId, modelId, io } = args;
+  const { anchor: row, teamId, modelId, state } = args;
   const meetingTranscript = row.source === 'meeting';
   const auditedSource = isHumanCommunication(row.source) || meetingTranscript;
   const modelVersion = auditedSource
@@ -416,7 +415,7 @@ export async function runSuggestionExtraction(
         ],
       });
       for (const item of proposal.items) {
-        if (item.status === 'pending') io.recordMaintenanceCandidates?.add(item.id);
+        if (item.status === 'pending') state.recordMaintenanceCandidates?.add(item.id);
       }
       if (!args.conversation || args.conversation.window.length === 1) return 1;
       proposalsCreated = 1;
@@ -434,23 +433,29 @@ export async function runSuggestionExtraction(
       evidencePacks.EVIDENCE_PACK_POLICIES.proposal.maxCoreEvents,
     ),
   );
-  const evidencePack = await buildProposalEvidencePack(deps.db, scope, io, rawEventId, {
-    coreRawEventIds: window.filter((event) => kept.has(event.id)).map((event) => event.id),
-    ...(args.repairObjectId ? { objectId: args.repairObjectId } : {}),
-    ...(args.document
-      ? {
-          documentChunks: [
-            {
-              rawEventId,
-              documentId: args.document.id,
-              documentVersionId: args.document.versionId,
-              chunkId: args.document.chunkId,
-              text,
-            },
-          ],
-        }
-      : {}),
-  });
+  const evidencePack = await buildProposalEvidencePack(
+    deps.db,
+    scope,
+    deps.evidence.buildPack,
+    rawEventId,
+    {
+      coreRawEventIds: window.filter((event) => kept.has(event.id)).map((event) => event.id),
+      ...(args.repairObjectId ? { objectId: args.repairObjectId } : {}),
+      ...(args.document
+        ? {
+            documentChunks: [
+              {
+                rawEventId,
+                documentId: args.document.id,
+                documentVersionId: args.document.versionId,
+                chunkId: args.document.chunkId,
+                text,
+              },
+            ],
+          }
+        : {}),
+    },
+  );
   // Pack rows are clipped for the prompt, which carries the full anchor and window
   // text elsewhere; checks against a cited row read that full text.
   const fullText = new Map([
@@ -775,7 +780,7 @@ export async function runSuggestionExtraction(
     throw error;
   }
 
-  const chatStructured = io.chatStructured ?? llm.chatStructured;
+  const chatStructured = deps.models.chat;
   const isWebsiteImport =
     row.source === 'web' &&
     (meta.firstRunWebsiteScan === true || typeof meta.websiteId === 'string');
@@ -1206,7 +1211,7 @@ export async function runSuggestionExtraction(
       ) > COMMUNICATION_AUDIT_MAX_REQUEST_TOKENS
     )
       throw new Error('Communication completeness request exceeds budget');
-    const checked = await (io.auditCommunication ?? chatStructured)({
+    const checked = await deps.models.audit({
       stage: 'suggestion.audit',
       schema: auditSchema,
       normalizeOutput: (value) => referenceCommunicationCoverageQuotes(value, coverageQuotes),
@@ -1395,7 +1400,7 @@ export async function runSuggestionExtraction(
       modelBundles,
       packSources,
       scope.objects.findActiveObjectsByNameOrAlias,
-      io,
+      deps.models.reviewEvidence,
       modelId,
     );
     if (!args.document && !args.repairObjectId && !args.conversation)
@@ -1480,7 +1485,7 @@ export async function runSuggestionExtraction(
       evidence.push({ objectId: 'candidate', rawEventId, text });
       const resolution = await suggestions.resolveSemanticIdentity(
         { subject, candidates, evidence },
-        io,
+        { chatStructured: deps.models.chat },
       );
       if (resolution.kind === 'ambiguous') {
         // Preserve the candidate set for review instead of silently treating it as a new identity.
@@ -1514,7 +1519,7 @@ export async function runSuggestionExtraction(
     projects: matchingEntityRows
       .filter((entity) => entity.type === 'project')
       .map((project) => ({ id: project.id, name: project.name, aliases: project.aliases })),
-    io,
+    classify: deps.models.classifyTasks,
   });
   const verifiedLifecycleAuditIds = new Set<string>();
   const verifiedPlannedDates = new Map<
@@ -1747,7 +1752,7 @@ export async function runSuggestionExtraction(
       .filter((id) => !evidence.some((entry) => entry.rawEventId === id))
       .map((id) => ({ rawEventId: id }));
     const suggestion = await scope.suggestions.createOrMergeSuggestionBundle({
-      maintenanceLease: io.maintenanceLease,
+      maintenanceLease: state.maintenanceLease,
       source: 'background',
       title: bundle.title,
       summary: bundle.summary ?? null,
@@ -1841,7 +1846,7 @@ export async function runSuggestionExtraction(
       }),
     });
     for (const item of suggestion.items) {
-      if (item.status === 'pending') io.recordMaintenanceCandidates?.add(item.id);
+      if (item.status === 'pending') state.recordMaintenanceCandidates?.add(item.id);
     }
     if (suggestion.status === 'pending' || suggestion.status === 'partially_resolved') {
       proposalsCreated += 1;
@@ -1851,7 +1856,7 @@ export async function runSuggestionExtraction(
   for (const amendment of selectedAmendments) {
     const updated = await scope.suggestions.createOrMergeSuggestionBundle(amendment.proposal);
     for (const item of updated.items) {
-      if (item.status === 'pending') io.recordMaintenanceCandidates?.add(item.id);
+      if (item.status === 'pending') state.recordMaintenanceCandidates?.add(item.id);
     }
     proposalsCreated++;
   }

@@ -8,15 +8,14 @@ import {
   makeModelVersion,
   PSEUDO_USER,
   suggestionModelId,
-  type SuggestionWorkerDeps,
-  type SuggestionWorkerIO,
 } from '#src/workers/suggestions/common.js';
+import type { SuggestionDeps, SuggestionJobState } from '#src/workers/suggestions/deps.js';
 import { runSuggestionExtraction } from '#src/workers/suggestions/extraction.js';
 
 export async function processDocumentSuggestions(
-  deps: SuggestionWorkerDeps,
+  deps: SuggestionDeps,
   data: queue.SuggestionDocumentJobData,
-  io: SuggestionWorkerIO,
+  state: SuggestionJobState,
 ) {
   const scope = withTeam(deps.db, data.teamId, PSEUDO_USER, { skipMembershipCheck: true });
   const version = await scope.documents.getDocumentVersion(data.documentVersionId);
@@ -34,7 +33,7 @@ export async function processDocumentSuggestions(
     return;
   const chunks = await scope.documents.listDocumentVersionChunks(version.id);
   if (!chunks.length) return;
-  const modelId = suggestionModelId(io, 'documents');
+  const modelId = suggestionModelId(deps.models, 'documents');
   // Re-extraction replaces immutable chunk rows even when the uploaded version
   // stays the same. A completed run only covers that exact chunk generation.
   const chunkGeneration = suggestions.suggestionDedupeKey(chunks.map((chunk) => chunk.id).sort());
@@ -93,7 +92,7 @@ export async function processDocumentSuggestions(
         teamId: data.teamId,
         modelId,
         modelVersion: makeModelVersion(modelId),
-        io: { ...io, maintenanceLease: { id: run.id, token: lease } },
+        state: { ...state, maintenanceLease: { id: run.id, token: lease } },
         document: {
           id: document.id,
           versionId: version.id,

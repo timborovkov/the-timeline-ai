@@ -1,11 +1,8 @@
 import type { Db } from '@timeline/db';
 import { evidencePacks, type suggestions } from '@timeline/shared';
 
-import {
-  stampSuggestionMetadata,
-  type SuggestionWorkerIO,
-  truncate,
-} from '#src/workers/suggestions/common.js';
+import { stampSuggestionMetadata, truncate } from '#src/workers/suggestions/common.js';
+import type { SuggestionEvidenceSources } from '#src/workers/suggestions/deps.js';
 import type { SuggestionBundleOutput } from '#src/workers/suggestions/schemas.js';
 
 /** Validates every item's pack citations; the bundle's evidence is the whole pack. */
@@ -83,13 +80,13 @@ export async function stampEvidencePackFailure(
 export async function buildProposalEvidencePack(
   db: Db,
   scope: Parameters<typeof evidencePacks.buildEvidencePack>[0],
-  io: SuggestionWorkerIO,
+  buildPack: SuggestionEvidenceSources['buildPack'],
   rawEventId: string,
   input: Omit<evidencePacks.BuildEvidencePackInput, 'purpose' | 'anchorRawEventIds'>,
 ): Promise<evidencePacks.EvidencePack> {
   let pack: evidencePacks.EvidencePack;
   try {
-    pack = await (io.buildEvidencePack ?? evidencePacks.buildEvidencePack)(scope, {
+    pack = await buildPack(scope, {
       ...input,
       purpose: 'proposal',
       anchorRawEventIds: [rawEventId],

@@ -25,10 +25,9 @@ import {
   makeModelVersion,
   PSEUDO_USER,
   suggestionModelId,
-  type SuggestionWorkerDeps,
-  type SuggestionWorkerIO,
   usableRawEventIds,
 } from '#src/workers/suggestions/common.js';
+import type { SuggestionDeps, SuggestionJobState } from '#src/workers/suggestions/deps.js';
 import { runSuggestionExtraction } from '#src/workers/suggestions/extraction.js';
 import {
   CLEANUP_MERGE_TYPES,
@@ -105,9 +104,9 @@ async function rejectedApprovalOutputExists(
 }
 
 export async function processObjectCleanupJob(
-  deps: SuggestionWorkerDeps,
+  deps: SuggestionDeps,
   data: queue.SuggestionObjectCleanupJobData,
-  io: SuggestionWorkerIO,
+  state: SuggestionJobState,
 ): Promise<void> {
   const teamIds = queue.isGlobalTickId(data.teamId)
     ? (
@@ -123,8 +122,8 @@ export async function processObjectCleanupJob(
           )
       ).map((row) => row.teamId)
     : [data.teamId];
-  if (queue.isGlobalTickId(data.teamId) && io.dispatchGlobalCleanup) {
-    const enqueue = io.enqueueSuggestionJob ?? queue.enqueueSuggestionJob;
+  if (queue.isGlobalTickId(data.teamId) && state.dispatchGlobalCleanup) {
+    const { enqueue } = deps.queue;
     const jobIdSuffix = new Date().toISOString().slice(0, 10);
     const pendingWorkspaces = await deps.db
       .selectDistinct({ teamId: agentSuggestionItems.teamId })
@@ -160,14 +159,14 @@ export async function processObjectCleanupJob(
       const scope = withTeam(deps.db, teamId, PSEUDO_USER, { skipMembershipCheck: true });
       if (data.objectId) {
         await createObjectCleanupSuggestionsForTeam(
-          deps.db,
+          deps,
           teamId,
           {
             triggeredBy: data.triggeredBy ?? 'manual',
             objectId: data.objectId,
             preferRepairSubject: ['manual', 'memory_repair'].includes(data.triggeredBy ?? 'manual'),
           },
-          io,
+          state,
         );
         continue;
       }
@@ -191,10 +190,10 @@ export async function processObjectCleanupJob(
         for (const object of page) {
           if (!object.archivedAt) {
             await createObjectCleanupSuggestionsForTeam(
-              deps.db,
+              deps,
               teamId,
               { triggeredBy: data.triggeredBy ?? 'daily', objectId: object.id },
-              { ...io, maintenanceLease: { id: run.id, token: lease } },
+              { ...state, maintenanceLease: { id: run.id, token: lease } },
             );
             void scope.objects.enqueueObjectSummaryRefresh(object.id).catch(() => {
               log.warn({ teamId, objectId: object.id }, 'cleanup summary enqueue failed');
@@ -208,7 +207,7 @@ export async function processObjectCleanupJob(
           ...(cursor ? { cursor } : {}),
           examined,
           status: page.length < 25 ? 'completed' : 'paused',
-          metadata: { batchSize: 25, model: suggestionModelId(io, 'cleanup') },
+          metadata: { batchSize: 25, model: suggestionModelId(deps.models, 'cleanup') },
         });
       } catch (error) {
         await checkpoint({
@@ -223,7 +222,7 @@ export async function processObjectCleanupJob(
         await scope.engineMaintenance.releaseRun(run.id, lease);
       }
       if (hasMore && getEnv().REDIS_URL)
-        await (io.enqueueSuggestionJob ?? queue.enqueueSuggestionJob)(
+        await deps.queue.enqueue(
           { scope: 'object_cleanup', teamId, triggeredBy: 'continuation' },
           { jobIdSuffix: `${run.id}-${cursor}` },
         );
@@ -234,12 +233,13 @@ export async function processObjectCleanupJob(
 }
 
 async function createObjectCleanupSuggestionsForTeam(
-  db: Db,
+  deps: SuggestionDeps,
   teamId: string,
   opts: { triggeredBy: string; objectId?: string; preferRepairSubject?: boolean },
-  io: SuggestionWorkerIO = {},
+  state: SuggestionJobState,
 ): Promise<void> {
-  const modelId = suggestionModelId(io, 'cleanup');
+  const { db } = deps;
+  const modelId = suggestionModelId(deps.models, 'cleanup');
   if (opts.objectId) {
     const [repairTarget] = await db
       .select({
@@ -314,14 +314,14 @@ async function createObjectCleanupSuggestionsForTeam(
     }
     for (const candidate of candidates)
       if (!mergeCandidates.some((row) => row.id === candidate.id)) mergeCandidates.push(candidate);
-    if (candidates.length && (io.chatStructured || getEnv().OPENROUTER_API_KEY)) {
+    if (candidates.length && deps.models.available()) {
       const evidence = await scope.engineMaintenance.identityEvidence([
         repairSubject.id,
         ...candidates.map((row) => row.id),
       ]);
       const result = await suggestions.resolveSemanticIdentity(
         { subject: repairSubject, candidates, evidence },
-        io,
+        { chatStructured: deps.models.chat },
       );
       if (result.kind === 'existing') semanticMatch = result;
     }
@@ -338,7 +338,7 @@ async function createObjectCleanupSuggestionsForTeam(
       });
       if (!(await rejectedApprovalOutputExists(db, teamId, key)))
         await scope.suggestions.createOrMergeSuggestionBundle({
-          maintenanceLease: io.maintenanceLease,
+          maintenanceLease: state.maintenanceLease,
           source: 'background',
           title: `Link ${repairSubject.canonicalName} to company`,
           reason: 'An approved business email identity matches the company domain.',
@@ -412,7 +412,7 @@ async function createObjectCleanupSuggestionsForTeam(
         proposedRelationshipKeys.add(relationshipKey);
         relationshipDedupe.keys.add(relationshipKey);
         await scope.suggestions.createOrMergeSuggestionBundle({
-          maintenanceLease: io.maintenanceLease,
+          maintenanceLease: state.maintenanceLease,
           source: 'background',
           title: `Link related records: ${left.canonicalName} / ${right.canonicalName}`,
           summary: 'Two provider records look connected but should remain separate records.',
@@ -463,7 +463,7 @@ async function createObjectCleanupSuggestionsForTeam(
           )
         : [];
       const proposal = await scope.suggestions.createOrMergeSuggestionBundle({
-        maintenanceLease: io.maintenanceLease,
+        maintenanceLease: state.maintenanceLease,
         source: 'background',
         title: `Merge duplicate objects: ${left.canonicalName} / ${right.canonicalName}`,
         ...(mergeEvidence.length > 0 ? { evidence: mergeEvidence } : {}),
@@ -496,7 +496,7 @@ async function createObjectCleanupSuggestionsForTeam(
         ],
       });
       for (const item of proposal.items) {
-        if (item.status === 'pending') io.recordMaintenanceCandidates?.add(item.id);
+        if (item.status === 'pending') state.recordMaintenanceCandidates?.add(item.id);
       }
     }
   }
@@ -552,7 +552,7 @@ async function createObjectCleanupSuggestionsForTeam(
     });
     if (await rejectedApprovalOutputExists(db, teamId, dedupeKey)) continue;
     await scope.suggestions.createOrMergeSuggestionBundle({
-      maintenanceLease: io.maintenanceLease,
+      maintenanceLease: state.maintenanceLease,
       source: 'background',
       title: `Archive low-signal object: ${row.canonicalName}`,
       summary:
@@ -582,12 +582,11 @@ async function createObjectCleanupSuggestionsForTeam(
     });
   }
 
-  const repairEnv = (io.getEnv ?? getEnv)();
-  const loadIdentityEvidence =
-    io.identityEvidence ?? ((ids: string[]) => scope.engineMaintenance.identityEvidence(ids, true));
-  const semanticReview = io.chatStructured ?? repairEnv.OPENROUTER_API_KEY;
+  const semanticReview = deps.models.available();
   const repairEvidence =
-    repairSubject && semanticReview ? await loadIdentityEvidence([repairSubject.id]) : [];
+    repairSubject && semanticReview
+      ? await deps.evidence.identityEvidence(scope, [repairSubject.id])
+      : [];
 
   if (repairObjectId) {
     const repairObject = rows.find((row) => row.id === repairObjectId);
@@ -606,7 +605,7 @@ async function createObjectCleanupSuggestionsForTeam(
       for (const candidate of await supportedRepairRelationships(
         candidates,
         repairObject,
-        io,
+        deps.models.reviewEvidence,
         modelId,
       )) {
         const relationshipKey = relatedRelationshipKey(repairObjectId, candidate.id);
@@ -620,7 +619,7 @@ async function createObjectCleanupSuggestionsForTeam(
         const reason = 'The source connects these two records.';
         const proposedPayload = relationshipPayload(repairObjectId, candidate.id);
         await scope.suggestions.createOrMergeSuggestionBundle({
-          maintenanceLease: io.maintenanceLease,
+          maintenanceLease: state.maintenanceLease,
           source: 'background',
           title: `Relate ${repairObject.canonicalName} and ${candidate.canonicalName}`,
           summary: 'These objects appear connected in source-backed evidence.',
@@ -672,7 +671,7 @@ async function createObjectCleanupSuggestionsForTeam(
         repairObject,
         rows,
         repairEvidence,
-        io,
+        deps.models.chat,
         modelId,
       )) {
         const relationshipKey = createdPersonRelationshipKey(
@@ -688,7 +687,7 @@ async function createObjectCleanupSuggestionsForTeam(
         });
         const reason = 'The source identifies this person and connects them to the object.';
         await scope.suggestions.createOrMergeSuggestionBundle({
-          maintenanceLease: io.maintenanceLease,
+          maintenanceLease: state.maintenanceLease,
           source: 'background',
           title: `Remember ${candidate.canonicalName} and ${repairObject.canonicalName}`,
           summary: 'This person appears connected to the object in source-backed evidence.',
@@ -756,17 +755,14 @@ async function createObjectCleanupSuggestionsForTeam(
         .limit(1);
       if (!anchor?.contentText || anchor.source === 'document' || anchor.source === 'integration')
         continue;
-      await runSuggestionExtraction(
-        { db },
-        {
-          anchor,
-          teamId,
-          modelId,
-          modelVersion: makeModelVersion(modelId),
-          io,
-          repairObjectId: repairSubject.id,
-        },
-      );
+      await runSuggestionExtraction(deps, {
+        anchor,
+        teamId,
+        modelId,
+        modelVersion: makeModelVersion(modelId),
+        state,
+        repairObjectId: repairSubject.id,
+      });
     }
   }
 

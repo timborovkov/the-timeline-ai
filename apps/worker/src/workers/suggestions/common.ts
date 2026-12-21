@@ -1,44 +1,14 @@
 import { type Db, type entities, rawEvents } from '@timeline/db';
-import {
-  childLogger,
-  type evidencePacks,
-  type getEnv,
-  integrations,
-  llm,
-  type queue,
-} from '@timeline/shared';
+import { childLogger, integrations, llm } from '@timeline/shared';
 import { NIL_UUID } from '@timeline/shared/identifiers';
-import type * as taskCategories from '@timeline/shared/task-categories';
 import { eq, sql } from 'drizzle-orm';
+
+import type { SuggestionModels } from '#src/workers/suggestions/deps.js';
 
 export const log = childLogger('worker:suggestions');
 export const PSEUDO_USER = NIL_UUID;
 
 const SUGGESTION_CODE_VERSION = '2026-11-engine-v4-evidence';
-
-export interface SuggestionWorkerDeps {
-  db: Db;
-}
-
-export interface SuggestionWorkerIO {
-  maintenanceLease?: { id: string; token: string };
-  dispatchGlobalCleanup?: boolean;
-  recordMaintenanceCandidates?: Set<string>;
-  getEnv?: typeof getEnv;
-  chatStructured?: typeof llm.chatStructured;
-  auditCommunication?: typeof llm.chatStructured;
-  reviewProposalEvidence?: typeof llm.chatStructured;
-  modelId?: string;
-  enqueueSuggestionJob?: typeof queue.enqueueSuggestionJob;
-  classifyTaskCategories?: typeof taskCategories.classifyTaskCategories;
-  classifyTaskCategory?: typeof taskCategories.classifyTaskCategory;
-  buildEvidencePack?: typeof evidencePacks.buildEvidencePack;
-  takeIngestProcessingSlot?: typeof integrations.takeConnectionIngestSlot;
-  /** Test seam for object-cleanup identity re-extract evidence. */
-  identityEvidence?: (
-    objectIds: string[],
-  ) => Promise<{ objectId: string; rawEventId: string; text: string }[]>;
-}
 
 /** Keep only concrete raw-event ids so postgres.js never sees undefined bindings. */
 export function usableRawEventIds(ids: Iterable<unknown>): string[] {
@@ -63,11 +33,11 @@ export function makeModelVersion(modelId: string): string {
  * reprocessing, so moving them would rerun every document and repair.
  */
 export function suggestionModelId(
-  io: SuggestionWorkerIO,
+  models: Pick<SuggestionModels, 'modelId'>,
   path: 'events' | 'documents' | 'cleanup',
 ) {
   return (
-    io.modelId ??
+    models.modelId ??
     (path === 'events' ? llm.TIMELINE_MODELS.suggestions.id : llm.TIMELINE_MODELS.extraction.id)
   );
 }

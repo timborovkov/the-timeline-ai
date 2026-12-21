@@ -1,16 +1,12 @@
 import { type Db, entities, factEntities, facts as factsTable, rawEvents } from '@timeline/db';
-import { llm } from '@timeline/shared';
 import { likeMentionCondition, textMentionsAnyValue } from '@timeline/shared/sql-like';
 import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 
 import { evidenceNamePattern, repairEvidencePassages } from '#src/workers/proposal-evidence.js';
-import type {
-  CleanupObjectRow,
-  EntityType,
-  SuggestionWorkerIO,
-} from '#src/workers/suggestions/common.js';
+import type { CleanupObjectRow, EntityType } from '#src/workers/suggestions/common.js';
+import type { SuggestionModels } from '#src/workers/suggestions/deps.js';
 import {
   activeConnectedWorkCondition,
   CONNECTED_WORK_RELATIONSHIP_TYPES,
@@ -206,7 +202,7 @@ const supportedClaimsSchema = z.object({
 export async function supportedClaimQuotes(
   claims: EvidenceClaim[],
   instructions: string,
-  io: SuggestionWorkerIO,
+  reviewEvidence: SuggestionModels['reviewEvidence'],
   modelId: string,
 ) {
   const accepted = new Map<number, string>();
@@ -219,7 +215,7 @@ export async function supportedClaimQuotes(
       claim,
       source: fenceExternalContent(text, { source: 'proposal-evidence', eventId: rawEventId }),
     }));
-    const result = await (io.reviewProposalEvidence ?? io.chatStructured ?? llm.chatStructured)({
+    const result = await reviewEvidence({
       stage: 'suggestion.evidence_review',
       model: modelId,
       schema: supportedClaimsSchema,
@@ -241,7 +237,7 @@ export async function supportedClaimQuotes(
 export async function supportedRepairRelationships(
   candidates: RepairRelationshipCandidate[],
   object: CleanupObjectRow,
-  io: SuggestionWorkerIO,
+  reviewEvidence: SuggestionModels['reviewEvidence'],
   modelId: string,
 ) {
   const names = objectNamesForRepair(object);
@@ -272,7 +268,7 @@ export async function supportedRepairRelationships(
   const quotes = await supportedClaimQuotes(
     claims,
     'Verify a meaningful affirmative relationship between these specific records. Resolve names in context. An item title can establish the relationship when it identifies who the work is for. A calendar month that matches a company name, co-attachment to a fact, or an explicit denial is insufficient. The passage must identify both endpoints.',
-    io,
+    reviewEvidence,
     modelId,
   );
   const supported = new Map<string, RepairRelationshipCandidate>();
@@ -308,14 +304,14 @@ export async function repairPersonCandidates(
   repairObject: CleanupObjectRow,
   rows: CleanupObjectRow[],
   evidence: { rawEventId: string; text: string }[],
-  io: SuggestionWorkerIO,
+  chat: SuggestionModels['chat'],
   modelId: string,
 ): Promise<RepairPersonCandidate[]> {
   const anchorNames = objectNamesForRepair(repairObject);
   const sources = repairEvidencePassages(evidence, anchorNames);
   if (!sources.length) return [];
 
-  const result = await (io.chatStructured ?? llm.chatStructured)({
+  const result = await chat({
     stage: 'suggestion.repair_people',
     model: modelId,
     schema: z.object({
