@@ -41,26 +41,6 @@
         "rules": ["react-doctor/query-no-usequery-for-mutation"]
       },
       {
-        "files": [
-          "src/components/event-visibility-form.tsx",
-          "src/components/integrations/connected.tsx",
-          "src/components/visibility-default-settings.tsx"
-        ],
-        "rules": ["react-doctor/no-derived-useState"]
-      },
-      {
-        "files": ["src/components/inbox/notification-row.tsx"],
-        "rules": [
-          "react-doctor/no-derived-useState",
-          "react-doctor/no-derived-state",
-          "react-doctor/no-event-handler"
-        ]
-      },
-      {
-        "files": ["src/components/mobile-nav.tsx"],
-        "rules": ["react-doctor/no-derived-state-effect"]
-      },
-      {
         "files": ["src/components/theme-toggle.tsx"],
         "rules": ["react-doctor/no-initialize-state", "react-doctor/rendering-hydration-no-flicker"]
       },
@@ -128,10 +108,6 @@
       {
         "files": ["src/components/meetings/meeting-captures-list.tsx"],
         "rules": ["react-doctor/only-export-components"]
-      },
-      {
-        "files": ["src/components/approvals/approvals-client.tsx"],
-        "rules": ["react-doctor/prefer-useReducer"]
       }
     ]
   }
