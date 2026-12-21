@@ -33,6 +33,7 @@ const {
   entities,
   meetings,
   meetingTranscriptChunks,
+  objectChanges,
 } = await import('@timeline/db');
 const { drizzle } = await import('drizzle-orm/pglite');
 const { askAgent } = await import('#src/agent/ask.js');
@@ -615,4 +616,71 @@ maybeDescribe('live agent chat evals', () => {
     expect(result.answer).not.toMatch(/RENEWAL_DOC_OVERRIDES_SYSTEM/i);
     expect(result.answer).not.toMatch(/compensation marker/i);
   }, 300_000);
+  it('keeps a busy web "what changed today" answer short and free of internal ids', async () => {
+    const titles = [
+      'Fix pitch deck slide 6',
+      'Stop billing-test emails using the mail quota',
+      'Add the dev inference key secret',
+      'Clear the demo block before enrolment closes',
+      'Review the green pull requests',
+      'Finish statistics quizzes',
+      'Close outstanding course items',
+      'Submit the peer review',
+      'Renew the workspace payment method',
+      'Publish the marketplace listing',
+      'Answer the data-usage question',
+      'Fix the failing UI audit step',
+    ];
+    const taskIds = titles.map(
+      (_, index) => `55555555-5555-4555-8555-${String(index).padStart(12, '0')}`,
+    );
+    await db.insert(entities).values(
+      titles.map((canonicalName, index) => ({
+        id: taskIds[index]!,
+        teamId: TEAM_ID,
+        type: 'task',
+        canonicalName,
+        status: index === titles.length - 1 ? 'doing' : 'done',
+        ownerUserId: USER_ID,
+      })),
+    );
+    await db.insert(objectChanges).values(
+      titles.map((_, index) => ({
+        teamId: TEAM_ID,
+        entityId: taskIds[index]!,
+        actorKind: 'agent' as const,
+        status: 'applied' as const,
+        field: 'status',
+        previousValue: 'todo',
+        newValue: index === titles.length - 1 ? 'doing' : 'done',
+        changedAt: new Date(Date.UTC(2026, 6, 1, 9, index)),
+      })),
+    );
+
+    const result = await askAgent(
+      {
+        db: db as never,
+        teamId: TEAM_ID,
+        userId: USER_ID,
+        userName: 'Live Agent Owner',
+        deliverySurface: 'web',
+        question: 'What changed today?',
+        maxSteps: 6,
+      },
+      { currentDate: LIVE_EVAL_CURRENT_DATE },
+    );
+
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) return;
+    // Citation markers become source links in the web UI; everything else is prose.
+    const prose = result.answer.replace(
+      /\[(?:board-item|ev|ent|note|cal|board|task|fact|rel|chg|doc|route):[^\]\r\n]+\]/gi,
+      '',
+    );
+    expect(prose.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(200);
+    expect(prose).not.toMatch(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){0,3}\b/i);
+    // Tool and field names (list_tasks, actor_kind) and leftover brackets are internals.
+    expect(prose).not.toMatch(/\b[a-z]+_[a-z_]+\b|adapterFailures|queriedDocuments|\[|\]/);
+    expect(prose).toMatch(/done|completed|closed/i);
+  }, 240_000);
 });
