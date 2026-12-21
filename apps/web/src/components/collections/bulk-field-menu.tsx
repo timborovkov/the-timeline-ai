@@ -43,7 +43,7 @@ export function BulkFieldMenu({
   options: readonly BulkFieldOption[];
   onSelect: (value: string) => void;
   disabled?: boolean;
-  /** Keeps the menu openable so the reason stays readable, with every option disabled. */
+  /** Keeps the menu openable so the reason stays readable, in place of the options. */
   unavailableReason?: string | undefined;
 }) {
   return (
@@ -59,10 +59,9 @@ export function BulkFieldMenu({
         {unavailableReason ? (
           <p className="max-w-56 px-2 py-1.5 text-xs text-fg-muted">{unavailableReason}</p>
         ) : null}
-        {options.map((option) => (
+        {(unavailableReason ? [] : options).map((option) => (
           <DropdownMenuItem
             key={option.value}
-            disabled={Boolean(unavailableReason)}
             onSelect={() => {
               onSelect(option.value);
             }}

@@ -384,9 +384,7 @@ describe('ObjectCleanupList', () => {
     await user.click(screen.getByRole('button', { name: 'Set status' }));
 
     expect(await screen.findByText('Select objects of one type to set status.')).toBeTruthy();
-    for (const item of screen.getAllByRole('menuitem')) {
-      expect(item.getAttribute('aria-disabled')).toBe('true');
-    }
+    expect(screen.queryByRole('menuitem')).toBeNull();
     expect(fakes.updateObjectAction).not.toHaveBeenCalled();
   });
 

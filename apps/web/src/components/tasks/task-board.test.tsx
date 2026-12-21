@@ -1428,9 +1428,7 @@ describe('TaskBoard', () => {
     expect(
       await screen.findByText('A selected task’s status is controlled by an integration.'),
     ).toBeTruthy();
-    expect(
-      screen.getByRole('menuitem', { name: 'In progress' }).getAttribute('aria-disabled'),
-    ).toBe('true');
+    expect(screen.queryByRole('menuitem')).toBeNull();
   });
 
   it('lists in-progress work above open and closed work', () => {

@@ -50,6 +50,7 @@ export function ObjectBulkFields({
     : onlyType
       ? undefined
       : 'Select objects of one type to set status.';
+  const hasSchedulable = rows.some((row) => isSchedulableObjectType(row.type));
   const scheduleReason = rows.every((row) => isSchedulableObjectType(row.type))
     ? undefined
     : 'Some selected objects don’t have a priority or due date.';
@@ -126,25 +127,29 @@ export function ObjectBulkFields({
           onSelect={(category) => void setCategory(category)}
         />
       ) : null}
-      <BulkFieldMenu
-        label="Priority"
-        actionLabel="Set priority"
-        disabled={pending}
-        unavailableReason={scheduleReason}
-        options={PRIORITY_OPTIONS}
-        onSelect={(priority) => {
-          update('priority', { priority: priority ? Number(priority) : null });
-        }}
-      />
-      <BulkDateMenu
-        label="Due date"
-        actionLabel="Set due date"
-        disabled={pending}
-        unavailableReason={scheduleReason}
-        onSelect={(due) => {
-          update('due date', { dueAt: due ? `${due}T00:00:00.000Z` : null });
-        }}
-      />
+      {hasSchedulable ? (
+        <>
+          <BulkFieldMenu
+            label="Priority"
+            actionLabel="Set priority"
+            disabled={pending}
+            unavailableReason={scheduleReason}
+            options={PRIORITY_OPTIONS}
+            onSelect={(priority) => {
+              update('priority', { priority: priority ? Number(priority) : null });
+            }}
+          />
+          <BulkDateMenu
+            label="Due date"
+            actionLabel="Set due date"
+            disabled={pending}
+            unavailableReason={scheduleReason}
+            onSelect={(due) => {
+              update('due date', { dueAt: due ? `${due}T00:00:00.000Z` : null });
+            }}
+          />
+        </>
+      ) : null}
       {dialog.node}
     </>
   );
