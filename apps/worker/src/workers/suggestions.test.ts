@@ -24,7 +24,6 @@ import {
 } from '@timeline/db';
 import { conversationReview, evidencePacks, llm, suggestions } from '@timeline/shared';
 import { resetEnvForTests } from '@timeline/shared/env';
-import { RECONCILIATION_PLANNER_PROMPT_VERSION } from '@timeline/shared/reconciliation/planner';
 import { withTeam } from '@timeline/shared/team-scope';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
@@ -11408,15 +11407,6 @@ describe('processSuggestionJob', () => {
         ],
       },
     });
-    const planReconciliation = vi.fn().mockResolvedValue({
-      scenarioFamily: 'decision_memory',
-      ingestionSurfaces: ['telegram'],
-      outputKinds: ['approval_bundle'],
-      directWriteSurfaces: [],
-      approvalRequired: true,
-      sourceRefs: [{ surface: 'telegram', rawEventId }],
-      privacyRisk: false,
-    });
 
     await processSuggestionJob(
       { db: db as never },
@@ -11425,7 +11415,7 @@ describe('processSuggestionJob', () => {
         conversationReviewId: reviewId,
         teamId: TEAM_ID,
       },
-      { getEnv: env, chatStructured: chat, planReconciliation, modelId: MODEL_ID },
+      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
     );
 
     const [item] = await db.select().from(agentSuggestionItems);
@@ -11436,34 +11426,6 @@ describe('processSuggestionJob', () => {
       status: 'pending',
     });
     expect(item?.proposedPayload).toMatchObject({ status: 'done' });
-    expect(planReconciliation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        observedSurfaces: ['telegram'],
-        sourceRefs: [{ surface: 'telegram', rawEventId }],
-        policyDerivedOutputKinds: ['approval_bundle'],
-      }),
-      expect.any(Object),
-    );
-    const [suggestion] = await db.select().from(agentSuggestions);
-    expect(suggestion?.metadata).toMatchObject({
-      reconciliation_planner_version: RECONCILIATION_PLANNER_PROMPT_VERSION,
-      reconciliation_planner_status: 'completed',
-      reconciliation_planner_result: {
-        ingestionSurfaces: ['telegram'],
-        outputKinds: ['approval_bundle'],
-        approvalRequired: true,
-        privacyRisk: false,
-      },
-    });
-    const [output] = await db.select().from(reconciliationOutputs);
-    expect(output?.payload).toMatchObject({
-      projection_metadata: {
-        reconciliation_planner_status: 'completed',
-        reconciliation_planner_result: {
-          sourceRefs: [{ surface: 'telegram', rawEventId }],
-        },
-      },
-    });
     const [task] = await db.select().from(entities).where(eq(entities.id, OBJECT_ID));
     expect(task?.status).toBe('open');
   });

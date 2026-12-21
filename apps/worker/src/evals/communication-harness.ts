@@ -16,7 +16,6 @@ import {
 import { handleInbound } from '@timeline/shared/email';
 import { getEnv } from '@timeline/shared/env';
 import { chatStructured, TIMELINE_MODELS } from '@timeline/shared/llm';
-import { planReconciliation } from '@timeline/shared/reconciliation/planner';
 import { SlackApi, handleSlackEnvelope } from '@timeline/shared/slack';
 import { withTeam } from '@timeline/shared/team-scope';
 import { handleUpdate, type TelegramApi } from '@timeline/shared/telegram';
@@ -351,7 +350,6 @@ export async function createCommunicationHarness() {
         modelId: controls.modelId ?? TIMELINE_MODELS.suggestions.id,
         taskCategoryClassificationEnabled: false,
         evidencePackMode: 'off',
-        ...(!controls.model ? { planReconciliation } : {}),
         takeIngestProcessingSlot: () => Promise.resolve({ allowed: true, retryAfterMs: 0 }),
         enqueueSuggestionJob: (job) => {
           reviews.push(job);
