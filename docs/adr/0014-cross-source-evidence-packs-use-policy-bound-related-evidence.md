@@ -9,9 +9,9 @@ pack-builder decision. Pack rollout gates live in
 
 Accepted.
 
-The decision is implemented behind `CROSS_SOURCE_EVIDENCE_MODE`, which defaults
-to `off`. Implementation does not promote any proposal adapter; `shadow` and
-`enforced` remain deployment choices gated by the product contract.
+Generic ingest webhook, Telegram, Slack and meeting proposals always build and
+cite a pack; there is no rollout switch. Email, note, document, web and object
+repair proposals do not build packs yet.
 
 ## Context
 
@@ -212,9 +212,7 @@ material conflict remains unresolved.
 
 Enforced proposal building fails closed when an adapter, visibility hydration,
 citation validation, or required retrieval step fails. It records a
-content-free reason and uses the existing worker retry policy. Shadow mode
-records the failure but preserves legacy extraction because it must not change
-proposal availability. Answer consumers may continue with available evidence
+content-free reason and uses the existing worker retry policy. Answer consumers may continue with available evidence
 only when they disclose the missing source.
 
 Operational logs and metrics may contain IDs, counts, surfaces, relationship

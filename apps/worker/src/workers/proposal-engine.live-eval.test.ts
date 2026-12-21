@@ -1005,10 +1005,7 @@ function requireLiveEnv(): void {
 }
 
 function liveEnv() {
-  return {
-    OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
-    CROSS_SOURCE_EVIDENCE_MODE: 'off',
-  } as never;
+  return { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY } as never;
 }
 
 function seedId(suffix: string): string {

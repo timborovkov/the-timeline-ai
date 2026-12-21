@@ -153,7 +153,6 @@ export async function createSuggestionHarness(
           OPENROUTER_API_KEY: 'synthetic-harness',
         }),
         modelId,
-        evidencePackMode: 'off',
         takeIngestProcessingSlot: () => Promise.resolve({ allowed: true, retryAfterMs: 0 }),
         enqueueSuggestionJob: (data) => {
           queued.push(data);

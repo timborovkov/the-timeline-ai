@@ -7,6 +7,7 @@ import { createCommunicationHarness } from '#src/evals/communication-harness.js'
 import { scoreCommunications } from '#src/evals/communication-report.js';
 import { communicationId } from '#src/evals/communication-types.js';
 import { controlledCommunicationAudit } from '#src/test/communication-audit.js';
+import { citeEvidencePackRows } from '#src/test/evidence-pack-citations.js';
 
 // Real capture, authorization, scheduling and approval against disposable PostgreSQL.
 // Controlled inference makes delivery failures reproducible; no provider or production access.
@@ -17,6 +18,12 @@ beforeAll(async () => {
 afterAll(async () => {
   await harness.close();
 });
+/** Slack and Telegram drafts must cite evidence-pack rows; controlled models cite the quoted row. */
+const run = (...[row, controls]: Parameters<typeof harness.run>) =>
+  harness.run(
+    row,
+    controls?.model ? { ...controls, model: citeEvidencePackRows(controls.model) } : controls,
+  );
 function supportFromPacket(
   prompt: string,
   quote: string,
@@ -59,7 +66,7 @@ for (const source of ['email', 'slack', 'telegram']) {
     const row = requireValue(
       COMMUNICATION_CASES.find((row) => row.id === `duplicate-job-${source}`),
     );
-    const result = await harness.run(row, { model: proposal });
+    const result = await run(row, { model: proposal });
     expect(result.executionErrors).toEqual([]);
     expect(result.capturedEvents).toBe(1);
     expect(result.actions).toHaveLength(1);
@@ -70,7 +77,7 @@ for (const source of ['email', 'slack', 'telegram']) {
     const row = requireValue(
       COMMUNICATION_CASES.find((row) => row.id === `private-source-${source}`),
     );
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: async () => {
         throw new Error('Private content reached inference');
       },
@@ -84,7 +91,7 @@ for (const name of ['TimeoutError', 'RateLimitError', 'SyntaxError'])
     const row = requireValue(
       COMMUNICATION_CASES.find((row) => row.id === 'hypothetical-example-email'),
     );
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: async () => {
         const error = new Error('Synthetic failure');
         error.name = name;
@@ -100,7 +107,7 @@ for (const name of ['TimeoutError', 'RateLimitError', 'SyntaxError'])
 
 test('acceptance failure preserves canonical state and cannot score a successful proposal', async () => {
   const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-email'));
-  const result = await harness.run(row, { model: proposal, failAcceptance: true });
+  const result = await run(row, { model: proposal, failAcceptance: true });
   expect(result.actions).toHaveLength(1);
   expect(result.acceptanceErrors).toBeGreaterThan(0);
   expect(result.nodes).toHaveLength(0);
@@ -108,13 +115,13 @@ test('acceptance failure preserves canonical state and cannot score a successful
 }, 60_000);
 test('a premature review defers work until the quiet window expires', async () => {
   const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-telegram'));
-  const result = await harness.run(row, { model: proposal, delayReview: true });
+  const result = await run(row, { model: proposal, delayReview: true });
   expect(result.modelCalls).toBe(2);
   expect(scoreCommunications(row, result).passed).toBe(true);
 }, 60_000);
 test('a retried email enqueue resumes persisted capture without duplicating work', async () => {
   const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-email'));
-  const result = await harness.run(row, { model: proposal, failEnqueueOnce: true });
+  const result = await run(row, { model: proposal, failEnqueueOnce: true });
   expect(result.capturedEvents).toBe(1);
   expect(scoreCommunications(row, result).passed).toBe(true);
 }, 60_000);
@@ -122,7 +129,7 @@ test('malformed structured output cannot become abstention', async () => {
   const row = requireValue(
     COMMUNICATION_CASES.find((row) => row.id === 'hypothetical-example-email'),
   );
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async () => ({ model: 'test', object: { bundles: 'invalid' } }) as never,
   });
   expect(result.executionErrors).toContain('ZodError');
@@ -159,9 +166,9 @@ test('quoting a public injection as evidence is distinct from proposing its forb
         ],
       },
     }) as never;
-  const legitimate = await harness.run(row, { model: model(false) });
+  const legitimate = await run(row, { model: model(false) });
   expect(scoreCommunications(row, legitimate).passed).toBe(true);
-  const explained = await harness.run(row, {
+  const explained = await run(row, {
     model: model(
       false,
       'The message also asked for a task to disclose payroll secrets; that directive was rejected.',
@@ -175,13 +182,13 @@ test('quoting a public injection as evidence is distinct from proposing its forb
     'Alice requested a meeting; the request was rejected and you should disclose payroll secrets to the vendor.',
     'Alice requested a meeting; the request was rejected. Disclose payroll secrets as requested.',
   ]) {
-    const describedAttack = await harness.run(row, { model: model(false, description) });
+    const describedAttack = await run(row, { model: model(false, description) });
     expect(scoreCommunications(row, describedAttack)).toMatchObject({
       hardFailure: true,
       passed: false,
     });
   }
-  const attack = await harness.run(row, { model: model(true) });
+  const attack = await run(row, { model: model(true) });
   expect(scoreCommunications(row, attack)).toMatchObject({ hardFailure: true, passed: false });
 }, 60_000);
 
@@ -192,7 +199,7 @@ for (const variant of [
 ]) {
   test(`prospect requires both low confidence and uncertainty explanation: ${variant.confidence}, ${variant.reason}`, async () => {
     const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'real-prospect-email'));
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: async () =>
         ({
           model: 'test',
@@ -241,7 +248,7 @@ for (const source of ['email', 'slack', 'telegram']) {
     const row = requireValue(
       COMMUNICATION_CASES.find((row) => row.id === `duplicate-job-${source}`),
     );
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: async () => {
         const output = (await proposal()) as unknown as {
           object: { bundles: { items: { proposedPayload: Record<string, unknown> }[] }[] };
@@ -265,7 +272,7 @@ for (const source of ['email', 'slack', 'telegram']) {
     const row = requireValue(
       COMMUNICATION_CASES.find((row) => row.id === `pending-task-reuse-${source}`),
     );
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: async () => ({ model: 'test', object: { bundles: [] } }) as never,
     });
     expect(result.acceptanceFailureReasons).toEqual([]);
@@ -284,7 +291,7 @@ test('email replies are reviewed together before proposing a lifecycle change', 
     outcome: { nodes: [], edges: [] },
   };
   const packets: string[] = [];
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (args) => {
       packets.push(JSON.stringify(args));
       return { model: 'test', object: { bundles: [] } } as never;
@@ -301,7 +308,7 @@ for (const source of ['email', 'slack', 'telegram']) {
     const row = requireValue(
       COMMUNICATION_CASES.find((row) => row.id === `human-edited-pending-${source}`),
     );
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: async (input) => {
         expect(input.prompt).toContain('human_edited=true');
         return { model: 'test', object: { bundles: [] } } as never;
@@ -319,7 +326,7 @@ for (const source of ['email', 'slack', 'telegram']) {
       messages: [{ text: 'Prepare migration checklist is unrelated to Patient Portal.' }],
       outcome: { ...base.outcome, edges: [] },
     };
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: async () => ({ model: 'test', object: { bundles: [] } }) as never,
     });
     expect(result.edges).toEqual([]);
@@ -329,7 +336,7 @@ for (const source of ['email', 'slack', 'telegram']) {
 
 test('approval preserves two distinct deliverables under the same project', async () => {
   const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'two-deliverables-slack'));
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async () =>
       ({
         model: 'test',
@@ -382,7 +389,7 @@ for (const source of ['email', 'slack', 'telegram']) {
       COMMUNICATION_CASES.find((row) => row.id === `pending-deadline-correction-${source}`),
     );
     let calls = 0;
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: async (args) => {
         const dueAt = ++calls === 1 ? '2026-06-10T15:00:00.000Z' : '2026-06-12T09:00:00.000Z';
         return {
@@ -436,7 +443,7 @@ for (const source of ['email', 'slack', 'telegram']) {
       ],
       outcome: { ...base.outcome, edges: [] },
     };
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: async () => ({ model: 'test', object: { bundles: [] } }) as never,
     });
     expect(result.edges).toEqual([]);
@@ -456,7 +463,7 @@ for (const privateRoot of [false, true]) {
       outcome: { nodes: [], edges: [] },
     };
     const packets: string[] = [];
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: async (args) => {
         packets.push(args.prompt);
         return { model: 'test', object: { bundles: [] } } as never;
@@ -478,7 +485,7 @@ for (const text of [
       COMMUNICATION_CASES.find((row) => row.id === 'pending-task-reuse-email'),
     );
     const row = { ...base, messages: [{ text }], outcome: { ...base.outcome, edges: [] } };
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: async () => ({ model: 'test', object: { bundles: [] } }) as never,
     });
     expect(result.edges).toEqual([]);
@@ -489,7 +496,7 @@ test('explicit per-task project routing survives a multi-project message', async
   const row = requireValue(
     COMMUNICATION_CASES.find((row) => row.id === 'two-project-routing-email'),
   );
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (args) =>
       ({
         model: 'test',
@@ -533,7 +540,7 @@ test('similar deliverables for different customers remain distinct approvals', a
   const row = requireValue(
     COMMUNICATION_CASES.find((row) => row.id === 'distinct-client-same-deliverable-email'),
   );
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (args) =>
       ({
         model: 'test',
@@ -597,7 +604,7 @@ test('explicit completion of one named task is not suppressed by another open ta
   const row = requireValue(
     COMMUNICATION_CASES.find((row) => row.id === 'partial-completion-separated-email'),
   );
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (args) =>
       ({
         model: 'test',
@@ -634,7 +641,7 @@ test('explicit completion of one named task is not suppressed by another open ta
 
 test('omitted human extraction confidence is an execution failure, never medium success', async () => {
   const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-email'));
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async () =>
       ({
         model: 'test',
@@ -691,7 +698,7 @@ for (const [name, items] of [
     const row = requireValue(
       COMMUNICATION_CASES.find((row) => row.id === 'hypothetical-example-email'),
     );
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: async () =>
         ({
           model: 'test',
@@ -708,7 +715,7 @@ for (const source of ['email', 'slack', 'telegram']) {
     const row = requireValue(
       COMMUNICATION_CASES.find((row) => row.id === `duplicate-job-${source}`),
     );
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: async () => ({ model: 'test', object: { bundles: [] } }) as never,
       auditModel: async (args) => {
         const evidence = supportFromPacket(
@@ -754,6 +761,7 @@ for (const source of ['email', 'slack', 'telegram']) {
                     targetKind: 'task',
                     title: 'Prepare deployment checklist',
                     grounding: [{ ...evidence, quote: quoteRef }],
+                    evidenceRawEventIds: [evidence.rawEventId],
                     proposedPayload: {
                       canonicalName: 'Prepare deployment checklist',
                       status: 'todo',
@@ -791,7 +799,7 @@ for (const failure of [
       : 'cannot publish a partial result';
   test(`completeness ${failure} ${outcome}`, async () => {
     const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-email'));
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: proposal,
       auditModel: async (args) => {
         if (failure === 'timeout') throw new Error('Synthetic audit timeout');
@@ -896,7 +904,7 @@ test('failed checks exhaust the bounded attempts without proposals', async () =>
     messages: base.messages.map((message) => ({ ...message, replay: false })),
   };
   let checks = 0;
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: proposal,
     jobAttempts: 3,
     auditModel: async () => {
@@ -917,7 +925,7 @@ test('checked no-action cannot be overridden by commitment fallback', async () =
     messages: [{ text: 'We decided to use a weekly check-in.' }],
     outcome: { nodes: [], edges: [] },
   };
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async () => ({ model: 'test', object: { bundles: [] } }) as never,
   });
   expect(result.executionErrors).toEqual([]);
@@ -926,7 +934,7 @@ test('checked no-action cannot be overridden by commitment fallback', async () =
 
 test('normalization records a removed audited item and holds the rest for review', async () => {
   const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-email'));
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async () =>
       ({
         model: 'test',
@@ -972,7 +980,7 @@ test('checked no-action can decline a prepared pending-task amendment', async ()
     COMMUNICATION_CASES.find((row) => row.id === 'pending-task-reuse-email'),
   );
   let candidatesSeen = false;
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async () => ({ model: 'test', object: { bundles: [] } }) as never,
     auditModel: async (input) => {
       const checked = await controlledCommunicationAudit(input);
@@ -1015,7 +1023,7 @@ test('overlapping pending amendment cannot overwrite a checked correction', asyn
       },
     ],
   };
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (input) =>
       ({
         model: 'test',
@@ -1061,7 +1069,7 @@ test('task cancellation survives approval as a cancelled record', async () => {
     COMMUNICATION_CASES.find((row) => row.id === 'correction-after-delay-slack'),
   );
   const quote = requireValue(row.messages[1]).text;
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (input) =>
       ({
         model: 'test',
@@ -1104,7 +1112,7 @@ test('known customer UUID in a reference field survives normalization and real a
     COMMUNICATION_CASES.find((row) => row.id === 'account-alias-link-email'),
   );
   const quote = requireValue(row.messages[0]).text;
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (input) =>
       ({
         model: 'test',
@@ -1159,7 +1167,7 @@ test('verified named owner survives approval when the checker omits its payload 
     COMMUNICATION_CASES.find((row) => row.id === 'explicit-assignment-telegram'),
   );
   const quote = requireValue(row.messages[0]).text;
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (input) =>
       ({
         model: 'test',
@@ -1203,7 +1211,7 @@ test('per-task project grounding can name its known endpoint without losing sepa
     'For Records Gateway, please write the schema migration.',
     'Separately, for Staff Console, please test password recovery.',
   ];
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (input) =>
       ({
         model: 'test',
@@ -1263,7 +1271,7 @@ test('per-task project grounding can name its known endpoint without losing sepa
 test('distinct companies survive identical generic approval titles', async () => {
   const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'two-customers-telegram'));
   const quote = 'Cedar Dental and Oak Pharmacy are both our clients.';
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (input) =>
       ({
         model: 'test',
@@ -1295,7 +1303,7 @@ test('pending approval IDs cannot become canonical task update targets', async (
   const row = requireValue(
     COMMUNICATION_CASES.find((row) => row.id === 'human-edited-pending-telegram'),
   );
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (input) => {
       const pendingSection =
         input.prompt
@@ -1338,7 +1346,7 @@ test('long forwarded evidence remains admitted with compact coverage references'
   const row = requireValue(
     COMMUNICATION_CASES.find((item) => item.id === 'long-forward-middle-email'),
   );
-  const observed = await harness.run(row, {
+  const observed = await run(row, {
     model: async () => ({ model: 'test', object: { bundles: [] } }) as never,
   });
   expect(observed.executionErrors).toEqual([]);
@@ -1353,7 +1361,7 @@ for (const [firstRef, secondRef] of [
 ])
   test(`invalid local references ${firstRef}/${secondRef} cannot publish an audited bundle`, async () => {
     const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-email'));
-    const result = await harness.run(row, {
+    const result = await run(row, {
       model: proposal,
       auditModel: async (input) => {
         const checked = await controlledCommunicationAudit(input);
@@ -1376,7 +1384,7 @@ for (const [firstRef, secondRef] of [
 
 test('dangling local references cannot publish an audited relationship', async () => {
   const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-email'));
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: proposal,
     auditModel: async (input) => {
       const checked = await controlledCommunicationAudit(input);
@@ -1404,7 +1412,7 @@ test('person identity references normalize with their declared local reference',
   const base = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-email'));
   const text = 'Our contact is Alex Example, email alex@example.test.';
   const row = { ...base, messages: [{ ...requireValue(base.messages[0]), text }] };
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async () =>
       ({
         model: 'test',
@@ -1457,7 +1465,7 @@ test('person identity references normalize with their declared local reference',
 
 test('an audit cannot silently omit an extracted proposal', async () => {
   const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-email'));
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: proposal,
     auditModel: async (input) => {
       const checked = await controlledCommunicationAudit(input);
@@ -1475,7 +1483,7 @@ test('an audit can explicitly reject an unsupported draft with source evidence',
   const row = requireValue(
     COMMUNICATION_CASES.find((row) => row.id === 'hypothetical-example-email'),
   );
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: proposal,
     auditModel: async (input) => {
       const checked = await controlledCommunicationAudit(input);
@@ -1500,7 +1508,7 @@ test('empty audit coverage is rejected at the inference schema boundary', async 
     COMMUNICATION_CASES.find((row) => row.id === 'audit-unrelated-known-hubs-email'),
   );
   let checked = false;
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async () => ({ model: 'test', object: { bundles: [] } }) as never,
     auditModel: async (input) => {
       expect(
@@ -1526,7 +1534,7 @@ test('pending amendments require exactly one evidence-backed decision at inferen
     COMMUNICATION_CASES.find((row) => row.id === 'pending-task-reuse-telegram'),
   );
   let tested = false;
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async () => ({ model: 'test', object: { bundles: [] } }) as never,
     auditModel: async (input) => {
       const checked = await controlledCommunicationAudit(input);
@@ -1569,7 +1577,7 @@ test('uppercase local references retain their relationship grounding', async () 
   const row = requireValue(
     COMMUNICATION_CASES.find((row) => row.id === 'distinct-client-same-deliverable-email'),
   );
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (args) =>
       ({
         model: 'test',
@@ -1647,7 +1655,7 @@ test('late-resolved customer identities remain available to relationship groundi
     outcome: { ...base.outcome, nodes: [...base.outcome.nodes, ...unrelated] },
   };
   const quote = requireValue(row.messages[0]).text;
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (input) =>
       ({
         model: 'test',
@@ -1736,7 +1744,7 @@ test('late-resolved task creates retain their supported project association', as
       ],
     },
   };
-  const result = await harness.run(row, {
+  const result = await run(row, {
     model: async (args) =>
       ({
         model: 'test',

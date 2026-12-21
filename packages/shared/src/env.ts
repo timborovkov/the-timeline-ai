@@ -29,8 +29,6 @@ function emptyStringAsUnset(value: unknown): unknown {
   return value === '' ? undefined : value;
 }
 
-const evidenceMode = z.enum(['off', 'shadow', 'enforced']).default('off');
-
 /** Production and default Firecrawl Cloud origin for website scans. */
 export const DEFAULT_FIRECRAWL_API_ORIGIN = 'https://api.firecrawl.dev';
 
@@ -455,10 +453,6 @@ const baseSchema = z.object({
       .refine(isValidOpenRouterGuardrailId, 'OPENROUTER_GUARDRAIL_ID is not a valid opaque id')
       .optional(),
   ),
-  CROSS_SOURCE_EVIDENCE_MODE: evidenceMode,
-  TELEGRAM_EVIDENCE_MODE: evidenceMode,
-  SLACK_EVIDENCE_MODE: evidenceMode,
-  MEETING_EVIDENCE_MODE: evidenceMode,
   E2E_DETERMINISTIC_EMBEDDINGS: z.preprocess(booleanString, z.boolean().default(false)),
 
   // LangSmith LLM observability (optional)

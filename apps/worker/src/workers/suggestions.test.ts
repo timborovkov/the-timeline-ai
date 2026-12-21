@@ -141,13 +141,6 @@ function env() {
   } as never;
 }
 
-function envWithEvidenceMode(mode: 'shadow' | 'enforced') {
-  return {
-    OPENROUTER_API_KEY: 'test-key',
-    CROSS_SOURCE_EVIDENCE_MODE: mode,
-  } as never;
-}
-
 function emptyModel() {
   return vi.fn().mockResolvedValue({ object: { bundles: [] }, model: MODEL_ID });
 }
@@ -951,6 +944,7 @@ describe('processSuggestionJob', () => {
                       canonicalName: 'Cedar Labs',
                       localRef: 'cedar',
                     },
+                    evidenceRawEventIds: [id],
                     grounding: [],
                   },
                   {
@@ -962,6 +956,7 @@ describe('processSuggestionJob', () => {
                       canonicalName: 'Northstar rollout',
                       localRef: 'northstar',
                     },
+                    evidenceRawEventIds: [id],
                     grounding: [],
                   },
                   {
@@ -969,6 +964,7 @@ describe('processSuggestionJob', () => {
                     targetKind: 'object_relationship',
                     title: 'Link Cedar Labs to Northstar rollout',
                     proposedPayload: { kind: 'related', fromRef: 'cedar', toRef: 'northstar' },
+                    evidenceRawEventIds: [id],
                     grounding: [
                       {
                         field: 'relationship',
@@ -1044,6 +1040,7 @@ describe('processSuggestionJob', () => {
                       localRef: 'northstar',
                       status: 'active',
                     },
+                    evidenceRawEventIds: [sourceId],
                     grounding: [
                       {
                         field: 'status',
@@ -1063,6 +1060,7 @@ describe('processSuggestionJob', () => {
                       fromEntityId: companyId,
                       toRef: 'northstar',
                     },
+                    evidenceRawEventIds: [sourceId],
                     grounding: [
                       {
                         field: 'relationship',
@@ -1135,6 +1133,7 @@ describe('processSuggestionJob', () => {
                     targetId: deal.id,
                     title: 'Northstar proposal delivered',
                     proposedPayload: { status: 'proposal' },
+                    evidenceRawEventIds: [id],
                     grounding: [
                       {
                         field: 'status',
@@ -1199,6 +1198,7 @@ describe('processSuggestionJob', () => {
                   confidence: 'high',
                   items: items.map((item) => ({
                     ...item,
+                    evidenceRawEventIds: [id],
                     grounding: [
                       {
                         field: 'status',
@@ -1374,6 +1374,7 @@ describe('processSuggestionJob', () => {
                   targetKind: 'task',
                   title,
                   proposedPayload: { canonicalName: title },
+                  evidenceRawEventIds: [id],
                   grounding: [],
                 })),
               },
@@ -2085,81 +2086,7 @@ describe('processSuggestionJob', () => {
     );
   });
 
-  it('builds and records a content-free evidence pack in shadow mode without changing the prompt', async () => {
-    const rawEventId = '99999999-5555-4555-8555-555555555555';
-    await seedRawEvent(db as never, {
-      id: rawEventId,
-      source: 'ingest_webhook',
-      text: "I'll send the Acme proposal next Tuesday",
-      sourceMetadata: {
-        ingest_webhook_name: 'Acme delivery',
-        proposal_generation_enabled: true,
-      },
-    });
-    const chat = emptyModel();
-
-    await processSuggestionJob(
-      { db: db as never },
-      { rawEventId, teamId: TEAM_ID },
-      {
-        getEnv: () => envWithEvidenceMode('shadow'),
-        chatStructured: chat,
-        modelId: MODEL_ID,
-      },
-    );
-
-    const call = chat.mock.calls[0]?.[0] as { prompt: string } | undefined;
-    expect(call?.prompt).not.toContain('# Cross-source evidence pack');
-    const [event] = await db
-      .select({ sourceMetadata: rawEvents.sourceMetadata })
-      .from(rawEvents)
-      .where(eq(rawEvents.id, rawEventId))
-      .limit(1);
-    expect(event?.sourceMetadata).toMatchObject({
-      cross_source_evidence_pack: {
-        mode: 'shadow',
-        version: 'evidence-pack-v1',
-        policy_version: 'proposal-v1',
-        metrics: { selectedCount: 1, surfaceCount: 1 },
-      },
-    });
-    expect(
-      (event?.sourceMetadata as { cross_source_evidence_pack?: { fingerprint?: string } })
-        .cross_source_evidence_pack?.fingerprint,
-    ).toMatch(/^[a-f0-9]{64}$/);
-    const [suggestion] = await db
-      .select({ metadata: agentSuggestions.metadata })
-      .from(agentSuggestions)
-      .limit(1);
-    const suggestionMetadata = suggestion?.metadata as
-      | {
-          cross_source_evidence_mode?: string;
-          shadow_evidence_pack_fingerprint?: string;
-        }
-      | undefined;
-    expect(suggestionMetadata?.cross_source_evidence_mode).toBe('shadow');
-    expect(suggestionMetadata?.shadow_evidence_pack_fingerprint).toMatch(/^[a-f0-9]{64}$/);
-    expect(suggestion?.metadata).not.toHaveProperty('evidence_pack_fingerprint');
-    await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 1, items: 1 });
-    const planned = await pg.query<{
-      target_kind: string;
-      proposed_payload: Record<string, unknown>;
-    }>('SELECT target_kind, proposed_payload FROM agent_suggestion_items WHERE team_id = $1', [
-      TEAM_ID,
-    ]);
-    expect(planned.rows).toHaveLength(1);
-    expect(planned.rows[0]).toMatchObject({
-      target_kind: 'task',
-      proposed_payload: {
-        canonicalName: 'Send the Acme proposal',
-        plannedDate: '2026-06-02',
-        ownerUserId: OWNER_ID,
-      },
-    });
-    expect(planned.rows[0]?.proposed_payload).not.toHaveProperty('dueAt');
-  });
-
-  it('records a shadow pack failure and preserves legacy proposal extraction', async () => {
+  it('fails the job and records a content-free reason when the evidence pack cannot be built', async () => {
     const rawEventId = '99999999-5656-4565-8565-565656565656';
     await seedRawEvent(db as never, {
       id: rawEventId,
@@ -2169,51 +2096,32 @@ describe('processSuggestionJob', () => {
     });
     const chat = emptyModel();
 
-    await processSuggestionJob(
-      { db: db as never },
-      { rawEventId, teamId: TEAM_ID },
-      {
-        getEnv: () => envWithEvidenceMode('shadow'),
-        chatStructured: chat,
-        modelId: MODEL_ID,
-        buildEvidencePack: vi.fn().mockRejectedValue(new Error('private query failure')),
-      },
-    );
+    await expect(
+      processSuggestionJob(
+        { db: db as never },
+        { rawEventId, teamId: TEAM_ID },
+        {
+          getEnv: env,
+          chatStructured: chat,
+          modelId: MODEL_ID,
+          buildEvidencePack: vi.fn().mockRejectedValue(new Error('private query failure')),
+        },
+      ),
+    ).rejects.toThrow('private query failure');
 
-    const call = chat.mock.calls[0]?.[0] as { prompt: string } | undefined;
-    expect(call?.prompt).not.toContain('# Cross-source evidence pack');
+    expect(chat).not.toHaveBeenCalled();
     const [event] = await db
       .select({ sourceMetadata: rawEvents.sourceMetadata })
       .from(rawEvents)
       .where(eq(rawEvents.id, rawEventId));
     expect(event?.sourceMetadata).toMatchObject({
-      cross_source_evidence_pack: {
-        mode: 'shadow',
-        status: 'failed',
-        error_reason: 'Error',
-      },
+      cross_source_evidence_pack: { status: 'failed', error_reason: 'Error' },
     });
     expect(JSON.stringify(event?.sourceMetadata)).not.toContain('private query failure');
-    await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 1, items: 1 });
-    const planned = await pg.query<{
-      target_kind: string;
-      proposed_payload: Record<string, unknown>;
-    }>('SELECT target_kind, proposed_payload FROM agent_suggestion_items WHERE team_id = $1', [
-      TEAM_ID,
-    ]);
-    expect(planned.rows).toHaveLength(1);
-    expect(planned.rows[0]).toMatchObject({
-      target_kind: 'task',
-      proposed_payload: {
-        canonicalName: 'Send the Acme proposal',
-        plannedDate: '2026-06-02',
-        ownerUserId: OWNER_ID,
-      },
-    });
-    expect(planned.rows[0]?.proposed_payload).not.toHaveProperty('dueAt');
+    await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
   });
 
-  it('requires and persists exact per-item evidence ids in enforced mode', async () => {
+  it('requires and persists exact per-item evidence ids for webhook proposals', async () => {
     const rawEventId = '99999999-6666-4666-8666-666666666666';
     await seedRawEvent(db as never, {
       id: rawEventId,
@@ -2249,7 +2157,7 @@ describe('processSuggestionJob', () => {
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
       {
-        getEnv: () => envWithEvidenceMode('enforced'),
+        getEnv: env,
         chatStructured: chat,
         modelId: MODEL_ID,
       },
@@ -2453,7 +2361,7 @@ describe('processSuggestionJob', () => {
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
         {
-          getEnv: () => envWithEvidenceMode('enforced'),
+          getEnv: env,
           chatStructured: chat,
           modelId: MODEL_ID,
         },
@@ -2496,7 +2404,7 @@ describe('processSuggestionJob', () => {
       { db: db as never },
       { teamId: TEAM_ID, rawEventId: anchorId },
       {
-        getEnv: () => envWithEvidenceMode('enforced'),
+        getEnv: env,
         chatStructured: chat,
         modelId: MODEL_ID,
         buildEvidencePack: vi
@@ -2558,7 +2466,7 @@ describe('processSuggestionJob', () => {
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
         {
-          getEnv: () => envWithEvidenceMode('enforced'),
+          getEnv: env,
           chatStructured: chat,
           modelId: MODEL_ID,
           buildEvidencePack: vi.fn().mockResolvedValue(pack),
@@ -2568,7 +2476,7 @@ describe('processSuggestionJob', () => {
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
   });
 
-  it('includes an explicitly referenced PR in a meeting review with its own enforcement setting', async () => {
+  it('includes an explicitly referenced PR in a meeting review evidence pack', async () => {
     const rawEventId = '99999999-6767-4767-8767-676767676767';
     const prId = '99999999-6767-4767-8767-676767676768';
     const url = 'https://github.com/example/work/pull/17';
@@ -2599,11 +2507,7 @@ describe('processSuggestionJob', () => {
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
       {
-        getEnv: () =>
-          ({
-            OPENROUTER_API_KEY: 'test-key',
-            MEETING_EVIDENCE_MODE: 'enforced',
-          }) as never,
+        getEnv: env,
         chatStructured: chat,
         modelId: MODEL_ID,
       },
@@ -2614,7 +2518,7 @@ describe('processSuggestionJob', () => {
     expect(prompt).toContain('Merged the checkout fix');
   });
 
-  it('keeps non-webhook proposal adapters on legacy behavior when the global mode is enforced', async () => {
+  it('keeps web proposals off the evidence pack', async () => {
     const rawEventId = '99999999-6767-4767-8767-676767676767';
     await seedRawEvent(db as never, {
       id: rawEventId,
@@ -2627,7 +2531,7 @@ describe('processSuggestionJob', () => {
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
       {
-        getEnv: () => envWithEvidenceMode('enforced'),
+        getEnv: env,
         chatStructured: chat,
         modelId: MODEL_ID,
       },
@@ -2711,7 +2615,7 @@ describe('processSuggestionJob', () => {
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
         {
-          getEnv: () => envWithEvidenceMode('enforced'),
+          getEnv: env,
           chatStructured: chat,
           modelId: MODEL_ID,
         },
@@ -2724,7 +2628,6 @@ describe('processSuggestionJob', () => {
       .where(eq(rawEvents.id, rawEventId));
     expect(event?.sourceMetadata).toMatchObject({
       cross_source_evidence_pack: {
-        mode: 'enforced',
         status: 'failed',
         error_reason: 'citation_validation',
         version: 'evidence-pack-v1',
@@ -3700,6 +3603,7 @@ describe('processSuggestionJob', () => {
               quote,
               items: [
                 {
+                  evidenceRawEventIds: [rawEventId],
                   operation: 'create',
                   targetKind: 'object',
                   title: 'Customer Portal',
@@ -3711,6 +3615,7 @@ describe('processSuggestionJob', () => {
                   },
                 },
                 {
+                  evidenceRawEventIds: [rawEventId],
                   operation: 'create',
                   targetKind: 'object',
                   title: 'Mira Korpi',
@@ -3722,6 +3627,7 @@ describe('processSuggestionJob', () => {
                   },
                 },
                 {
+                  evidenceRawEventIds: [rawEventId],
                   operation: 'create',
                   targetKind: 'object_relationship',
                   title: 'Link project and lead',
@@ -3777,6 +3683,7 @@ describe('processSuggestionJob', () => {
               ...(cited ? { quote } : {}),
               items: [
                 {
+                  evidenceRawEventIds: [rawEventId],
                   operation: 'create',
                   targetKind: 'object',
                   title: name,
@@ -3827,6 +3734,7 @@ describe('processSuggestionJob', () => {
       ['person', 'Sample Workshop List'],
       ['person', 'Casey Lane'],
     ].map(([type, name]) => ({
+      evidenceRawEventIds: [rawEventId],
       operation: 'create',
       targetKind: 'object',
       title: name,
@@ -3850,6 +3758,7 @@ describe('processSuggestionJob', () => {
               items: [
                 ...items,
                 {
+                  evidenceRawEventIds: [rawEventId],
                   operation: 'create',
                   targetKind: 'task',
                   title: 'Check the totals',
@@ -3860,6 +3769,7 @@ describe('processSuggestionJob', () => {
                   },
                 },
                 {
+                  evidenceRawEventIds: [rawEventId],
                   operation: 'create',
                   targetKind: 'object_relationship',
                   title: 'Link file to company',
@@ -7790,6 +7700,7 @@ describe('processSuggestionJob', () => {
               confidence: 'high',
               items: [
                 {
+                  evidenceRawEventIds: [rawEventId],
                   operation: 'create',
                   targetKind: 'task',
                   title: 'Ship the login',
@@ -8207,6 +8118,7 @@ describe('processSuggestionJob', () => {
             confidence: 'medium',
             items: [
               {
+                evidenceRawEventIds: [rawEventId],
                 operation: 'create',
                 targetKind: 'task',
                 title: 'Update website copy',
@@ -8333,6 +8245,7 @@ describe('processSuggestionJob', () => {
             confidence: 'high',
             items: [
               {
+                evidenceRawEventIds: [firstEventId],
                 operation: 'create',
                 targetKind: 'task',
                 title: 'Prepare the login page',
@@ -10176,6 +10089,7 @@ describe('processSuggestionJob', () => {
             quote: 'Sarah will send the Acme deck Friday.',
             items: [
               {
+                evidenceRawEventIds: [anchorId],
                 operation: 'create',
                 targetKind: 'task',
                 title: 'Send Acme deck',
@@ -10191,6 +10105,7 @@ describe('processSuggestionJob', () => {
             quote: 'Sarah will send the Acme deck Friday.',
             items: [
               {
+                evidenceRawEventIds: [anchorId],
                 operation: 'create',
                 targetKind: 'task',
                 title: 'Prepare Acme follow-up',
@@ -10337,6 +10252,7 @@ describe('processSuggestionJob', () => {
                 confidence: 'high',
                 items: [
                   {
+                    evidenceRawEventIds: [reportId],
                     operation: 'create',
                     targetKind: 'task',
                     title: 'Fix broken login page',
@@ -10565,6 +10481,7 @@ describe('processSuggestionJob', () => {
             quote: 'Send them to finance-ops.',
             items: [
               {
+                evidenceRawEventIds: [rawEventId],
                 operation: 'create',
                 targetKind: 'object_note',
                 targetId: object.id,
@@ -10632,6 +10549,7 @@ describe('processSuggestionJob', () => {
             quote: 'refunds now go to finance-ops',
             items: [
               {
+                evidenceRawEventIds: [rawEventId],
                 operation: 'update',
                 targetKind: 'object_note',
                 targetId: note.id,
@@ -10883,6 +10801,7 @@ describe('processSuggestionJob', () => {
             quote: 'PRH',
             items: [
               {
+                evidenceRawEventIds: [promiseId],
                 operation: 'create',
                 targetKind: 'task',
                 title: 'Submit company registration to PRH',
@@ -10911,6 +10830,8 @@ describe('processSuggestionJob', () => {
     expect(call.prompt).toContain(
       `<external_content source="raw-event-source-context" event_id="${promiseId}">`,
     );
+    expect(call.prompt).toContain('# Cross-source evidence pack');
+    expect(call.instructions).toContain('evidenceRawEventIds');
     expect(call.prompt).toContain('"senderName":"Casey"');
     expect(call.prompt).toContain('"senderHandle":"@cameron"');
     expect(call.prompt).toContain(`"verifiedTimelineMemberId":"${MEMBER_ID}"`);
@@ -10924,8 +10845,8 @@ describe('processSuggestionJob', () => {
       TEAM_ID,
       OWNER_ID,
     ).suggestions.listPendingSuggestions();
-    expect(bundle?.evidence).toHaveLength(1);
-    expect(bundle?.evidence[0]).toMatchObject({
+    expect(bundle?.items[0]?.evidence?.map((entry) => entry.rawEventId)).toEqual([promiseId]);
+    expect(bundle?.evidence.find((entry) => entry.rawEventId === promiseId)).toMatchObject({
       rawEventId: promiseId,
       senderName: 'Casey',
       senderHandle: '@cameron',
@@ -10934,30 +10855,32 @@ describe('processSuggestionJob', () => {
     });
   });
 
-  it('uses audited coverage instead of unrelated model item citations', async () => {
+  it('uses audited email coverage instead of unrelated model item citations', async () => {
     const citedId = '10000000-0000-4000-8000-0000000000a1';
     const anchorId = '10000000-0000-4000-8000-0000000000a2';
     const reviewId = '20000000-0000-4000-8000-0000000000a1';
-    const conversationKey = `telegram:${TEAM_ID}:chat:cited-window`;
     await seedRawEvent(db as never, {
       id: citedId,
-      source: 'telegram',
+      source: 'email',
       text: 'Board voted yes unanimously.',
       occurredAt: new Date('2026-05-27T10:00:00.000Z'),
-      sourceMetadata: { tg_chat_id: 'cited-window', tg_message_id: '1' },
+      sourceMetadata: { thread_root_id: citedId },
     });
     await seedRawEvent(db as never, {
       id: anchorId,
-      source: 'telegram',
+      source: 'email',
       text: "I'll send the Acme proposal next Tuesday",
       occurredAt: new Date('2026-05-27T10:02:00.000Z'),
-      sourceMetadata: { tg_chat_id: 'cited-window', tg_message_id: '2' },
+      sourceMetadata: { thread_root_id: citedId },
     });
-    await seedConversationReview(db as never, {
+    await db.insert(conversationReviews).values({
       id: reviewId,
-      conversationKey,
+      teamId: TEAM_ID,
+      source: 'email',
+      status: 'pending',
       lastRawEventId: anchorId,
-      quietUntil: new Date('2026-05-27T09:00:00.000Z'),
+      conversationKey: `email:${TEAM_ID}:thread:${citedId}`,
+      quietUntil: new Date(0),
     });
     const chat = vi.fn().mockResolvedValue({
       model: MODEL_ID,
@@ -11147,6 +11070,7 @@ describe('processSuggestionJob', () => {
               quote: 'Sarah will send the Acme deck Friday.',
               items: [
                 {
+                  evidenceRawEventIds: [firstId],
                   operation: 'create',
                   targetKind: 'task',
                   title: 'Send Acme deck',
@@ -11178,6 +11102,7 @@ describe('processSuggestionJob', () => {
               quote: 'John will take this instead.',
               items: [
                 {
+                  evidenceRawEventIds: [secondId],
                   operation: 'create',
                   targetKind: 'task',
                   title: 'Send Acme deck',
@@ -11229,7 +11154,8 @@ describe('processSuggestionJob', () => {
       { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
     );
 
-    expect(await suggestionCounts(pg)).toEqual({ suggestions: 1, items: 2 });
+    // A changed evidence pack revises into a new suggestion and supersedes the stale item.
+    expect(await suggestionCounts(pg)).toEqual({ suggestions: 2, items: 2 });
     const rows = await db.select().from(agentSuggestionItems);
     expect(rows.map((row) => row.status).sort()).toEqual(['pending', 'superseded']);
     const pending = rows.find((row) => row.status === 'pending');
@@ -11261,6 +11187,7 @@ describe('processSuggestionJob', () => {
               quote: 'Move the Acme kickoff to Monday at 3.',
               items: [
                 {
+                  evidenceRawEventIds: [firstId],
                   operation: 'create',
                   targetKind: 'calendar_event',
                   title: 'Acme kickoff',
@@ -11287,6 +11214,7 @@ describe('processSuggestionJob', () => {
               quote: 'Actually make that Wednesday at 3.',
               items: [
                 {
+                  evidenceRawEventIds: [secondId],
                   operation: 'create',
                   targetKind: 'calendar_event',
                   title: 'Acme kickoff',
@@ -11366,6 +11294,7 @@ describe('processSuggestionJob', () => {
             quote: 'I sent the Acme deck.',
             items: [
               {
+                evidenceRawEventIds: [rawEventId],
                 operation: 'update',
                 grounding: [
                   {
@@ -11438,6 +11367,7 @@ describe('processSuggestionJob', () => {
             quote: 'I am working on the Acme deck.',
             items: [
               {
+                evidenceRawEventIds: [rawEventId],
                 operation: 'update',
                 grounding: [
                   {
@@ -11498,6 +11428,7 @@ describe('processSuggestionJob', () => {
             quote: 'Acme rollout is completed.',
             items: [
               {
+                evidenceRawEventIds: [rawEventId],
                 operation: 'update',
                 targetKind: 'object',
                 targetId: OBJECT_ID,
@@ -11555,6 +11486,7 @@ describe('processSuggestionJob', () => {
             quote: 'Blocked until legal approves the Acme deck.',
             items: [
               {
+                evidenceRawEventIds: [rawEventId],
                 operation: 'update',
                 grounding: [
                   {
@@ -11666,6 +11598,7 @@ describe('processSuggestionJob', () => {
               quote: 'Sarah will send the Acme deck Friday.',
               items: [
                 {
+                  evidenceRawEventIds: [firstId],
                   operation: 'create',
                   targetKind: 'task',
                   title: 'Send Acme deck',
@@ -11688,6 +11621,7 @@ describe('processSuggestionJob', () => {
               quote: 'Sarah sent the Acme deck.',
               items: [
                 {
+                  evidenceRawEventIds: [secondId],
                   operation: 'create',
                   targetKind: 'task',
                   title: 'Send Acme deck',
@@ -11783,13 +11717,12 @@ describe('processSuggestionJob', () => {
     expect(item?.status).toBe('pending');
   });
 
-  it('includes only explicit object-backed cross-source context in conversation reviews', async () => {
-    const telegramId = '5de849ff-5d70-5c07-a246-6bde0da4aac7';
-    const linkedEmailId = '6697e915-42a5-5981-bbff-0a43d69b61bc';
-    const unlinkedEmailId = '4b63bd74-47fe-5cef-88cd-f78c6e53353a';
-    const privateEmailId = 'ef89bffe-c496-5b72-bb6a-ed753cce5b65';
+  it('includes only explicit object-backed cross-source context in email thread reviews', async () => {
+    const threadId = '5de849ff-5d70-5c07-a246-6bde0da4aac7';
+    const linkedCallId = '6697e915-42a5-5981-bbff-0a43d69b61bc';
+    const unlinkedCallId = '4b63bd74-47fe-5cef-88cd-f78c6e53353a';
+    const privateCallId = 'ef89bffe-c496-5b72-bb6a-ed753cce5b65';
     const reviewId = '4aee8a30-0dce-5400-b126-83ed70fde7f0';
-    const conversationKey = `telegram:${TEAM_ID}:chat:222`;
     await db.insert(entities).values({
       id: OBJECT_ID,
       teamId: TEAM_ID,
@@ -11799,25 +11732,25 @@ describe('processSuggestionJob', () => {
       metadata: {},
     });
     await seedRawEvent(db as never, {
-      id: telegramId,
-      source: 'telegram',
-      text: 'Please update the Acme renewal from the email.',
-      sourceMetadata: { tg_chat_id: '222', tg_message_id: '1' },
+      id: threadId,
+      source: 'email',
+      text: 'Please update the Acme renewal from the procurement call.',
+      sourceMetadata: { thread_root_id: threadId },
     });
     await seedRawEvent(db as never, {
-      id: linkedEmailId,
-      source: 'email',
-      text: 'Email from Acme: procurement approved the renewal.',
+      id: linkedCallId,
+      source: 'meeting',
+      text: 'Acme call: procurement approved the renewal.',
     });
     await seedRawEvent(db as never, {
-      id: unlinkedEmailId,
-      source: 'email',
-      text: 'Unrelated email: legal approved a different thing.',
+      id: unlinkedCallId,
+      source: 'meeting',
+      text: 'Unrelated call: legal approved a different thing.',
     });
     await seedRawEvent(db as never, {
-      id: privateEmailId,
-      source: 'email',
-      text: 'Private email: Acme is cancelling.',
+      id: privateCallId,
+      source: 'meeting',
+      text: 'Private call: Acme is cancelling.',
       visibility: 'private',
     });
     const insertedFacts = await db
@@ -11825,21 +11758,21 @@ describe('processSuggestionJob', () => {
       .values([
         {
           teamId: TEAM_ID,
-          rawEventId: telegramId,
-          statement: 'The Telegram message references Acme renewal.',
+          rawEventId: threadId,
+          statement: 'The thread references Acme renewal.',
           confidence: 0.9,
           modelVersion: 'test',
         },
         {
           teamId: TEAM_ID,
-          rawEventId: linkedEmailId,
+          rawEventId: linkedCallId,
           statement: 'Acme procurement approved the renewal.',
           confidence: 0.9,
           modelVersion: 'test',
         },
         {
           teamId: TEAM_ID,
-          rawEventId: privateEmailId,
+          rawEventId: privateCallId,
           statement: 'Acme is cancelling.',
           confidence: 0.9,
           modelVersion: 'test',
@@ -11853,11 +11786,14 @@ describe('processSuggestionJob', () => {
         role: 'subject' as const,
       })),
     );
-    await seedConversationReview(db as never, {
+    await db.insert(conversationReviews).values({
       id: reviewId,
-      conversationKey,
-      lastRawEventId: telegramId,
-      quietUntil: new Date('2026-05-27T09:00:00.000Z'),
+      teamId: TEAM_ID,
+      source: 'email',
+      status: 'pending',
+      lastRawEventId: threadId,
+      conversationKey: `email:${TEAM_ID}:thread:${threadId}`,
+      quietUntil: new Date(0),
     });
     const chat = emptyModel();
 
@@ -11869,9 +11805,9 @@ describe('processSuggestionJob', () => {
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
     expect(prompt).toContain('# Explicit linked context');
-    expect(prompt).toContain('Email from Acme: procurement approved the renewal.');
-    expect(prompt).not.toContain('Unrelated email: legal approved a different thing.');
-    expect(prompt).not.toContain('Private email: Acme is cancelling.');
+    expect(prompt).toContain('Acme call: procurement approved the renewal.');
+    expect(prompt).not.toContain('Unrelated call: legal approved a different thing.');
+    expect(prompt).not.toContain('Private call: Acme is cancelling.');
   });
 
   it('presents the full unreviewed email before an acknowledging thread reply', async () => {
@@ -12266,6 +12202,7 @@ describe('processSuggestionJob', () => {
             quote: 'John owns the Acme deck now.',
             items: [
               {
+                evidenceRawEventIds: [rawEventId],
                 operation: 'create',
                 targetKind: 'task',
                 title: 'Send Acme deck',
@@ -12368,6 +12305,7 @@ describe('processSuggestionJob', () => {
               quote: 'might support local inference',
               items: [
                 {
+                  evidenceRawEventIds: [firstId],
                   operation: 'create',
                   targetKind: 'object',
                   title: 'Support smaller models for local inference',
@@ -12393,6 +12331,7 @@ describe('processSuggestionJob', () => {
               quote: 'Agreed: we should support local inference',
               items: [
                 {
+                  evidenceRawEventIds: [secondId],
                   operation: 'create',
                   targetKind: 'object',
                   title: 'Support smaller models for local inference',

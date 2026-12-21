@@ -81,7 +81,6 @@ Shared variables for `web` and `worker` (not the credential-thin `document-extra
     OPENROUTER_API_KEY=<openrouter key>
     OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
     OPENROUTER_GUARDRAIL_ID=<official guardrail id>
-    CROSS_SOURCE_EVIDENCE_MODE=off
     LANGSMITH_TRACING=false
     TELEGRAM_BOT_TOKEN=<botfather token>
     TELEGRAM_WEBHOOK_SECRET=<32-byte random>
@@ -143,8 +142,6 @@ Shared variables for `web` and `worker` (not the credential-thin `document-extra
 In hosted production, startup validation accepts only Recall's documented HTTPS regional `/api/v1` hosts. The transcript webhook must use the same HTTPS origin as `AUTH_URL`, the exact `/api/webhooks/recall/transcript` path, and no query or fragment. Alternate Recall proxies or webhook ingress remain explicit self-managed/development choices.
 
 Keep `ANALYTICS_PSEUDONYMIZATION_KEY` secret and server-only. Leave `NEXT_PUBLIC_POSTHOG_KEY` empty until the consent-gated public-browser path and PostHog account have been reviewed, then pass it as a web Docker build arg together with `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_POSTHOG_UI_HOST`. None of the PostHog variables belong on the credential-thin `document-extract-orchestrator` service.
-
-`CROSS_SOURCE_EVIDENCE_MODE` is a worker rollout switch. Keep production at `off` until generic ingest webhook shadow gates pass. Telegram, Slack and meeting reviews have independent switches in the [evidence rollout contract](relational-memory.md#cross-source-evidence-rollout). Changing it requires a worker restart or redeploy.
 
 Copy `TELEGRAM_BOT_TOKEN` to both `web` and `worker`. The web service authenticates the webhook and keeps initial typing active until the `conversation-agent` queue worker claims the turn. The worker then refreshes typing and delivers durable Telegram answers after the request has returned. Slack worker delivery needs no plaintext bot-token variable because it decrypts the installed workspace token from Postgres with `SECRETS_ENCRYPTION_KEY`. The `chat-delivery` worker resumes encrypted, quota-delayed command responses and never replays ambiguous writes.
 

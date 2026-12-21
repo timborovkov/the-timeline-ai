@@ -132,6 +132,7 @@ maybeDescribe('live suggestion worker evals', () => {
       targetKind: 'object',
       title: name,
       proposedPayload: { type, canonicalName: name },
+      evidenceRawEventIds: [RAW_EVENT_ID],
     }));
     await processSuggestionJob(
       { db: db as never },
