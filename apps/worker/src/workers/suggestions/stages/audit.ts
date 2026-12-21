@@ -337,8 +337,12 @@ export async function auditCommunicationDrafts(
   );
   const auditedBundles = audited.bundles.map((bundle, b) => ({
     ...bundle,
-    items: bundle.items.map(({ coverage, sourceDraftId: _sourceDraftId, ...item }, i) => ({
+    items: bundle.items.map(({ coverage, sourceDraftId, ...item }, i) => ({
       ...item,
+      proposedPayload: withDraftPriority(
+        item.proposedPayload,
+        draftRecords.find((draft) => draft.id === sourceDraftId)?.item.proposedPayload,
+      ),
       auditId: `checked-${b}-${i}`,
       evidenceRawEventIds: [
         ...new Set([
@@ -352,4 +356,17 @@ export async function auditCommunicationDrafts(
     })),
   }));
   return { bundles: auditedBundles, selectedAmendments };
+}
+
+/**
+ * Priority has no claim for the check to rule on, so a kept draft's priority
+ * survives a replacement that leaves it out. An explicit null still clears it.
+ */
+function withDraftPriority(
+  payload: Record<string, unknown>,
+  draft: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  return payload.priority === undefined && typeof draft?.priority === 'number'
+    ? { ...payload, priority: draft.priority }
+    : payload;
 }
