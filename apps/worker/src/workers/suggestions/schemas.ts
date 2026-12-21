@@ -97,10 +97,6 @@ const suggestionBundleBaseSchema = z.object({
   items: z.array(suggestionItemBaseSchema).max(SUGGESTION_MAX_ITEMS),
 });
 
-const suggestionBundleSchema = suggestionBundleBaseSchema.extend({
-  items: z.array(suggestionItemSchema).max(SUGGESTION_MAX_ITEMS),
-});
-
 // Every source builds an evidence pack, so a drafted item must cite it: the
 // structured output then cannot omit the citation that validation requires.
 const draftedItemSchema = suggestionItemObjectSchema
@@ -212,6 +208,6 @@ export type SuggestionItemOutput = Omit<z.infer<typeof suggestionItemSchema>, 'g
   verdict?: VerificationVerdict | undefined;
   grounding?: (GroundingClaim & { verdict?: VerificationVerdict | undefined })[] | undefined;
 };
-export type SuggestionBundleOutput = Omit<z.infer<typeof suggestionBundleSchema>, 'items'> & {
+export type SuggestionBundleOutput = Omit<z.infer<typeof suggestionBundleBaseSchema>, 'items'> & {
   items: SuggestionItemOutput[];
 };
