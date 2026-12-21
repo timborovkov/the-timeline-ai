@@ -133,7 +133,7 @@ This is a command reference, not a required local checklist. Follow the [validat
     SUGGESTIONS_LIVE_ENV_FILE=/path/.env bun run test:suggestions-eval:live
                                           # opt-in live LLM suggestion extraction/projection eval
     PROPOSAL_ENGINE_LIVE_ENV_FILE=/path/.env bun run test:proposal-engine:live
-                                          # opt-in live messy proposal-engine eval (real models + vectors; not CI; implicit done, fallback mint)
+                                          # opt-in live messy proposal-engine eval (real models + vectors; not CI; implicit done, messy-paste mint)
     bun run test:reconciliation-eval         # deterministic reconciliation domain/eval checks + sampling CLI gate
     RECONCILIATION_LIVE_ENV_FILE=/path/.env bun run test:reconciliation-eval:live
                                           # opt-in live LLM planner + judge matrix

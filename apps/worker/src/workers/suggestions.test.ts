@@ -35,12 +35,13 @@ import {
   controlledCommunicationAudit,
   controlledCommunicationAuditForSource,
 } from '#src/test/communication-audit.js';
+import { citeEvidencePackRows } from '#src/test/evidence-pack-citations.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
 import {
   assembleSuggestionPrompt,
   preserveDocumentPersonEmails,
   collapseRepeatedEventCreates,
-  fallbackBundles,
+  eventLocalCommitmentBundles,
   verifyEventLocalPlans,
   processSuggestionJob as processRealSuggestionJob,
   SUGGESTION_PROMPT_MAX_INPUT_TOKENS,
@@ -65,11 +66,15 @@ const confirmFixtureClaims: typeof llm.chatStructured = (input) => {
   });
 };
 
+// Draft fixtures that do not cite answer like a model citing the pack rows they quote.
 const processSuggestionJob = (...args: Parameters<typeof processRealSuggestionJob>) =>
   processRealSuggestionJob(args[0], args[1], {
     auditCommunication: controlledCommunicationAudit,
     reviewProposalEvidence: confirmFixtureClaims,
     ...args[2],
+    ...(args[2]?.chatStructured
+      ? { chatStructured: citeEvidencePackRows(args[2].chatStructured) }
+      : {}),
   });
 
 /**
@@ -143,6 +148,34 @@ function env() {
 
 function emptyModel() {
   return vi.fn().mockResolvedValue({ object: { bundles: [] }, model: MODEL_ID });
+}
+
+/** A draft that plans "I'll send the proposal next Tuesday" for its author. */
+function sendProposalModel() {
+  return vi.fn().mockResolvedValue({
+    model: MODEL_ID,
+    object: {
+      bundles: [
+        {
+          title: 'Send the proposal',
+          confidence: 'high',
+          quote: "I'll send the proposal next Tuesday",
+          items: [
+            {
+              operation: 'create',
+              targetKind: 'task',
+              title: 'Send the proposal',
+              proposedPayload: {
+                canonicalName: 'Send the proposal',
+                plannedDate: '2026-06-02',
+                ownerUserId: OWNER_ID,
+              },
+            },
+          ],
+        },
+      ],
+    },
+  });
 }
 
 /** Semantic identity and memory repair always run; offline fixtures answer them with nothing. */
@@ -239,6 +272,7 @@ function twoSourcePack(
     },
     items: [
       {
+        id: rawEventId,
         rawEventId,
         surfaceKey: 'ingest_webhook:legacy',
         surface: 'Webhook',
@@ -265,6 +299,7 @@ function twoSourcePack(
         truncationReason: null,
       },
       {
+        id: supportRawEventId,
         rawEventId: supportRawEventId,
         surfaceKey: 'email',
         surface: 'Email',
@@ -389,9 +424,9 @@ describe('repeated event-local creates', () => {
   });
 });
 
-describe('fallbackBundles', () => {
+describe('eventLocalCommitmentBundles', () => {
   it('does not treat next inside the action text as the time phrase', () => {
-    const [bundle] = fallbackBundles({
+    const [bundle] = eventLocalCommitmentBundles({
       text: "I'll review the next quarter plan tomorrow.",
       timezone: 'UTC',
       occurredAt: REFERENCE_DATE,
@@ -439,7 +474,7 @@ describe('fallbackBundles', () => {
     'Please follow up on the caterer, ENG-42 was archived last year.',
   ])('abstains on references, unresolved decisions and unattributed quotes: %s', (text) => {
     expect(
-      fallbackBundles({
+      eventLocalCommitmentBundles({
         text,
         timezone: 'UTC',
         occurredAt: REFERENCE_DATE,
@@ -449,10 +484,6 @@ describe('fallbackBundles', () => {
   });
 
   it.each([
-    [
-      'We decided to use "Cedar" as the shipping provider.',
-      ['Use "Cedar" as the shipping provider'],
-    ],
     ['I will send the “Quarterly Report” tomorrow.', ['Send the “Quarterly Report”']],
     [
       'I will send the report tomorrow. Mira wrote “I will not send it” in the notes.',
@@ -460,10 +491,6 @@ describe('fallbackBundles', () => {
     ],
     ['I will send the “Q4.v2.pdf” tomorrow.', ['Send the “Q4.v2.pdf”']],
     ['I will send the “Q4_Report” tomorrow.', ['Send the “Q4_Report”']],
-    [
-      'We decided to use "Cedar, Inc" as the shipping provider.',
-      ['Use "Cedar, Inc" as the shipping provider'],
-    ],
     [
       'I will send the estimate tomorrow. I will send the invoice tomorrow, scratch that.',
       ['Send the estimate'],
@@ -483,34 +510,22 @@ describe('fallbackBundles', () => {
       ['Send the estimate'],
     ],
     [
-      'Decision: use Larch as the shipping provider. The vote is final.',
-      ['Use Larch as the shipping provider'],
-    ],
-    [
       'The meeting was cancelled. I will send the revised estimate tomorrow.',
       ['Send the revised estimate'],
     ],
     [
       'We decided not to renew the office lease. I will notify the landlord tomorrow.',
-      ['Not to renew the office lease', 'Notify the landlord'],
-    ],
-    [
-      'Can you take ENG-77 after QA? Please follow up on the failed export.',
-      ['Take ENG-77 after QA'],
+      ['Notify the landlord'],
     ],
   ] as const)('retains distinct supported actions in %s', (text, titles) => {
-    const bundles = fallbackBundles({
+    const bundles = eventLocalCommitmentBundles({
       text,
       timezone: 'UTC',
       occurredAt: REFERENCE_DATE,
       authorUserId: OWNER_ID,
     });
     expect(bundles.map((bundle) => bundle.items[0]?.title)).toEqual([...titles]);
-    for (const bundle of bundles) {
-      expect(text).toContain(bundle.quote ?? '');
-      if (text.startsWith('Can you'))
-        expect(bundle.items[0]?.proposedPayload).not.toHaveProperty('ownerUserId');
-    }
+    for (const bundle of bundles) expect(text).toContain(bundle.quote ?? '');
   });
 
   it('verifies an ordinary draft work day against a unique literal commitment and removes the invented deadline', () => {
@@ -561,7 +576,7 @@ describe('fallbackBundles', () => {
   });
 
   it('still supports next weekday phrases', () => {
-    const [bundle] = fallbackBundles({
+    const [bundle] = eventLocalCommitmentBundles({
       text: 'I will send the template next Tuesday',
       timezone: 'UTC',
       occurredAt: REFERENCE_DATE,
@@ -574,7 +589,7 @@ describe('fallbackBundles', () => {
   });
 
   it('keeps a by-date as a deadline without proposing a calendar event', () => {
-    const [bundle] = fallbackBundles({
+    const [bundle] = eventLocalCommitmentBundles({
       text: "I'll finish the access review by tomorrow.",
       timezone: 'Europe/London',
       occurredAt: REFERENCE_DATE,
@@ -590,7 +605,7 @@ describe('fallbackBundles', () => {
   });
 
   it('uses the sentence nearest the time phrase as the commitment title', () => {
-    const [bundle] = fallbackBundles({
+    const [bundle] = eventLocalCommitmentBundles({
       text: "I'll update the pricing. And schedule the follow-up tomorrow",
       timezone: 'UTC',
       occurredAt: REFERENCE_DATE,
@@ -602,183 +617,6 @@ describe('fallbackBundles', () => {
       canonicalName: 'Schedule the follow-up',
       metadata: { extracted_from_commitment: true, time_phrase: 'tomorrow' },
     });
-  });
-
-  it('turns explicit decision language into a decision object proposal', () => {
-    const [bundle] = fallbackBundles({
-      text: 'We decided to sunset Project X.',
-      timezone: 'UTC',
-      occurredAt: REFERENCE_DATE,
-      authorUserId: OWNER_ID,
-    });
-
-    expect(bundle).toMatchObject({
-      title: 'Decision: Sunset Project X',
-      reason: 'The source explicitly states a decision.',
-    });
-    expect(bundle?.items[0]).toMatchObject({
-      operation: 'create',
-      targetKind: 'object',
-      title: 'Sunset Project X',
-      proposedPayload: {
-        type: 'decision',
-        canonicalName: 'Sunset Project X',
-        status: 'accepted',
-        metadata: { extracted_from_decision_fallback: true },
-      },
-    });
-  });
-
-  it('replaces the one standing decision that "instead of" names', () => {
-    const old = {
-      id: crypto.randomUUID(),
-      type: 'decision',
-      name: 'Use Postgres for analytics',
-      status: 'accepted',
-    };
-    const [bundle] = fallbackBundles({
-      text: 'We decided to use ClickHouse for analytics instead of Postgres.',
-      timezone: 'UTC',
-      occurredAt: REFERENCE_DATE,
-      authorUserId: OWNER_ID,
-      decisions: [old],
-    });
-
-    expect(bundle?.items).toMatchObject([
-      {
-        operation: 'create',
-        proposedPayload: {
-          type: 'decision',
-          canonicalName: 'Use ClickHouse for analytics',
-          status: 'accepted',
-          localRef: 'replacement-decision',
-        },
-      },
-      {
-        operation: 'update',
-        targetKind: 'object',
-        targetId: old.id,
-        proposedPayload: { status: 'superseded', supersededByRef: 'replacement-decision' },
-      },
-    ]);
-  });
-
-  it('keeps a single decision when "instead of" matches no standing decision or several', () => {
-    const decision = (name: string) => ({
-      id: crypto.randomUUID(),
-      type: 'decision',
-      name,
-      status: 'accepted',
-    });
-    for (const decisions of [
-      [],
-      [decision('Use Postgres for analytics'), decision('Host Postgres on Railway')],
-    ]) {
-      const [bundle] = fallbackBundles({
-        text: 'We decided to use ClickHouse for analytics instead of Postgres.',
-        timezone: 'UTC',
-        occurredAt: REFERENCE_DATE,
-        authorUserId: OWNER_ID,
-        decisions,
-      });
-      expect(bundle?.items).toHaveLength(1);
-      expect(bundle?.items[0]?.proposedPayload).toMatchObject({
-        canonicalName: 'Use ClickHouse for analytics instead of Postgres',
-      });
-    }
-  });
-
-  it('keeps commitment proposals when decision fallback also matches', () => {
-    const bundles = fallbackBundles({
-      text: "We decided to sunset Project X. I'll send the customer notice tomorrow.",
-      timezone: 'UTC',
-      occurredAt: REFERENCE_DATE,
-      authorUserId: OWNER_ID,
-    });
-
-    expect(bundles).toHaveLength(2);
-    expect(bundles[0]).toMatchObject({
-      title: 'Decision: Sunset Project X',
-      items: [{ targetKind: 'object' }],
-    });
-    expect(bundles[1]).toMatchObject({
-      title: 'Commitment: Send the customer notice',
-      items: [
-        {
-          targetKind: 'task',
-          title: 'Send the customer notice',
-        },
-      ],
-    });
-  });
-
-  it('does not infer fallback decisions from vague discussion', () => {
-    expect(
-      fallbackBundles({
-        text: 'Maybe we should sunset Project X after legal reviews the contract.',
-        timezone: 'UTC',
-        occurredAt: REFERENCE_DATE,
-        authorUserId: OWNER_ID,
-      }),
-    ).toEqual([]);
-  });
-
-  it.each(['I can take it.', 'I can take that!'])(
-    'recognizes a direct acceptance with terminal punctuation: %s',
-    (acceptance) => {
-      const [bundle] = fallbackBundles({
-        text: `We should prepare the login page, ${acceptance}`,
-        timezone: 'UTC',
-        occurredAt: REFERENCE_DATE,
-        authorUserId: OWNER_ID,
-      });
-      expect(bundle?.items[0]?.title).toBe('Prepare the login page');
-    },
-  );
-
-  it('mints a login task from messy event-local phrasing', () => {
-    const [bundle] = fallbackBundles({
-      text: 'move login to done after QA, share the result with the team',
-      timezone: 'UTC',
-      occurredAt: REFERENCE_DATE,
-      authorUserId: OWNER_ID,
-    });
-    expect(bundle?.items).toEqual([
-      expect.objectContaining({
-        operation: 'create',
-        targetKind: 'task',
-        title: 'Prepare the login page',
-        proposedPayload: expect.objectContaining({
-          canonicalName: 'Prepare the login page',
-          metadata: { extracted_from_commitment: true, messy_commitment_fallback: true },
-        }) as unknown,
-      }),
-    ]);
-  });
-
-  it('mints a unique Linear follow-up without treating RFC lookalikes as aliases', () => {
-    const [bundle] = fallbackBundles({
-      text: 'wait ENG-42 is the one from last week I think, also see RFC-5545 for the calendar dump, utf-8 is fine, someone just close the loop after qa',
-      timezone: 'UTC',
-      occurredAt: REFERENCE_DATE,
-      authorUserId: OWNER_ID,
-    });
-    expect(bundle?.items[0]).toMatchObject({
-      operation: 'create',
-      targetKind: 'task',
-      title: 'Close the loop on ENG-42',
-    });
-  });
-
-  it('does not mint from a file share with no tracked work', () => {
-    expect(
-      fallbackBundles({
-        text: 'fyi https://drive.google.com/file/d/abc123/view shared the pdf',
-        timezone: 'UTC',
-        occurredAt: REFERENCE_DATE,
-        authorUserId: OWNER_ID,
-      }),
-    ).toEqual([]);
   });
 });
 
@@ -1917,39 +1755,6 @@ describe('processSuggestionJob', () => {
     expect(metadataFor(communicationId)).not.toHaveProperty('suggestions_skipped_reason');
   });
 
-  it('does not assign an integration commitment fallback to the connector who synced it', async () => {
-    const rawEventId = '99999999-4444-4444-8444-444444444463';
-    // Synced rows carry the connector as author; the speaker is someone else.
-    await seedRawEvent(db as never, {
-      id: rawEventId,
-      source: 'integration',
-      authorUserId: OWNER_ID,
-      text: 'I will send the contract tomorrow',
-      sourceMetadata: {
-        provider: 'slack',
-        signal_class: 'communication',
-        actor: { externalId: 'U-OTHER', name: 'Another Person' },
-      },
-    });
-
-    await processSuggestionJob(
-      { db: db as never },
-      { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID },
-    );
-
-    const items = await pg.query<{ proposed_payload: Record<string, unknown> }>(
-      'SELECT proposed_payload FROM agent_suggestion_items WHERE team_id = $1',
-      [TEAM_ID],
-    );
-    expect(items.rows).toHaveLength(1);
-    expect(items.rows[0]?.proposed_payload).toMatchObject({
-      canonicalName: 'Send the contract',
-      metadata: { extracted_from_commitment: true },
-    });
-    expect(items.rows[0]?.proposed_payload.ownerUserId ?? null).toBeNull();
-  });
-
   it('skips queued ingest webhook proposals when the source setting is disabled before processing', async () => {
     const webhookId = '99999999-1111-4111-8111-111111111111';
     const rawEventId = '99999999-2222-4222-8222-222222222222';
@@ -2518,14 +2323,37 @@ describe('processSuggestionJob', () => {
     expect(prompt).toContain('Merged the checkout fix');
   });
 
-  it('keeps web proposals off the evidence pack', async () => {
+  it('makes web notes cite the evidence pack and keeps their verified planned day', async () => {
     const rawEventId = '99999999-6767-4767-8767-676767676767';
     await seedRawEvent(db as never, {
       id: rawEventId,
       source: 'web',
       text: "I'll send the Acme proposal next Tuesday",
     });
-    const chat = emptyModel();
+    const chat = vi.fn().mockResolvedValue({
+      model: MODEL_ID,
+      object: {
+        bundles: [
+          {
+            title: 'Send the Acme proposal',
+            confidence: 'medium',
+            quote: "I'll send the Acme proposal next Tuesday",
+            items: [
+              {
+                operation: 'create',
+                targetKind: 'task',
+                title: 'Send the Acme proposal',
+                proposedPayload: {
+                  canonicalName: 'Send the Acme proposal',
+                  plannedDate: '2026-06-02',
+                  ownerUserId: OWNER_ID,
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
 
     await processSuggestionJob(
       { db: db as never },
@@ -2537,31 +2365,9 @@ describe('processSuggestionJob', () => {
       },
     );
 
-    const call = chat.mock.calls[0]?.[0] as {
-      prompt: string;
-      instructions: string;
-      schema: { parse: (value: unknown) => { bundles: { items: Record<string, unknown>[] }[] } };
-    };
-    expect(call.prompt).not.toContain('# Cross-source evidence pack');
-    expect(call.instructions).not.toContain('evidenceRawEventIds');
-    expect(
-      call.schema.parse({
-        bundles: [
-          {
-            title: 'Send the Acme proposal',
-            items: [
-              {
-                operation: 'create',
-                targetKind: 'task',
-                title: 'Send the Acme proposal',
-                proposedPayload: { canonicalName: 'Send the Acme proposal' },
-                evidenceRawEventIds: [rawEventId],
-              },
-            ],
-          },
-        ],
-      }).bundles[0]?.items[0],
-    ).not.toHaveProperty('evidenceRawEventIds');
+    const call = chat.mock.calls[0]?.[0] as { prompt: string; instructions: string };
+    expect(call.prompt).toContain(`row_id=${rawEventId}`);
+    expect(call.instructions).toContain('evidenceRawEventIds');
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 1, items: 1 });
     const planned = await pg.query<{
       target_kind: string;
@@ -2620,7 +2426,7 @@ describe('processSuggestionJob', () => {
           modelId: MODEL_ID,
         },
       ),
-    ).rejects.toThrow('must cite accessible raw event ids from the pack');
+    ).rejects.toThrow('must cite evidence-pack rows');
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
     const [event] = await db
       .select({ sourceMetadata: rawEvents.sourceMetadata })
@@ -4735,45 +4541,6 @@ describe('processSuggestionJob', () => {
     },
   );
 
-  it('turns a commitment raw event into a planned task without a calendar suggestion through fallback', async () => {
-    const rawEventId = 'e6ff3009-4745-5ed8-a861-9c15588b7429';
-    await seedRawEvent(db as never, {
-      id: rawEventId,
-      text: "I'll send the proposal next Tuesday",
-    });
-
-    await processSuggestionJob(
-      { db: db as never },
-      { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID },
-    );
-
-    const bundles = await withTeam(
-      db as never,
-      TEAM_ID,
-      OWNER_ID,
-    ).suggestions.listPendingSuggestions();
-    expect(bundles).toHaveLength(1);
-    expect(bundles[0]?.evidence[0]).toMatchObject({
-      rawEventId,
-      quote: "I'll send the proposal next Tuesday",
-    });
-    expect(bundles[0]?.items.map((item) => item.targetKind)).toEqual(['task']);
-    const task = bundles[0]?.items[0];
-    expect(task?.proposedPayload).toMatchObject({
-      canonicalName: 'Send the proposal',
-      ownerUserId: OWNER_ID,
-      plannedDate: '2026-06-02',
-    });
-    expect(task?.proposedPayload.dueAt).toBeUndefined();
-
-    const event = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
-    expect(event?.sourceMetadata).toMatchObject({
-      suggestion_pre_extract_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
-    });
-    expect(event?.sourceMetadata).toHaveProperty('suggestions_pre_extracted_at');
-  });
-
   it('stores model-backed decision object suggestions', async () => {
     const rawEventId = 'd82478d7-cb73-5869-96e1-d68cf08c2953';
     await seedRawEvent(db as never, {
@@ -5003,11 +4770,14 @@ describe('processSuggestionJob', () => {
         Promise.resolve({ object: schema.parse(modelObject), model: MODEL_ID }),
       );
 
-    await processSuggestionJob(
-      { db: db as never },
-      { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
-    );
+    // A malformed draft fails the job instead of being replaced by fallback proposals.
+    await expect(
+      processSuggestionJob(
+        { db: db as never },
+        { rawEventId, teamId: TEAM_ID },
+        { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      ),
+    ).rejects.toThrow();
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
   });
 
@@ -5167,6 +4937,145 @@ describe('processSuggestionJob', () => {
     expect(
       (await scope.engineMaintenance.latestRuns()).filter((run) => run.status === 'completed'),
     ).toHaveLength(2);
+  });
+
+  describe('document chunk evidence rows', () => {
+    async function seedDocumentChunk(text: string) {
+      const rawEventId = crypto.randomUUID();
+      await seedRawEvent(db as never, {
+        id: rawEventId,
+        source: 'document',
+        text: 'Uploaded audit notes',
+      });
+      const [document] = await db
+        .insert(documents)
+        .values({ teamId: TEAM_ID, ownerUserId: OWNER_ID, name: 'notes.txt', visibility: 'team' })
+        .returning();
+      if (!document) throw new Error('missing document');
+      const [version] = await db
+        .insert(documentVersions)
+        .values({
+          teamId: TEAM_ID,
+          documentId: document.id,
+          version: 1,
+          objectKey: 'notes.txt',
+          sourceEventId: rawEventId,
+          processingStatus: 'chunked',
+        })
+        .returning();
+      if (!version) throw new Error('missing version');
+      await db
+        .update(documents)
+        .set({ currentVersionId: version.id })
+        .where(eq(documents.id, document.id));
+      const [chunk] = await db
+        .insert(documentChunks)
+        .values({
+          teamId: TEAM_ID,
+          documentId: document.id,
+          documentVersionId: version.id,
+          chunkIndex: 0,
+          text,
+          tokenCount: Math.ceil(text.length / 4),
+        })
+        .returning();
+      if (!chunk) throw new Error('missing chunk');
+      return {
+        rawEventId,
+        documentId: document.id,
+        chunk,
+        data: {
+          scope: 'document' as const,
+          teamId: TEAM_ID,
+          documentVersionId: version.id,
+          explicitRequest: true,
+        },
+      };
+    }
+
+    function personModel(evidenceRawEventIds?: string[]) {
+      return vi.fn().mockResolvedValue({
+        model: MODEL_ID,
+        object: {
+          bundles: [
+            {
+              title: 'Remember Mara Linden',
+              confidence: 'high',
+              items: [
+                {
+                  operation: 'create',
+                  targetKind: 'object',
+                  title: 'Mara Linden',
+                  proposedPayload: { type: 'person', canonicalName: 'Mara Linden' },
+                  ...(evidenceRawEventIds ? { evidenceRawEventIds } : {}),
+                },
+              ],
+            },
+          ],
+        },
+      });
+    }
+
+    it('keeps a contact named past the pack clip of a long chunk and cites the chunk', async () => {
+      const filler = 'The audit checklist covers routine controls for the quarter. '.repeat(80);
+      const { rawEventId, documentId, chunk, data } = await seedDocumentChunk(
+        `${filler}Contact: Mara Linden, Head of Audit, email mara@acme.test.`,
+      );
+      expect(chunk.text.indexOf('Mara Linden')).toBeGreaterThan(4_000);
+      const chat = personModel();
+      const quote = 'Mara Linden, Head of Audit';
+      const reviewProposalEvidence = vi.fn((input: { prompt: string }) => {
+        const claims = JSON.parse(input.prompt) as { index: number; source: string }[];
+        return Promise.resolve({
+          model: MODEL_ID,
+          object: {
+            supported: claims
+              .filter(({ source }) => source.includes(quote))
+              .map(({ index }) => ({ index, quote })),
+          },
+        });
+      });
+
+      await processSuggestionJob({ db: db as never }, data, {
+        getEnv: env,
+        chatStructured: chat,
+        reviewProposalEvidence: reviewProposalEvidence as never,
+        modelId: MODEL_ID,
+      });
+
+      const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
+      expect(prompt).toContain(`row_id=${chunk.id}`);
+      const [bundle] = await withTeam(
+        db as never,
+        TEAM_ID,
+        OWNER_ID,
+      ).suggestions.listPendingSuggestions();
+      expect(
+        bundle?.items.map(
+          (item) => item.proposedPayload.canonicalName ?? item.proposedPayload.value,
+        ),
+      ).toEqual(expect.arrayContaining(['Mara Linden', 'mara@acme.test']));
+      expect(bundle?.evidence.map((entry) => entry.rawEventId)).toEqual([rawEventId]);
+      expect(bundle?.evidence[0]?.metadata).toMatchObject({
+        document_id: documentId,
+        document_chunk_id: chunk.id,
+      });
+    });
+
+    it('fails when an item cites the lifecycle event instead of the chunk row', async () => {
+      const { rawEventId, data } = await seedDocumentChunk(
+        'Contact: Mara Linden, Head of Audit, email mara@acme.test.',
+      );
+
+      await expect(
+        processSuggestionJob({ db: db as never }, data, {
+          getEnv: env,
+          chatStructured: personModel([rawEventId]),
+          modelId: MODEL_ID,
+        }),
+      ).rejects.toThrow('must cite evidence-pack rows');
+      expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
+    });
   });
 
   it('accepts scoped projects with names longer than the alias limit', async () => {
@@ -7862,62 +7771,6 @@ describe('processSuggestionJob', () => {
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
   });
 
-  it('mints and attaches a messy Monday capture when the model returns nothing', async () => {
-    const rawEventId = 'e1b232fb-a6a7-5394-80b6-f0cbb49b4b44';
-    const company = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
-      type: 'company',
-      canonicalName: 'Clover',
-      actor: { kind: 'user', userId: OWNER_ID },
-    });
-    const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
-      type: 'project',
-      canonicalName: 'Clover website redesign',
-      actor: { kind: 'user', userId: OWNER_ID },
-    });
-    await seedRawEvent(db as never, {
-      id: rawEventId,
-      text: 'move login to done after QA, share the result with the team',
-      sourceMetadata: {
-        monday_board_id: 'board-clover-ext',
-        monday_board_name: 'Clover-ext',
-        monday_item_board_name: 'Clover-ext',
-        extracted_at: new Date('2026-05-27T10:01:00.000Z').toISOString(),
-        extraction_model_version: 'test-extract@1',
-      },
-    });
-
-    await processSuggestionJob(
-      { db: db as never },
-      { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID },
-    );
-
-    const [bundle] = await withTeam(
-      db as never,
-      TEAM_ID,
-      OWNER_ID,
-    ).suggestions.listPendingSuggestions();
-    expect(bundle?.items).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          targetKind: 'task',
-          title: 'Prepare the login page',
-          proposedPayload: expect.objectContaining({
-            parentObjectId: project.id,
-            projectName: 'Clover website redesign',
-          }) as unknown,
-        }),
-        expect.objectContaining({
-          targetKind: 'object_relationship',
-          proposedPayload: expect.objectContaining({
-            kind: 'related',
-            toEntityId: company.id,
-          }) as unknown,
-        }),
-      ]),
-    );
-  });
-
   it('preserves checked no-action instead of inventing a buried Linear-key task', async () => {
     const rawEventId = '52931fee-7524-5431-a61a-55e8f39b1a6b';
     const reviewId = '3bcad31a-58bf-5682-bad7-1b5edb76e319';
@@ -8001,89 +7854,6 @@ describe('processSuggestionJob', () => {
     );
 
     expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
-  });
-
-  it('mints a messy meeting capture after the suggestion model times out', async () => {
-    const rawEventId = '0fb30c34-ad23-5aeb-94cb-c8d853dae33e';
-    await seedRawEvent(db as never, {
-      id: rawEventId,
-      text: 'ok so we should prepare the login page, I can take it, maybe Friday',
-    });
-    const timeout = Object.assign(new Error('This operation was aborted'), {
-      name: 'TimeoutError',
-    });
-    const chat = vi.fn().mockRejectedValue(timeout);
-
-    await processSuggestionJob(
-      { db: db as never },
-      { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
-    );
-
-    const [item] = await db.select().from(agentSuggestionItems);
-    expect(item).toMatchObject({
-      operation: 'create',
-      targetKind: 'task',
-      title: 'Prepare the login page',
-    });
-  });
-
-  it('mints a messy Monday capture when the suggestion model returns invalid JSON', async () => {
-    const rawEventId = '8e56f7e8-d7e7-57ec-b97b-cbc641c06ca4';
-    const company = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
-      type: 'company',
-      canonicalName: 'Clover',
-      actor: { kind: 'user', userId: OWNER_ID },
-    });
-    const project = await withTeam(db as never, TEAM_ID, OWNER_ID).objects.createObject({
-      type: 'project',
-      canonicalName: 'Clover website redesign',
-      actor: { kind: 'user', userId: OWNER_ID },
-    });
-    await seedRawEvent(db as never, {
-      id: rawEventId,
-      text: 'move login to done after QA, share the result with the team',
-      sourceMetadata: {
-        monday_board_id: 'board-clover-ext',
-        monday_board_name: 'Clover-ext',
-        monday_item_board_name: 'Clover-ext',
-      },
-    });
-    const chat = vi.fn().mockRejectedValue(
-      Object.assign(new Error('llm.chatStructured failed'), {
-        name: 'TimelineAiError',
-        causeName: 'AI_NoObjectGeneratedError',
-      }),
-    );
-
-    await processSuggestionJob(
-      { db: db as never },
-      { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
-    );
-
-    const [bundle] = await withTeam(
-      db as never,
-      TEAM_ID,
-      OWNER_ID,
-    ).suggestions.listPendingSuggestions();
-    expect(bundle?.items).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          targetKind: 'task',
-          title: 'Prepare the login page',
-          proposedPayload: expect.objectContaining({
-            parentObjectId: project.id,
-          }) as unknown,
-        }),
-        expect.objectContaining({
-          targetKind: 'object_relationship',
-          proposedPayload: expect.objectContaining({
-            toEntityId: company.id,
-          }) as unknown,
-        }),
-      ]),
-    );
   });
 
   it('does not attach a client from a generic Slack #general channel', async () => {
@@ -10910,38 +10680,18 @@ describe('processSuggestionJob', () => {
       { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
     );
 
-    const call = chat.mock.calls[0]?.[0] as {
-      schema: { parse: (value: unknown) => { bundles: { items: Record<string, unknown>[] }[] } };
-      instructions: string;
-    };
-    expect(call.instructions).not.toContain('evidenceRawEventIds');
-    expect(
-      call.schema.parse({
-        bundles: [
-          {
-            title: 'Send the Acme proposal',
-            confidence: 'high',
-            items: [
-              {
-                operation: 'create',
-                grounding: [],
-                targetKind: 'task',
-                title: 'Send the Acme proposal',
-                proposedPayload: { canonicalName: 'Send the Acme proposal' },
-                evidenceRawEventIds: [citedId, OBJECT_ID],
-              },
-            ],
-          },
-        ],
-      }).bundles[0]?.items[0],
-    ).not.toHaveProperty('evidenceRawEventIds');
+    const call = chat.mock.calls[0]?.[0] as { instructions: string; prompt: string };
+    expect(call.instructions).toContain('evidenceRawEventIds');
+    expect(call.prompt).toContain(`row_id=${citedId}`);
 
     const [bundle] = await withTeam(
       db as never,
       TEAM_ID,
       OWNER_ID,
     ).suggestions.listPendingSuggestions();
-    expect(bundle?.evidence).toEqual([expect.objectContaining({ rawEventId: anchorId })]);
+    expect(bundle?.evidence).toEqual(
+      expect.arrayContaining([expect.objectContaining({ rawEventId: anchorId })]),
+    );
     expect(bundle?.items[0]?.evidenceStatus).toBe('current');
     expect(bundle?.items[0]?.evidence?.map((entry) => entry.rawEventId)).toEqual([anchorId]);
     const [item] = await db
@@ -10953,7 +10703,7 @@ describe('processSuggestionJob', () => {
     ).toEqual([anchorId]);
   });
 
-  it('drops event-local item citations that are not the current raw event', async () => {
+  it('fails a web note job whose item cites an id outside the evidence pack', async () => {
     const rawEventId = '10000000-0000-4000-8000-0000000000a3';
     await seedRawEvent(db as never, {
       id: rawEventId,
@@ -10981,29 +10731,16 @@ describe('processSuggestionJob', () => {
       },
     });
 
-    await processSuggestionJob(
-      { db: db as never },
-      { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
-    );
-
-    const [bundle] = await withTeam(
-      db as never,
-      TEAM_ID,
-      OWNER_ID,
-    ).suggestions.listPendingSuggestions();
-    expect(bundle?.evidence).toEqual([expect.objectContaining({ rawEventId })]);
-    expect(bundle?.items[0]).toMatchObject({
-      evidenceStatus: 'legacy',
-      evidence: [],
-    });
-    const [item] = await db
-      .select({ metadata: agentSuggestionItems.metadata })
-      .from(agentSuggestionItems)
-      .limit(1);
+    await expect(
+      processSuggestionJob(
+        { db: db as never },
+        { rawEventId, teamId: TEAM_ID },
+        { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      ),
+    ).rejects.toThrow('must cite evidence-pack rows');
     expect(
-      (item?.metadata as { evidence_raw_event_ids?: string[] } | null)?.evidence_raw_event_ids,
-    ).toBeUndefined();
+      await withTeam(db as never, TEAM_ID, OWNER_ID).suggestions.listPendingSuggestions(),
+    ).toHaveLength(0);
   });
 
   it('identifies the original forwarded email sender in fenced prompt context', async () => {
@@ -11717,7 +11454,7 @@ describe('processSuggestionJob', () => {
     expect(item?.status).toBe('pending');
   });
 
-  it('includes only explicit object-backed cross-source context in email thread reviews', async () => {
+  it('keeps unrelated and private calls out of email thread review prompts', async () => {
     const threadId = '5de849ff-5d70-5c07-a246-6bde0da4aac7';
     const linkedCallId = '6697e915-42a5-5981-bbff-0a43d69b61bc';
     const unlinkedCallId = '4b63bd74-47fe-5cef-88cd-f78c6e53353a';
@@ -11804,8 +11541,7 @@ describe('processSuggestionJob', () => {
     );
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
-    expect(prompt).toContain('# Explicit linked context');
-    expect(prompt).toContain('Acme call: procurement approved the renewal.');
+    expect(prompt).toContain(`row_id=${threadId}`);
     expect(prompt).not.toContain('Unrelated call: legal approved a different thing.');
     expect(prompt).not.toContain('Private call: Acme is cancelling.');
   });
@@ -12543,7 +12279,7 @@ describe('processSuggestionJob', () => {
 
   it('reruns after extraction when the capture-time suggestion job wins the race', async () => {
     const rawEventId = '16c2b62d-aa34-5f62-b23f-90235261da44';
-    const chat = emptyModel();
+    const chat = sendProposalModel();
     await seedRawEvent(db as never, {
       id: rawEventId,
       text: "I'll send the proposal next Tuesday",
@@ -12593,7 +12329,7 @@ describe('processSuggestionJob', () => {
 
   it('is idempotent when the same model version reruns', async () => {
     const rawEventId = 'f6e110b8-9b67-5abf-a796-ebdd3e53a188';
-    const chat = emptyModel();
+    const chat = sendProposalModel();
     await seedRawEvent(db as never, {
       id: rawEventId,
       text: "I'll send the proposal next Tuesday",

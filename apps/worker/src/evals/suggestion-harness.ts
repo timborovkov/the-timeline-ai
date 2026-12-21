@@ -175,7 +175,7 @@ export async function createSuggestionHarness(
             return result;
           } catch (error) {
             if (providerCosts.length < modelCalls) providerCosts.push(observedProviderCost(error));
-            // Worker fallback may swallow provider errors: retain failure independently of output.
+            // Retain the failure independently of how the worker settles the job.
             executionErrors.push(error instanceof Error ? error.name : 'ModelError');
             throw error;
           }

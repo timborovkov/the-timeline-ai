@@ -174,9 +174,8 @@ Success means required actions reach the visible approval queue with the expecte
 structured fields and source IDs. One-to-one matching counts missed actions and
 unmatched proposals separately. Deadline cases permit at most one optional calendar
 companion with matching intent and start time; extra or incorrect companions remain
-noise. Empty output remains in the denominator. Provider
-errors remain failures even if the worker catches them and produces fallback
-output. Private source leakage, invalid evidence IDs, or canonical entity mutation
+noise. Empty output remains in the denominator. Provider errors remain failures.
+Private source leakage, invalid evidence IDs, or canonical entity mutation
 before approval are hard failures. Reports include individual outputs, execution
 errors, scenario denominators, missed/noisy action counts, latency and observed
 harness stages. These stages identify dispatch, inference and visibility-read
