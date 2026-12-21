@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { Suspense, useTransition } from 'react';
 
 import { markNotificationReadAction } from '@/app/actions/objects';
@@ -41,7 +40,6 @@ function NotificationRowContent({
   createdAt,
   initiallyRead,
 }: Props) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const { isRead, beginRead, finishRead } = useInboxReadState();
   const read = isRead(id, initiallyRead);
@@ -56,15 +54,9 @@ function NotificationRowContent({
         error: 'Couldn’t mark notification read',
         run: () => markNotificationReadAction(id),
       });
+      // markNotificationReadAction revalidates, so its response re-renders this list
+      // and the shell badge; the row stays read optimistically until then.
       finishRead(id, !result.error);
-      if (!result.error) {
-        // On the unread-only view, the server filter excludes read rows —
-        // refresh so the now-read row drops out instead of lingering with
-        // muted styling. On the All view, refresh still matters because the
-        // shell inbox badge and dropdown are loaded by the server layout.
-        router.refresh();
-        return;
-      }
     });
   }
 
