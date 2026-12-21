@@ -4,7 +4,6 @@ import { truncateFilenameMiddle } from '@timeline/shared/documents/presentation'
 import { isMachineIdentityLabel } from '@timeline/shared/event-class';
 import { ExternalLink, History, Trash2 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   Fragment,
   memo,
@@ -1201,7 +1200,6 @@ function EvidenceRemovalAction({
   const [pending, setPending] = useState(false);
   const dialog = useAppDialog();
   const inspector = useInspector();
-  const router = useRouter();
 
   const requestRemoval = () => {
     void dialog
@@ -1228,7 +1226,6 @@ function EvidenceRemovalAction({
           setPending(false);
           if (result.error) return;
           inspector.hide();
-          router.refresh();
           window.setTimeout(() => {
             const active = document.activeElement;
             if (
