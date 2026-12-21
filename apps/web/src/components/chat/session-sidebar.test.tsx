@@ -145,8 +145,9 @@ describe('MobileSessionNav', () => {
     await waitFor(() => {
       expect(fakes.archive).toHaveBeenCalledWith({ sessionId: 'session-1' });
       expect(fakes.push).toHaveBeenCalledWith('/app/chat');
-      expect(fakes.refresh).toHaveBeenCalled();
     });
+    // archiveChatSessionAction revalidates, so the push needs no separate refresh.
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('labels Telegram, Slack, and future-provider sessions on mobile and desktop', () => {

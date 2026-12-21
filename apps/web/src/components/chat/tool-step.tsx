@@ -422,8 +422,10 @@ function InlineApprovalCard({ suggestion }: { suggestion: SuggestionBundle }) {
       });
       if (!result.error && 'ok' in result && result.ok) {
         setLocalStatuses((current) => ({ ...current, [itemId]: resolvedStatus }));
+      } else {
+        // Successful decisions revalidate; only a failure needs a separate resync.
+        router.refresh();
       }
-      router.refresh();
     });
   }
 

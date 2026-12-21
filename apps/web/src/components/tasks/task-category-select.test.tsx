@@ -182,7 +182,8 @@ describe('TaskCategorySelect', () => {
     await waitFor(() => {
       expect((selector as HTMLSelectElement).disabled).toBe(false);
     });
-    expect(fakes.refresh).toHaveBeenCalledOnce();
+    // The revalidating action response already carries the re-render; no second GET.
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 });
 

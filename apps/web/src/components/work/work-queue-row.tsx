@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import { updateObjectAction } from '@/app/actions/objects';
@@ -50,7 +49,6 @@ export function WorkQueueRow({
   timezone: string;
   pinned?: boolean;
 }) {
-  const router = useRouter();
   const [overlays, setOverlays] = useState<Partial<Record<EditableKey, EditableValue>>>({});
   const [saving, setSaving] = useState<EditableKey | null>(null);
 
@@ -93,15 +91,12 @@ export function WorkQueueRow({
             id: objectId,
             [key]: serializeValue(current),
           });
-          if (!result.error) router.refresh();
           return result;
         },
       },
     }).then((result) => {
       if (result.error) {
         setOverlays((existing) => ({ ...existing, [key]: previousOverlay }));
-      } else {
-        router.refresh();
       }
       setSaving(null);
     });

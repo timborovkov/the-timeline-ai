@@ -102,7 +102,8 @@ describe('SuggestionChangeDialog', () => {
         error: 'Couldn’t update proposal',
       }),
     );
-    expect(fakes.refresh).toHaveBeenCalled();
+    // The revalidating action response carries the re-render; no second GET.
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('keeps the dialog open and shows an action error', async () => {

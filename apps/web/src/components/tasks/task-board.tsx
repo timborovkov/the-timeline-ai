@@ -713,6 +713,7 @@ function useTaskBoardController({
         savingCount: savingCountRef.current,
         savingCardIds: new Set(activeSavingCardIds()),
       });
+      let saved = false;
       try {
         const previousStatus = row.status;
         const result = await notifyAction({
@@ -733,12 +734,11 @@ function useTaskBoardController({
                       { status: previousStatusBaseline },
                     ),
               );
-              const undoResult = await updateObjectAction({ id, status: previousStatus });
-              if (!undoResult.error) router.refresh();
-              return undoResult;
+              return updateObjectAction({ id, status: previousStatus });
             },
           },
         });
+        saved = !result.error;
         if (result.error) {
           setRowPatches((current) =>
             previousStatusPatch === undefined
@@ -770,7 +770,8 @@ function useTaskBoardController({
           savingCount: savingCountRef.current,
           savingCardIds: new Set(activeSavingCardIds()),
         });
-        router.refresh();
+        // A successful update already re-rendered the board in the action response.
+        if (!saved) router.refresh();
       }
     });
   }
@@ -806,17 +807,19 @@ function useTaskBoardController({
           undo: {
             run: async () => {
               rollback();
-              const undoResult = await updateObjectAction({
+              return updateObjectAction({
                 id,
                 ...serializeTaskPatch(previous),
               });
-              if (!undoResult.error) router.refresh();
-              return undoResult;
             },
           },
         });
-    if (result.error) rollback();
-    router.refresh();
+    // updateObjectAction revalidates on success, so its response already re-renders
+    // the board. Resync with the server only after a failure.
+    if (result.error) {
+      rollback();
+      router.refresh();
+    }
     return result;
   }
 
@@ -839,13 +842,13 @@ function useTaskBoardController({
         ? resetTaskCategoryAction({ id })
         : setTaskCategoryAction({ id, category }),
     );
-    router.refresh();
-    return {
-      failed: results.filter(
-        (result) =>
-          result.status === 'rejected' || ('error' in result.value && Boolean(result.value.error)),
-      ).length,
-    };
+    const failed = results.filter(
+      (result) =>
+        result.status === 'rejected' || ('error' in result.value && Boolean(result.value.error)),
+    ).length;
+    // Successful category actions revalidate, so only a fully failed batch needs a resync.
+    if (failed === ids.length) router.refresh();
+    return { failed };
   }
 
   function loadMoreTasks(): void {

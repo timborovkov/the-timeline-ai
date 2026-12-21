@@ -112,7 +112,7 @@ async function archiveChatSession({
   isActive: boolean;
   pathname: string;
   search: { toString(): string };
-  router: { push: (href: string) => void; refresh: () => void };
+  router: { push: (href: string) => void };
 }): Promise<{ error?: string }> {
   const result = await notifyAction({
     id: `chat:${sessionId}:archive`,
@@ -127,7 +127,6 @@ async function archiveChatSession({
     params.delete('session');
     router.push(params.toString() ? `${pathname}?${params.toString()}` : pathname);
   }
-  router.refresh();
   return result;
 }
 

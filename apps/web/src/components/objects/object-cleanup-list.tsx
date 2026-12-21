@@ -141,7 +141,6 @@ export function ObjectCleanupList({
   const scrollElement = useObjectListScrollElement();
   const getScrollElement = useCallback(() => scrollElement, [scrollElement]);
   const timezone = useWorkspaceTimezone();
-  const router = useRouter();
   const dialog = useAppDialog();
   const paginationKey = filterParamsKey(filterParams);
   const [
@@ -269,7 +268,6 @@ export function ObjectCleanupList({
         });
         return;
       }
-      router.refresh();
     });
   }
 
@@ -536,13 +534,11 @@ function ObjectCollectionItem({
             id: object.id,
             [key]: current instanceof Date ? current.toISOString() : current,
           });
-          if (!result.error) router.refresh();
           return result;
         },
       },
     }).then((result) => {
       if (result.error) setOverlays((existing) => ({ ...existing, [key]: previous }));
-      else router.refresh();
       setSaving(null);
     });
   }

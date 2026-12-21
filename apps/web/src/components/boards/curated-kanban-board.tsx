@@ -177,7 +177,6 @@ export function CuratedKanbanBoard({
           run: async () => {
             moveOptimistic({ id, patch: { laneId: previousLaneId } });
             const undoResult = await updateBoardItemAction({ id, laneId: previousLaneId });
-            if (!undoResult.error) router.refresh();
             return undoResult;
           },
         },
@@ -186,7 +185,8 @@ export function CuratedKanbanBoard({
         moveOptimistic({ id, patch: { laneId: previousLaneId } });
       }
       markSaving(id, false);
-      router.refresh();
+      // updateBoardItemAction revalidates the board, so success needs no second render.
+      if (result.error) router.refresh();
     });
   }
 
@@ -225,14 +225,14 @@ export function CuratedKanbanBoard({
                 ? { dueAt: baseline.dueAt ? baseline.dueAt.toISOString() : null }
                 : {}),
             });
-            if (!undoResult.error) router.refresh();
             return undoResult;
           },
         },
       });
       if (result.error) moveOptimistic({ id, patch: baseline });
       markSaving(id, false);
-      router.refresh();
+      // updateBoardItemAction revalidates the board, so success needs no second render.
+      if (result.error) router.refresh();
     });
   }
 

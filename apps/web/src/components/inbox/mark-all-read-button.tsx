@@ -1,7 +1,6 @@
 'use client';
 
 import { Loader2 } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 
 import { markAllNotificationsReadAction } from '@/app/actions/objects';
@@ -9,7 +8,6 @@ import { useInboxReadState } from '@/components/inbox/inbox-read-state';
 import { notifyAction } from '@/lib/notify';
 
 export function MarkAllReadButton({ hasUnread }: { hasUnread: boolean }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const { bulkPending: optimisticRead, beginBulkRead, finishBulkRead } = useInboxReadState();
   const disabled = !hasUnread || optimisticRead || pending;
@@ -26,10 +24,6 @@ export function MarkAllReadButton({ hasUnread }: { hasUnread: boolean }) {
         run: () => markAllNotificationsReadAction(),
       });
       finishBulkRead(token, !result.error);
-      if (!result.error) {
-        router.refresh();
-        return;
-      }
     });
   }
 

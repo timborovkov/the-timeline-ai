@@ -139,8 +139,13 @@ describe('NotificationRow', () => {
     await user.click(screen.getByRole('button', { name: 'Mark all read' }));
 
     await waitFor(() => {
-      expect(fakes.refresh).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: 'Mark all read' }).getAttribute('aria-busy')).toBe(
+        'false',
+      );
     });
+    // The revalidating action response carries the re-render; no second GET.
+    expect(fakes.refresh).not.toHaveBeenCalled();
+
     expect(screen.queryByText('Unread')).toBeNull();
   });
 
@@ -176,8 +181,10 @@ describe('NotificationRow', () => {
     expect(fakes.markRead).toHaveBeenCalledTimes(1);
     resolveAction({ ok: true });
     await waitFor(() => {
-      expect(fakes.refresh).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Unread')).toBeNull();
     });
+    expect(fakes.markRead).toHaveBeenCalledTimes(1);
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('restores unread after a failed Mark all read, but keeps a successful individual read', async () => {
@@ -221,7 +228,7 @@ describe('NotificationRow', () => {
       await screen.findByRole('button', { name: 'Mark Roll this row back as read' }),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Mark Keep this row as read' })).toBeNull();
-    expect(fakes.refresh).toHaveBeenCalledTimes(1);
+    expect(fakes.refresh).not.toHaveBeenCalled();
 
     rerender(
       <>
@@ -363,8 +370,13 @@ describe('inbox server reconciliation', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Mark all read' }));
     await waitFor(() => {
-      expect(fakes.refresh).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: 'Mark all read' }).getAttribute('aria-busy')).toBe(
+        'false',
+      );
     });
+    // The revalidating action response carries the re-render; no second GET.
+    expect(fakes.refresh).not.toHaveBeenCalled();
+
     expect(screen.queryByText('Unread')).toBeNull();
     view.rerender(
       <InboxReadProvider snapshot={{ version: 2 }}>

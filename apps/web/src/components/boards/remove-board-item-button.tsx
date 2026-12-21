@@ -49,7 +49,6 @@ export function RemoveBoardItemButton({
       if (result.error) return;
       onRemoved?.();
       router.push(boardViewHref(boardId, view, null, filterParams));
-      router.refresh();
     });
   }
 
