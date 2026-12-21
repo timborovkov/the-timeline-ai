@@ -19,7 +19,6 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   type ChangeEvent,
   type Dispatch,
@@ -248,7 +247,6 @@ function useDocumentDriveFileActions({
   visibility,
   visibilityUserIds,
   queryClient,
-  router,
   dispatchDriveUi,
 }: {
   suggestObjects: boolean;
@@ -256,7 +254,6 @@ function useDocumentDriveFileActions({
   visibility: Props['defaultVisibility'];
   visibilityUserIds: string[];
   queryClient: ReturnType<typeof useQueryClient>;
-  router: ReturnType<typeof useRouter>;
   dispatchDriveUi: Dispatch<DriveUiAction>;
 }) {
   const failedUploadTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -401,7 +398,6 @@ function useDocumentDriveFileActions({
             return { error: message };
           }
           clearUpload(uploadId);
-          router.refresh();
           return {};
         } catch (err) {
           if (optimisticDocumentId) removeOptimisticDocument(optimisticDocumentId);
@@ -431,7 +427,6 @@ export function DocumentDrive({
   defaultVisibilityUserIds,
   members,
 }: Props) {
-  const router = useRouter();
   const queryClient = useQueryClient();
   const dialog = useAppDialog();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -465,7 +460,6 @@ export function DocumentDrive({
     visibility,
     visibilityUserIds,
     queryClient,
-    router,
     dispatchDriveUi,
   });
 
@@ -514,7 +508,6 @@ export function DocumentDrive({
           if (createdId) {
             dispatchDriveUi({ type: 'confirm-folder', tempId, id: createdId });
           }
-          router.refresh();
           return createdId ? { id: createdId } : {};
         },
         undo: {
@@ -527,7 +520,6 @@ export function DocumentDrive({
               dispatchDriveUi({ type: 'restore-folder', id: createdId });
               return { error: res.error ?? 'Couldn’t undo' };
             }
-            router.refresh();
             return {};
           },
           success: 'Folder deleted',
@@ -557,7 +549,6 @@ export function DocumentDrive({
         },
       });
       if (result.error) dispatchDriveUi({ type: 'restore-folder', id });
-      else router.refresh();
     });
   }
 

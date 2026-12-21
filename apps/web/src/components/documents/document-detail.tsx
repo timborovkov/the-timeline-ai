@@ -169,14 +169,12 @@ export function DocumentDetail({
               id: currentDocument.id,
               name: previousName,
             });
-            if (res.ok) router.refresh();
             return res.ok ? {} : { error: res.error ?? 'Couldn’t undo' };
           },
           success: 'Document renamed',
         },
       });
       if (result.error) setOptimisticRename(previousRename);
-      else router.refresh();
     });
   }
 
