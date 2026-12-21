@@ -1,0 +1,135 @@
+'use client';
+
+import { ChevronDown } from 'lucide-react';
+import { useState } from 'react';
+
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { cn } from '@/lib/utils';
+
+export interface BulkFieldOption {
+  value: string;
+  label: string;
+}
+
+const triggerClassName =
+  'inline-flex h-8 items-center gap-1.5 rounded-sm border border-border bg-surface px-2.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50 disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:bg-surface-2';
+
+function TriggerContent({ label }: { label: string }) {
+  return (
+    <>
+      {label}
+      <ChevronDown aria-hidden className="size-3.5 text-fg-dim" />
+    </>
+  );
+}
+
+/** One property of a bulk selection: picking a value applies it to every selected row. */
+export function BulkFieldMenu({
+  label,
+  actionLabel,
+  options,
+  onSelect,
+  disabled = false,
+  title,
+}: {
+  label: string;
+  actionLabel: string;
+  options: readonly BulkFieldOption[];
+  onSelect: (value: string) => void;
+  disabled?: boolean;
+  title?: string;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        disabled={disabled}
+        title={title}
+        aria-label={actionLabel}
+        className={triggerClassName}
+      >
+        <TriggerContent label={label} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-h-80 min-w-40 overflow-y-auto">
+        {options.map((option) => (
+          <DropdownMenuItem
+            key={option.value}
+            onSelect={() => {
+              onSelect(option.value);
+            }}
+            className="text-xs"
+          >
+            {option.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Due date for a bulk selection; a date input has no list of options to put in a menu. */
+export function BulkDateMenu({
+  label,
+  actionLabel,
+  onSelect,
+  disabled = false,
+}: {
+  label: string;
+  actionLabel: string;
+  onSelect: (value: string) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState('');
+
+  function choose(next: string): void {
+    setOpen(false);
+    setValue('');
+    onSelect(next);
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger disabled={disabled} aria-label={actionLabel} className={triggerClassName}>
+        <TriggerContent label={label} />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-56 space-y-2 p-2">
+        <input
+          type="date"
+          value={value}
+          onChange={(event) => {
+            setValue(event.currentTarget.value);
+          }}
+          aria-label={`${label} value`}
+          className="h-8 w-full rounded-sm border border-border bg-surface px-2 text-xs text-fg"
+        />
+        <div className="flex justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              choose('');
+            }}
+            className="h-8 rounded-sm px-2 text-xs text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+          >
+            Clear date
+          </button>
+          <button
+            type="button"
+            disabled={!value}
+            onClick={() => {
+              choose(value);
+            }}
+            className={cn(triggerClassName, 'px-3')}
+          >
+            Set date
+          </button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}

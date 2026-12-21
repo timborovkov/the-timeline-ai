@@ -565,8 +565,7 @@ describe('TaskBoard', () => {
       />,
     );
 
-    expect(screen.queryByRole('option', { name: 'Category' })).toBeNull();
-    expect(screen.queryByRole('combobox', { name: 'Bulk category' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set category' })).toBeNull();
     expect(screen.queryByRole('columnheader', { name: 'Category' })).toBeNull();
     expect(screen.queryByText('Needs category')).toBeNull();
   });
@@ -1300,7 +1299,8 @@ describe('TaskBoard', () => {
   it('ignores an older page that resolves after server filters change', async () => {
     const user = userEvent.setup();
     let resolvePage:
-      ((page: { rows: objects.ObjectRow[]; nextCursor: string | null }) => void) | undefined;
+      | ((page: { rows: objects.ObjectRow[]; nextCursor: string | null }) => void)
+      | undefined;
     fakes.loadTaskRowsAction.mockReturnValue(
       new Promise((resolve) => {
         resolvePage = resolve;
@@ -1424,10 +1424,30 @@ describe('TaskBoard', () => {
     expect(screen.queryByRole('button', { name: 'Status for Send proposal' })).toBeNull();
     expect(screen.queryByText(/GitHub/i)).toBeNull();
     await user.click(screen.getByRole('checkbox', { name: 'Select Send proposal' }));
-    expect(
-      screen.getByRole<HTMLOptionElement>('option', { name: /selection includes a synced task/i })
-        .disabled,
-    ).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Set status' }).disabled).toBe(
+      true,
+    );
+  });
+
+  it('lists in-progress work above open and closed work', () => {
+    renderBoard(
+      null,
+      [
+        task({ id: 'task-1', canonicalName: 'Open task', status: 'open' }),
+        task({ id: 'task-2', canonicalName: 'Done task', status: 'done' }),
+        task({ id: 'task-3', canonicalName: 'Active task', status: 'doing' }),
+      ],
+      'list',
+    );
+
+    const groups = ['In progress', 'Open', 'Done'].map((status) =>
+      screen.getByRole('checkbox', { name: `Select all ${status} tasks` }),
+    );
+    for (const [index, group] of groups.slice(1).entries()) {
+      expect(
+        groups[index]!.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
   });
 
   it('bulk assigns selected tasks from list view', async () => {
@@ -1443,8 +1463,8 @@ describe('TaskBoard', () => {
 
     await user.click(screen.getByRole('checkbox', { name: 'Select Send proposal' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select Draft kickoff' }));
-    await user.selectOptions(screen.getByLabelText('Bulk assignee'), 'user-2');
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(screen.getByRole('button', { name: 'Set assignee' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Grace Hopper' }));
 
     await waitFor(() => {
       expect(fakes.updateObjectAction).toHaveBeenCalledWith({
@@ -1481,9 +1501,8 @@ describe('TaskBoard', () => {
     renderBoard(null, rows, 'list');
 
     await user.click(screen.getByRole('checkbox', { name: 'Select all Open tasks' }));
-    await user.selectOptions(screen.getByLabelText('Bulk field'), 'category');
-    await user.selectOptions(screen.getByLabelText('Bulk category'), 'engineering');
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(screen.getByRole('button', { name: 'Set category' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Engineering' }));
 
     try {
       await waitFor(() => {
