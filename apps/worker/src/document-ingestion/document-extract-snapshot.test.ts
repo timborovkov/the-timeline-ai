@@ -151,7 +151,7 @@ describe('ensureDocumentExtractSnapshot', () => {
     ).rejects.toThrow('entered state error');
   });
 
-  it('still reports the snapshot ready when startup activation fails', async () => {
+  it('tolerates a failed activation only when asked to', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'doc-extract-snap-'));
     await writeSandbox(dir, {
       'requirements.txt': 'x\n',
@@ -165,10 +165,14 @@ describe('ensureDocumentExtractSnapshot', () => {
     const result = await ensureDocumentExtractSnapshot({
       sandboxDir: dir,
       daytona: daytona as never,
+      tolerateActivationFailure: true,
     });
 
     expect(result.created).toBe(false);
     expect(create).not.toHaveBeenCalled();
+    await expect(
+      ensureDocumentExtractSnapshot({ sandboxDir: dir, daytona: daytona as never }),
+    ).rejects.toThrow('forbidden');
   });
 
   it('shares one activation between concurrent callers', async () => {

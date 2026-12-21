@@ -30,6 +30,7 @@ runWorkerProcess({
       const snapshot = await ensureDocumentExtractSnapshot({
         ...(env.DAYTONA_SNAPSHOT ? { explicitName: env.DAYTONA_SNAPSHOT } : {}),
         force: false,
+        tolerateActivationFailure: true,
       });
       childLogger('worker:document-extract-service').info(
         {

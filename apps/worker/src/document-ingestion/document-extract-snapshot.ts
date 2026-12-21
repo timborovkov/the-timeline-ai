@@ -294,6 +294,12 @@ export async function ensureDocumentExtractSnapshot(options?: {
   force?: boolean;
   onLogs?: (chunk: string) => void;
   daytona?: Daytona;
+  /**
+   * Log instead of throwing when an existing snapshot cannot be reactivated.
+   * The extract service sets this so it still starts (sandbox creation retries
+   * activation per job); publish scripts leave it off so a failure is visible.
+   */
+  tolerateActivationFailure?: boolean;
 }): Promise<EnsureDocumentExtractSnapshotResult> {
   const sandboxDir = options?.sandboxDir ?? defaultDocumentExtractSandboxDir();
   const contentHash = await hashDocumentExtractSandbox(sandboxDir);
@@ -313,8 +319,7 @@ export async function ensureDocumentExtractSnapshot(options?: {
     try {
       await ensureDocumentExtractSnapshotActive(daytona, existing);
     } catch (err: unknown) {
-      // Don't block startup: sandbox creation retries activation per job, and a
-      // service that never starts cannot recover once Daytona does.
+      if (!options?.tolerateActivationFailure) throw err;
       log.warn(
         { err: err instanceof Error ? err.message : String(err), snapshot: snapshotName },
         'document-extract snapshot activation failed at startup; extract jobs will retry it',
