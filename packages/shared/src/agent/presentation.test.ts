@@ -46,10 +46,10 @@ describe('agent presentation policy', () => {
     expect(presented.text.endsWith('…')).toBe(true);
   });
 
-  it('gives web chat complete cited-answer guidance without an output cap', () => {
+  it('gives web chat concise cited-answer guidance without an output cap', () => {
     const policy = presentationInstructions('web_rich');
 
-    expect(policy.instructions).toContain('complete, source-linked answer');
+    expect(policy.instructions).toContain('Be concise by default');
     expect(policy.instructions).toContain('Keep Timeline citations inline');
     expect(policy.maxOutputTokens).toBeUndefined();
   });
