@@ -219,7 +219,8 @@ export function filterToolSet(tools: ToolSet, names: readonly string[]): ToolSet
 }
 
 export function selectedNativeToolNames(groups: ChatToolGroup[]): string[] {
-  return [...new Set(groups.flatMap(chatToolNames))];
+  // Sorted so the per-turn subset keeps a stable order for prompt caching.
+  return [...new Set(groups.flatMap(chatToolNames))].sort();
 }
 
 export function omittedNativeToolGroups(groups: ChatToolGroup[]): ChatToolGroup[] {

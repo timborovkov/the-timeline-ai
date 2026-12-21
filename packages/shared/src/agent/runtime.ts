@@ -51,7 +51,7 @@ export interface PrepareAgentTurnInput {
 
 export interface AgentTurn {
   presentation: AgentPresentationProfile;
-  /** System prompt, including the tool-mode suffix. */
+  /** System prompt: static rules first, the request's session block last. */
   instructions: string;
   /** Every tool the mode allows, before selection and instrumentation. */
   nativeTools: ToolSet;
@@ -103,17 +103,16 @@ export async function prepareAgentTurn(
   ]);
   const currentDate = input.currentDate ?? new Date();
   const presentation = resolveAgentPresentation(input.deliverySurface);
-  let instructions = buildSystemPrompt({
+  const instructions = buildSystemPrompt({
     teamName,
     userName: input.userName ?? currentUser.name ?? 'a teammate',
     currentUser,
     currentDate,
     presentation,
     workspaceTime: workspaceTimeContext(calendarSettings.defaultTimezone, currentDate),
+    modeInstructions:
+      input.tools.toolMode === 'proposal_only' ? PROPOSAL_ONLY_INSTRUCTIONS : undefined,
   });
-  if (input.tools.toolMode === 'proposal_only') {
-    instructions += `\n\n${PROPOSAL_ONLY_INSTRUCTIONS}`;
-  }
   const nativeTools = buildAgentTools(scope, { ...input.tools, currentDate });
   const toolObservations: AgentToolObservation[] = [];
   const answerEvidence = createAnswerEvidenceCollector();

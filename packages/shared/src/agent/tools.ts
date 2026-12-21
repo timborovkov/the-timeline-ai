@@ -36,6 +36,8 @@ export { userApprovalForTools, type AgentToolMode } from '#src/agent/tool-policy
 
 const log = childLogger('agent:tools');
 
+// Sorted by name so every request lists tools in the same order, keeping the
+// provider's prompt prefix cacheable.
 const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   ...workspaceTools,
   ...pinsTools,
@@ -46,7 +48,7 @@ const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   ...documentsTools,
   ...integrationsTools,
   ...calendarTools,
-];
+].sort((left, right) => left.name.localeCompare(right.name));
 
 /** Tools web chat offers for a keyword group, from each tool's declared groups. */
 export function chatToolNames(group: ChatToolGroup): string[] {
