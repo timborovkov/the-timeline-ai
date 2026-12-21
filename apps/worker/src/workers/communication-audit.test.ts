@@ -1,12 +1,14 @@
 import { requireValue } from '@timeline/shared/evals/benchmark';
 import { attachUniqueHubsToBundles, qualifyWorkspaceHubs } from '@timeline/shared/suggestions';
 import { expect, test } from 'bun:test';
+import type { z } from 'zod';
 
 import {
   communicationDraftAccountingErrors,
   communicationGroundingDegradations,
   markUnverifiedGrounding,
 } from '#src/workers/communication-audit.js';
+import { auditCommunicationDrafts } from '#src/workers/suggestions/stages/audit.js';
 const event = '11111111-1111-4111-8111-111111111111';
 const bundles = [{ items: [{ auditId: 'task', proposedPayload: {} }] }];
 test('checked field or item removal is reported for review', () => {
@@ -272,4 +274,44 @@ test('a retained update that loses its rename or stage is marked, and the note s
   expect(bundle?.confidence).toBe('low');
   expect(bundle?.reason).toContain('stage and name for “Acme renewal”');
   expect(bundle?.reason.length).toBeLessThanOrEqual(1_000);
+});
+
+test('the check can cite only rows the evidence pack holds', async () => {
+  const packed = '11111111-1111-4111-8111-111111111111';
+  const omitted = '22222222-2222-4222-8222-222222222222';
+  const at = new Date('2026-06-02T09:00:00Z');
+  let accepts: ((rawEventId: string) => boolean) | undefined;
+  await auditCommunicationDrafts(
+    ((request: { schema: z.ZodType }) => {
+      const answer = (rawEventId: string) => ({
+        bundles: [],
+        coverage: [
+          {
+            kind: 'other',
+            disposition: 'no_action',
+            existingIds: [],
+            reason: 'Nothing to do.',
+            evidence: [{ rawEventId, quote: 'Thread message' }],
+          },
+        ],
+        pendingAmendments: [],
+      });
+      accepts = (id) => request.schema.safeParse(answer(id)).success;
+      return Promise.resolve({ object: answer(packed) });
+    }) as unknown as Parameters<typeof auditCommunicationDrafts>[0],
+    {
+      row: { id: packed, occurredAt: at },
+      text: 'Thread message one.',
+      profile: { humanCommunication: true },
+      modelId: 'test',
+      prompt: `row_id=${packed} Thread message one. row_id=${omitted} Thread message two.`,
+      drafts: [],
+      amendmentCandidates: [],
+      objects: { matchingEntityRows: [] },
+      pack: { packSources: [{ rawEventId: packed, contentText: 'Thread message one.' }] },
+      planning: { hubRows: [], pendingTaskRows: [], pendingCalendarRows: [], calendarRows: [] },
+    } as unknown as Parameters<typeof auditCommunicationDrafts>[1],
+  );
+  expect(accepts?.(packed)).toBe(true);
+  expect(accepts?.(omitted)).toBe(false);
 });

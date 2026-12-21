@@ -136,7 +136,6 @@ export async function runSuggestionExtraction(
       prompt,
       drafts: draftBundles,
       amendmentCandidates,
-      conversation,
       objects,
       pack,
       planning,

@@ -41,6 +41,12 @@ export function emptyGroundingClaims(): GroundingClaims {
 /** Quotes shorter than this must be the whole row, so a stray word cannot ground a claim. */
 const MIN_QUOTE_LENGTH = 8;
 
+/** Characters of scripts that write a syllable or word per character count twice. */
+function quoteLength(span: string): number {
+  const dense = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+  return span.length + (span.match(dense)?.length ?? 0);
+}
+
 /**
  * The only normalization between a quote and its source: Unicode compatibility
  * forms, typographic quotes and dashes, whitespace runs and letter case. It is
@@ -61,7 +67,9 @@ function normalizeQuoteText(text: string): string {
 export function quoteOccursIn(sourceText: string, quote: string): boolean {
   const span = normalizeQuoteText(quote);
   const text = normalizeQuoteText(sourceText);
-  return Boolean(span) && text.includes(span) && (span.length >= MIN_QUOTE_LENGTH || span === text);
+  return (
+    Boolean(span) && text.includes(span) && (quoteLength(span) >= MIN_QUOTE_LENGTH || span === text)
+  );
 }
 
 /** The payload fields each claim kind supports. A change to a listed field needs its claim. */
@@ -117,10 +125,27 @@ export function prepareProposalGrounding(input: {
     const source = sources.get(rawEventId);
     return source !== undefined && quoteOccursIn(source.text, quote);
   };
+  // A claim naming one listed member or project cannot support a payload that names another.
+  const namesAnother = (claim: GroundingClaim, payload: Record<string, unknown>) => {
+    if (!claim.value) return false;
+    const listed =
+      claim.field === 'assignee'
+        ? input.memberIds.has(claim.value)
+        : claim.field === 'project' &&
+          input.hubs.some((hub) => hub.id === claim.value && hub.type === 'project');
+    if (!listed) return false;
+    const named = (
+      claim.field === 'assignee'
+        ? [payload.assigneeUserId, payload.ownerUserId]
+        : [payload.parentObjectId]
+    ).filter((id) => typeof id === 'string');
+    return named.length > 0 && !named.includes(claim.value);
+  };
   const verifiedClaims = (item: SuggestionItemOutput) =>
     (item.grounding ?? []).filter(
       (claim) =>
         claim.verdict === 'supported' &&
+        !namesAnother(claim, item.proposedPayload) &&
         found(claim.rawEventId, claim.quote) &&
         (!claim.context || found(claim.context.rawEventId, claim.context.quote)),
     );
@@ -177,6 +202,11 @@ export function prepareProposalGrounding(input: {
           }
           const work = WORK_RECORD_TYPES.has(target?.type ?? itemCreateType(item));
           const workCreate = item.operation === 'create' && work;
+          // Without a verified cancellation the stripped payload would still archive the record.
+          if (item.operation === 'archive_or_cancel') {
+            if (!has('status')) return [];
+            if (work) payload.status = 'cancelled';
+          }
           // On new work, a verified claim naming a member or project fills the field the
           // draft left out; updates never gain a field the change did not propose.
           const assignee = has('assignee');
@@ -303,9 +333,7 @@ export function prepareProposalGrounding(input: {
           }
           // Cancelling work keeps the record in its cancelled state rather than archiving it.
           const operation =
-            work && item.operation === 'archive_or_cancel' && payload.status === 'cancelled'
-              ? 'update'
-              : item.operation;
+            work && item.operation === 'archive_or_cancel' ? 'update' : item.operation;
           return [{ ...item, operation, proposedPayload: payload }];
         });
         const linked = extra.filter(

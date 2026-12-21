@@ -15,12 +15,14 @@ const ANCHOR = '11111111-1111-4111-8111-111111111111';
 const EARLIER = '22222222-2222-4222-8222-222222222222';
 const ACME = '33333333-3333-4333-8333-333333333333';
 const TASK = '44444444-4444-4444-8444-444444444444';
+const ALICE = '55555555-5555-4555-8555-555555555555';
+const BOB = '66666666-6666-4666-8666-666666666666';
 const ANCHOR_AT = new Date('2026-06-02T09:00:00Z');
 const EARLIER_AT = new Date('2026-06-01T09:00:00Z');
 const ANCHOR_TEXT = 'Bob will send the Acme renewal quote by Friday. Acme is our customer.';
 const EARLIER_TEXT = 'Could someone maybe look at the onboarding deck at some point?';
 
-function grounding(objects: CleanupObjectRow[] = []) {
+function grounding(objects: CleanupObjectRow[] = [], memberIds: string[] = []) {
   const ground = prepareProposalGrounding({
     row: { id: ANCHOR, occurredAt: ANCHOR_AT } as RawEventRow,
     text: ANCHOR_TEXT,
@@ -29,7 +31,7 @@ function grounding(objects: CleanupObjectRow[] = []) {
       packSources: [{ rawEventId: EARLIER, contentText: EARLIER_TEXT, occurredAt: EARLIER_AT }],
     } as unknown as SourceEvidencePack,
     hubs: [{ id: ACME, type: 'company', name: 'Acme' }],
-    memberIds: new Set(),
+    memberIds: new Set(memberIds),
   });
   return (bundles: SuggestionBundleOutput[]) => ground.ground(objects, bundles);
 }
@@ -63,6 +65,64 @@ test('a quote matches its row after normalizing width, quotes, dashes, spacing a
 test('a short quote grounds only a row it fully covers', () => {
   expect(quoteOccursIn('ok', 'OK')).toBe(true);
   expect(quoteOccursIn('ok, I will look at it later', 'ok')).toBe(false);
+});
+
+test('a short quote in a script without word spacing still grounds', () => {
+  const text = '小李负责登录页面，周五前交。';
+  expect(quoteOccursIn(text, '周五前交')).toBe(true);
+  expect(quoteOccursIn(text, '登录')).toBe(false);
+});
+
+test('a cancellation needs a verified status claim and keeps the record as cancelled', () => {
+  const existing = { id: TASK, type: 'task', canonicalName: 'Renewal quote' } as CleanupObjectRow;
+  const cancel = (verdict: 'supported' | 'tentative') =>
+    grounding([existing])([
+      bundle(
+        task({
+          operation: 'archive_or_cancel',
+          targetId: TASK,
+          proposedPayload: {},
+          grounding: [
+            {
+              field: 'status',
+              rawEventId: ANCHOR,
+              quote: 'Bob will send the Acme renewal quote',
+              verdict,
+            },
+          ],
+        }),
+      ),
+    ]).bundles[0]?.items;
+  expect(cancel('tentative')).toEqual([]);
+  expect(cancel('supported')).toMatchObject([
+    { operation: 'update', proposedPayload: { status: 'cancelled' } },
+  ]);
+});
+
+test('a claim naming one member does not ground an assignment to another', () => {
+  const { bundles, claims } = grounding(
+    [],
+    [ALICE, BOB],
+  )([
+    bundle(
+      task({
+        proposedPayload: { canonicalName: 'Send the Acme renewal quote', assigneeUserId: ALICE },
+        grounding: [
+          {
+            field: 'assignee',
+            rawEventId: ANCHOR,
+            quote: 'Bob will send the Acme renewal quote',
+            value: BOB,
+            verdict: 'supported',
+          },
+        ],
+      }),
+    ),
+  ]);
+  expect(bundles[0]?.items[0]?.proposedPayload).toEqual({
+    canonicalName: 'Send the Acme renewal quote',
+  });
+  expect(claims.taskClaims.size).toBe(0);
 });
 
 test('a change the check judged unsupported, tentative or wrong-actor is not proposed', () => {

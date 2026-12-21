@@ -33,7 +33,6 @@ import {
   VERIFICATION_VERDICTS,
 } from '#src/workers/suggestions/schemas.js';
 import type { SourceProfile } from '#src/workers/suggestions/sources/profile.js';
-import type { ConversationEvidence } from '#src/workers/suggestions/sources/types.js';
 import { EVIDENCE_CITATION_SYSTEM } from '#src/workers/suggestions/stages/draft.js';
 import type { SourceEvidencePack } from '#src/workers/suggestions/stages/evidence-pack.js';
 import { quoteOccursIn } from '#src/workers/suggestions/stages/grounding.js';
@@ -58,13 +57,12 @@ export async function auditCommunicationDrafts(
     prompt: string;
     drafts: SuggestionBundleOutput[];
     amendmentCandidates: PendingAmendment[];
-    conversation: ConversationEvidence | null;
     objects: WorkspaceObjects;
     pack: SourceEvidencePack;
     planning: PlanningContext;
   },
 ): Promise<{ bundles: SuggestionBundleOutput[]; selectedAmendments: PendingAmendment[] }> {
-  const { row, text, modelId, prompt, drafts, amendmentCandidates, conversation } = input;
+  const { row, text, modelId, prompt, drafts, amendmentCandidates } = input;
   const { matchingEntityRows } = input.objects;
   const { packSources } = input.pack;
   const { hubRows, pendingTaskRows, pendingCalendarRows, calendarRows } = input.planning;
@@ -82,12 +80,10 @@ export async function auditCommunicationDrafts(
     SUGGESTION_PROMPT_MAX_INPUT_TOKENS + SUGGESTION_EXTRACTION_MAX_OUTPUT_TOKENS
   )
     throw new Error('Communication completeness prompt exceeds budget');
+  // Only pack rows can be cited: a long email page shows context rows the pack leaves
+  // out, and citing one of those would fail the job when its evidence is resolved.
   const auditSources = [
     ...packSources.map((item) => ({ id: item.rawEventId, text: item.contentText })),
-    ...(conversation?.window ?? []).map((event) => ({
-      id: event.id,
-      text: event.contentText,
-    })),
     { id: row.id, text },
   ];
   const visibleSourceIds = [
