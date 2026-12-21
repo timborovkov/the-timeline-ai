@@ -15,7 +15,7 @@ import { useAppDialog } from '@/components/ui/app-dialog';
 import { countFailedBulkActions, runBulkActions } from '@/lib/bulk-actions';
 import { isSchedulableObjectType } from '@/lib/due-dates';
 import { notifyAction } from '@/lib/notify';
-import { statusOptionsForType } from '@/lib/object-status-options';
+import { statusOptionsForType, taskListStatusRank } from '@/lib/object-status-options';
 import { statusLabel } from '@/lib/status-labels';
 
 const PRIORITY_OPTIONS = [
@@ -109,10 +109,12 @@ export function ObjectBulkFields({
         actionLabel="Set status"
         disabled={pending}
         unavailableReason={statusReason}
-        options={statusOptionsForType(onlyType ?? '').map((status) => ({
-          value: status,
-          label: statusLabel(status),
-        }))}
+        options={statusOptionsForType(onlyType ?? '')
+          .sort((a, b) => (onlyType === 'task' ? taskListStatusRank(a) - taskListStatusRank(b) : 0))
+          .map((status) => ({
+            value: status,
+            label: statusLabel(status),
+          }))}
         onSelect={(status) => {
           update('status', { status });
         }}

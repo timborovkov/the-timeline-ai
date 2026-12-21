@@ -55,7 +55,11 @@ export function BulkFieldMenu({
       >
         <TriggerContent label={label} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="max-h-80 min-w-40 overflow-y-auto">
+      <DropdownMenuContent
+        align="end"
+        aria-label={unavailableReason ?? label}
+        className="max-h-80 min-w-40 overflow-y-auto"
+      >
         {unavailableReason ? (
           <p className="max-w-56 px-2 py-1.5 text-xs text-fg-muted">{unavailableReason}</p>
         ) : null}

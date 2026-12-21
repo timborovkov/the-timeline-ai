@@ -15,7 +15,6 @@ import {
 import { useQueries } from '@tanstack/react-query';
 import { nativeProviderLabel } from '@timeline/shared/integrations/provider-labels';
 import type * as objects from '@timeline/shared/objects/types';
-import { objectActivityRank } from '@timeline/shared/objects/types';
 import { TASK_CATEGORY_OPTIONS, type TaskCategory } from '@timeline/shared/task-categories/types';
 import { taskDisplayStatus } from '@timeline/shared/task-statuses';
 import { GripVertical, ListTodo } from 'lucide-react';
@@ -75,6 +74,7 @@ import { kanbanCollisionDetection } from '@/lib/kanban-collision';
 import { kanbanKeyboardCoordinates } from '@/lib/kanban-keyboard';
 import { notifyAction, notifyError } from '@/lib/notify';
 import { objectDetailHref } from '@/lib/object-links';
+import { taskListStatusRank } from '@/lib/object-status-options';
 import { displayObjectTitle } from '@/lib/object-title';
 import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
@@ -230,16 +230,6 @@ const INITIAL_TASK_BOARD_STATE: TaskBoardState = {
 const EMPTY_PRIMARY_PROJECTS: objects.TaskPrimaryProjectRow[] = [];
 const EMPTY_TASK_ROWS: TaskObjectRow[] = [];
 const EMPTY_SELECTED_IDS: ReadonlySet<string> = new Set();
-// The list reads top-down by urgency: active work, then waiting work, then closed work.
-// Kanban keeps the workflow order from `columns`.
-const LIST_STATUS_ORDER = ['doing', 'blocked', 'open', 'backlog'];
-
-function listStatusRank(status: string): number {
-  const index = LIST_STATUS_ORDER.indexOf(status);
-  if (index >= 0) return index;
-  return objectActivityRank(status) === 1 ? LIST_STATUS_ORDER.length : LIST_STATUS_ORDER.length + 1;
-}
-
 const BULK_PRIORITY_OPTIONS = [
   { value: '', label: 'No priority' },
   ...[1, 2, 3, 4].map((value) => ({ value: String(value), label: `P${value}` })),
@@ -1339,7 +1329,7 @@ function TaskListView({
 
   const orderedStatuses = Array.from(
     new Set([...columns, ...rows.map((row) => taskDisplayStatus(row.status))]),
-  ).sort((a, b) => listStatusRank(a) - listStatusRank(b));
+  ).sort((a, b) => taskListStatusRank(a) - taskListStatusRank(b));
   const groupedRows = orderedStatuses.flatMap((status) => {
     const groupRows = rows.filter((row) => taskDisplayStatus(row.status) === status);
     return groupRows.length > 0 ? [{ status, rows: groupRows }] : [];
@@ -1830,7 +1820,7 @@ function TaskBulkToolbar({
                 : undefined
             }
             options={[...columns]
-              .sort((a, b) => listStatusRank(a) - listStatusRank(b))
+              .sort((a, b) => taskListStatusRank(a) - taskListStatusRank(b))
               .map((column) => ({ value: column, label: statusLabel(column) }))}
             onSelect={(status) => void applyBulk({ patch: { status } })}
           />
