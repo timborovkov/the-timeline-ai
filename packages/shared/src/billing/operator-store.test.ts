@@ -17,6 +17,7 @@ import {
   readOperatorBillingAccount,
   assignCompedPlan,
   clearCompedPlan,
+  listBillingOperatorAudit,
   clearTeamPriceOverride,
   setOperatorSpendCap,
   setTeamPolarDiscount,
@@ -441,6 +442,34 @@ describe('billing operator store', () => {
       .where(eq(teamBillingAccounts.teamId, TEAM_ID));
     expect(stillDue?.billingState).toBe('past_due');
     expect(stillDue?.spendCapCents).toBe(8_000);
+  });
+
+  it('stores a dollar operator cap in the account cap currency', async () => {
+    await pg.exec(`
+      INSERT INTO team_billing_accounts (team_id, plan_id, billing_state, spend_cap_cents, shadow_billing)
+      VALUES ('${TEAM_ID}', 'team', 'team_active', 0, false);
+    `);
+    const actor = { userId: ADMIN_ID, email: 'ops@example.test' };
+    const readCap = async () =>
+      (
+        await db
+          .select({ spendCapCents: teamBillingAccounts.spendCapCents })
+          .from(teamBillingAccounts)
+          .where(eq(teamBillingAccounts.teamId, TEAM_ID))
+      )[0]?.spendCapCents;
+
+    await setOperatorSpendCap({ db, actor, teamId: TEAM_ID, spendCapUsdCents: 2_000 });
+    expect(await readCap()).toBe(1_840);
+
+    await pg.exec(
+      `UPDATE team_billing_accounts SET team_seat_terms='{"paidSeats":1,"highWaterSeats":1,"includedUsageCents":1200}' WHERE team_id='${TEAM_ID}'`,
+    );
+    await setOperatorSpendCap({ db, actor, teamId: TEAM_ID, spendCapUsdCents: 2_000 });
+    expect(await readCap()).toBe(2_000);
+
+    const [latest, first] = await listBillingOperatorAudit({ db, actor, teamId: TEAM_ID });
+    expect(first?.after).toMatchObject({ spendCapCents: 1_840, spendCapCurrency: 'EUR' });
+    expect(latest?.after).toMatchObject({ spendCapCents: 2_000, spendCapCurrency: 'USD' });
   });
 
   it('rejects a Polar discount id with unexpected characters', async () => {

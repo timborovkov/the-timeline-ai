@@ -381,6 +381,74 @@ describe('startQueueWorker', () => {
     expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(0);
   });
 
+  it('keeps work refused for spent usage queued, and later jobs wait without asking billing', async () => {
+    fakes.runWorkerBilling.mockImplementationOnce(() => {
+      throw new BillingAdmissionError('spend_cap_reached');
+    });
+    const holds = new Map<string, number>();
+    const gate = {
+      remainingMs: (teamId: string) => Promise.resolve(holds.get(teamId) ?? 0),
+      hold: (teamId: string, ms: number) => {
+        holds.set(teamId, ms);
+        return Promise.resolve();
+      },
+    };
+    const processed: string[] = [];
+    startQueueWorker({
+      queue: 'embed',
+      db,
+      billing: {
+        operationClass: 'embedding',
+        teamId: (data: { teamId: string }) => data.teamId,
+        waitForUsage: { delayMs: 600_000, gate },
+      },
+      process: (job: { id?: string }) => {
+        processed.push(job.id ?? '');
+        return Promise.resolve('done');
+      },
+    });
+
+    const before = Date.now();
+    const refused = delayableJob();
+    await expect(registered(0).processor(refused.job, 'lock')).rejects.toBeInstanceOf(DelayedError);
+    expect(refused.moves[0]?.at).toBeGreaterThanOrEqual(before + 600_000);
+    expect(holds.get(TEAM_ID)).toBe(600_000);
+
+    const waiting = delayableJob({ id: 'job-2' });
+    await expect(registered(0).processor(waiting.job, 'lock')).rejects.toBeInstanceOf(DelayedError);
+    expect(waiting.moves).toHaveLength(1);
+    expect(fakes.runWorkerBilling).toHaveBeenCalledTimes(1);
+    expect(processed).toEqual([]);
+    expect(fakes.captureWorkerJobFailure).not.toHaveBeenCalled();
+
+    // Once the hold lapses, the next job is admitted and runs.
+    holds.clear();
+    const resumed = delayableJob({ id: 'job-3' });
+    expect(await registered(0).processor(resumed.job, 'lock')).toBe('done');
+    expect(processed).toEqual(['job-3']);
+  });
+
+  it('still fails refusals other than spent usage when the queue waits for usage', async () => {
+    fakes.runWorkerBilling.mockImplementationOnce(() => {
+      throw new BillingAdmissionError('security_blocked');
+    });
+    const gate = { remainingMs: () => Promise.resolve(0), hold: vi.fn(() => Promise.resolve()) };
+    startQueueWorker({
+      queue: 'embed',
+      db,
+      billing: {
+        operationClass: 'embedding',
+        teamId: (data: { teamId: string }) => data.teamId,
+        waitForUsage: { delayMs: 600_000, gate },
+      },
+      process: () => Promise.resolve('done'),
+    });
+    const { job, moves } = delayableJob();
+    await expect(registered(0).processor(job, 'lock')).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(moves).toHaveLength(0);
+    expect(gate.hold).not.toHaveBeenCalled();
+  });
+
   it('runs terminal failure handling only once the job will not be retried', () => {
     const onTerminalFailure = vi.fn(() => Promise.resolve());
     startQueueWorker({ queue: 'extract', db, process: () => Promise.resolve(), onTerminalFailure });

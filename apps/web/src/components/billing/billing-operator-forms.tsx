@@ -1,4 +1,6 @@
 import type { teamBillingAccounts } from '@timeline/db';
+import { formatUsdFromCents, usdCentsFromEurCents } from '@timeline/shared/billing/catalog';
+import { spendCapUsdCents } from '@timeline/shared/billing/operator';
 
 import {
   assignCompedPlanAction,
@@ -12,21 +14,32 @@ import {
 } from '@/app/actions/billing-operator';
 import { SettingsSection } from '@/components/section-heading';
 
+function dollarInput(usdCents: number): string {
+  return (usdCents / 100).toFixed(2);
+}
+
 const FIELD_CLASS =
   'mt-1 block w-full max-w-xs rounded-sm border border-border bg-bg px-3 py-2 text-sm text-fg';
 
 type OperatorAccount = Pick<
   typeof teamBillingAccounts.$inferSelect,
-  'arrangement' | 'planId' | 'spendCapCents'
+  'arrangement' | 'planId' | 'spendCapCents' | 'billingState' | 'compExpiresAt' | 'teamSeatTerms'
 >;
+
+interface OperatorAuditSnapshot {
+  arrangement: string;
+  planId: string;
+  spendCapCents: number;
+  spendCapCurrency?: 'EUR' | 'USD';
+}
 
 interface OperatorAuditEntry {
   id: string;
   action: string;
   actorEmail: string;
   createdAt: Date;
-  before: { arrangement: string; planId: string; spendCapCents: number };
-  after: { arrangement: string; planId: string; spendCapCents: number };
+  before: OperatorAuditSnapshot;
+  after: OperatorAuditSnapshot;
 }
 
 function OperatorTeamSummary(props: {
@@ -38,7 +51,7 @@ function OperatorTeamSummary(props: {
       <p className="font-mono text-xs text-fg-muted">{props.team.id}</p>
       <p className="text-sm text-fg">
         {props.account.arrangement === 'comped' ? 'Comped' : 'Standard'} · {props.account.planId} ·
-        cap €{(props.account.spendCapCents / 100).toFixed(2)}
+        cap {formatUsdFromCents(spendCapUsdCents(props.account))}
       </p>
     </SettingsSection>
   );
@@ -61,13 +74,13 @@ function OperatorCompForm(props: { teamId: string; account: OperatorAccount }) {
           </select>
         </label>
         <label className="block text-sm">
-          <span className="text-fg-muted">Spend cap (EUR)</span>
+          <span className="text-fg-muted">Spend cap (USD)</span>
           <input
-            name="spendCapEuros"
+            name="spendCapUsd"
             type="number"
             min={0}
             step="0.01"
-            defaultValue={(props.account.spendCapCents / 100).toFixed(2)}
+            defaultValue={dollarInput(spendCapUsdCents(props.account))}
             className={FIELD_CLASS}
           />
         </label>
@@ -107,22 +120,16 @@ function OperatorPriceForm(props: { teamId: string }) {
       <form action={setPriceOverrideAction} className="space-y-3">
         <input type="hidden" name="teamId" value={props.teamId} />
         <label className="block text-sm">
-          <span className="text-fg-muted">Platform fee (EUR, optional)</span>
-          <input
-            name="platformFeeEuros"
-            type="number"
-            min={0}
-            step="0.01"
-            className={FIELD_CLASS}
-          />
+          <span className="text-fg-muted">Platform fee (USD, optional)</span>
+          <input name="platformFeeUsd" type="number" min={0} step="0.01" className={FIELD_CLASS} />
         </label>
         <label className="block text-sm">
           <span className="text-fg-muted">Included members (optional)</span>
           <input name="includedMembers" type="number" min={0} step={1} className={FIELD_CLASS} />
         </label>
         <label className="block text-sm">
-          <span className="text-fg-muted">Extra member price (EUR / month, optional)</span>
-          <input name="memberEuros" type="number" min={0} step="0.01" className={FIELD_CLASS} />
+          <span className="text-fg-muted">Extra member price (USD / month, optional)</span>
+          <input name="memberUsd" type="number" min={0} step="0.01" className={FIELD_CLASS} />
         </label>
         <label className="block text-sm">
           <span className="text-fg-muted">Metered discount % (optional)</span>
@@ -169,7 +176,7 @@ function OperatorEnterpriseForm(props: { teamId: string }) {
         <label className="block text-sm">
           <span className="text-fg-muted">Platform fee (checkout currency)</span>
           <input
-            name="platformFeeEuros"
+            name="platformFee"
             type="number"
             min={0}
             step="0.01"
@@ -182,8 +189,8 @@ function OperatorEnterpriseForm(props: { teamId: string }) {
           <input name="includedMembers" type="number" min={0} step={1} className={FIELD_CLASS} />
         </label>
         <label className="block text-sm">
-          <span className="text-fg-muted">Extra member price (EUR / month, optional)</span>
-          <input name="memberEuros" type="number" min={0} step="0.01" className={FIELD_CLASS} />
+          <span className="text-fg-muted">Extra member price (USD / month, optional)</span>
+          <input name="memberUsd" type="number" min={0} step="0.01" className={FIELD_CLASS} />
         </label>
         <label className="block text-sm">
           <span className="text-fg-muted">Metered discount % (optional)</span>
@@ -197,8 +204,8 @@ function OperatorEnterpriseForm(props: { teamId: string }) {
           />
         </label>
         <label className="block text-sm">
-          <span className="text-fg-muted">Spend cap (EUR, optional)</span>
-          <input name="spendCapEuros" type="number" min={0} step="0.01" className={FIELD_CLASS} />
+          <span className="text-fg-muted">Spend cap (USD, optional)</span>
+          <input name="spendCapUsd" type="number" min={0} step="0.01" className={FIELD_CLASS} />
         </label>
         <button
           type="submit"
@@ -211,7 +218,7 @@ function OperatorEnterpriseForm(props: { teamId: string }) {
   );
 }
 
-function OperatorDiscountForm(props: { teamId: string; spendCapCents: number }) {
+function OperatorDiscountForm(props: { teamId: string; account: OperatorAccount }) {
   return (
     <SettingsSection title="Polar discount">
       <form action={setPolarDiscountAction} className="space-y-3">
@@ -240,13 +247,13 @@ function OperatorDiscountForm(props: { teamId: string; spendCapCents: number }) 
       <form action={setOperatorSpendCapAction} className="flex flex-wrap items-end gap-3">
         <input type="hidden" name="teamId" value={props.teamId} />
         <label className="block text-sm">
-          <span className="text-fg-muted">Operator spend cap (EUR)</span>
+          <span className="text-fg-muted">Operator spend cap (USD)</span>
           <input
-            name="spendCapEuros"
+            name="spendCapUsd"
             type="number"
             min={0}
             step="0.01"
-            defaultValue={(props.spendCapCents / 100).toFixed(2)}
+            defaultValue={dollarInput(spendCapUsdCents(props.account))}
             className={FIELD_CLASS}
           />
         </label>
@@ -259,6 +266,15 @@ function OperatorDiscountForm(props: { teamId: string; spendCapCents: number }) 
       </form>
     </SettingsSection>
   );
+}
+
+function auditCap(snapshot: OperatorAuditSnapshot): string {
+  if (snapshot.spendCapCurrency === 'USD') return formatUsdFromCents(snapshot.spendCapCents);
+  if (snapshot.spendCapCurrency === 'EUR') {
+    return formatUsdFromCents(Math.round(usdCentsFromEurCents(snapshot.spendCapCents)));
+  }
+  // Older entries did not record the cap currency; the account today cannot tell it either.
+  return `${(snapshot.spendCapCents / 100).toFixed(2)} (currency not recorded)`;
 }
 
 function OperatorAuditList(props: { audit: OperatorAuditEntry[] }) {
@@ -275,9 +291,8 @@ function OperatorAuditList(props: { audit: OperatorAuditEntry[] }) {
               </p>
               <p className="font-mono text-xs text-fg-muted">{entry.createdAt.toISOString()}</p>
               <p className="mt-1 font-mono text-xs text-fg-muted">
-                {entry.before.arrangement}/{entry.before.planId}/€
-                {(entry.before.spendCapCents / 100).toFixed(2)} → {entry.after.arrangement}/
-                {entry.after.planId}/€{(entry.after.spendCapCents / 100).toFixed(2)}
+                {entry.before.arrangement}/{entry.before.planId}/{auditCap(entry.before)} →{' '}
+                {entry.after.arrangement}/{entry.after.planId}/{auditCap(entry.after)}
               </p>
             </li>
           ))}
@@ -298,7 +313,7 @@ export function BillingOperatorTeamPanel(props: {
       <OperatorCompForm teamId={props.team.id} account={props.account} />
       <OperatorPriceForm teamId={props.team.id} />
       <OperatorEnterpriseForm teamId={props.team.id} />
-      <OperatorDiscountForm teamId={props.team.id} spendCapCents={props.account.spendCapCents} />
+      <OperatorDiscountForm teamId={props.team.id} account={props.account} />
       <OperatorAuditList audit={props.audit} />
     </>
   );

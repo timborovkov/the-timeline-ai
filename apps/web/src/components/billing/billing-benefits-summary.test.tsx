@@ -43,7 +43,7 @@ function fixture(planId: 'free' | 'team' | 'enterprise' = 'team', comped = false
   });
 }
 describe('BillingBenefitsSummary', () => {
-  it('shows shared credit, actual recorded charges, separate fee, members and cap periods', () => {
+  it('shows shared credit, actual recorded charges, separate fee, members and cap reset', () => {
     const html = renderToStaticMarkup(<BillingBenefitsSummary summary={fixture()} />);
     for (const text of [
       'Included usage credit',
@@ -57,8 +57,8 @@ describe('BillingBenefitsSummary', () => {
       usdFromEur(4_900),
       'Members: 12 current',
       'before included credit',
-      'Oct 1, 2026',
-      'Oct 31, 2026',
+      'Monthly spend cap',
+      'Resets <time dateTime="2026-11-01T00:00:00.000Z">Nov 1, 2026</time> (UTC)',
     ])
       expect(html).toContain(text);
     expect(html).not.toContain('Next invoice');

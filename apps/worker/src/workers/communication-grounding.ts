@@ -913,12 +913,8 @@ function affirmativeTaskHub(
     return false;
   if (type === 'project') return affirmativeProjectMembership(clause, subject, hubName, true);
   const name = normalize(hubName);
-  const qualifiedSubject = normalize(subject);
-  const qualifier = ` for ${name}`;
-  const deliverable = qualifiedSubject.endsWith(qualifier)
-    ? qualifiedSubject.slice(0, -qualifier.length)
-    : qualifiedSubject;
-  const task = taskIdentityPattern(deliverable, true);
+  const deliverable = hubTaskSubject(subject, name);
+  const task = hubTaskPattern(subject, name, true);
   const statement = normalize(clause);
   const position = statement.indexOf(name);
   if (!name || !task || position < 0) return false;
@@ -932,11 +928,14 @@ function affirmativeTaskHub(
     `(?:^|\\s)${task} (?:is )?(?:for|requested by|commissioned by) (?:our (?:customer|client) )?$`,
   );
   // In a coordinated request the second item may reuse the first verb:
-  // “prepare a checklist for A and another checklist for B”.
+  // “prepare a checklist for A and another checklist for B” or “draft a usage
+  // report for A and a separate outage report for B”.
   const repeatedDeliverable = taskIdentityPattern(
     deliverable.replace(/^(?:prepare|draft|create|write|review|send|build|test) /, ''),
   );
-  const coordinated = new RegExp(`^another ${repeatedDeliverable} for $`).test(before);
+  const coordinated = new RegExp(
+    `^(?:another|(?:a|an) (?:separate|new)|a|an) ${repeatedDeliverable} for $`,
+  ).test(before);
   return (
     link.test(before) ||
     direct.test(before) ||
@@ -1007,38 +1006,88 @@ function mentionedProjectIds(
   );
 }
 
-function projectTaskSubject(subject: string, project: string): string {
+/** The task's deliverable without the project or customer it is for. */
+function hubTaskSubject(subject: string, hub: string): string {
   const name = normalize(subject);
-  const suffix = ` for ${project}`;
-  return name.endsWith(suffix) ? name.slice(0, -suffix.length) : name;
+  const suffix = ` for ${hub}`;
+  if (name.endsWith(suffix)) return name.slice(0, -suffix.length);
+  // “Prepare the Patient Portal migration checklist” names the same work as
+  // “prepare the migration checklist for Patient Portal”.
+  const embedded = ` ${hub} `;
+  const at = name.indexOf(embedded);
+  return hub && at > 0 && !name.includes(embedded, at + 1)
+    ? `${name.slice(0, at)} ${name.slice(at + embedded.length)}`
+    : name;
 }
 
-function groupedProjectRequest(assertion: string, subject: string, projectName: string): boolean {
+/**
+ * Patterns for the task as titled and without its hub: a request can repeat
+ * the full title (“For Patient Portal, prepare the Patient Portal migration
+ * checklist”) or drop the hub it already names.
+ */
+function hubTaskPattern(subject: string, hub: string, allowRequestModifiers = false): string {
+  const patterns = [
+    ...new Set(
+      [hubTaskSubject(subject, hub), normalize(subject)]
+        .map((name) => taskIdentityPattern(name, allowRequestModifiers))
+        .filter(Boolean),
+    ),
+  ];
+  return patterns.length > 1 ? `(?:${patterns.join('|')})` : (patterns[0] ?? '');
+}
+
+/** The single sentence that groups this task under the project, if any. */
+function groupedProjectRequest(
+  assertion: string,
+  subject: string,
+  projectName: string,
+): string | undefined {
   const original = assertion.trim();
   const speaker =
     /^(?:\p{Lu}[\p{L}\p{M}'’-]* ){0,2}\p{Lu}[\p{L}\p{M}'’-]*:\s+(?=[Ff][Oo][Rr]\s)/u.exec(original);
-  const statement = normalize(
+  const body =
     speaker && !/\b(?:example|hypothetical|scenario|template)\b/i.test(speaker[0])
       ? original.slice(speaker[0].length)
-      : original,
-  );
-  if (/[.!?;]\s/u.test(statement)) return false;
+      : original;
   const project = normalize(projectName);
-  const task = taskIdentityPattern(projectTaskSubject(subject, project), true);
-  if (!project || !task) return false;
+  const deliverable = hubTaskSubject(subject, project);
+  const task = hubTaskPattern(subject, project, true);
+  if (!project || !task) return undefined;
   const literalProject = project.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const group = new RegExp(`^(?:separately, )?for (?:the )?${literalProject}[:,]\\s+`, 'iu').exec(
-    statement,
-  );
-  if (!group) return false;
+  const group = new RegExp(`^(?:separately, )?for (?:the )?${literalProject}[:,]\\s+`, 'iu');
   const request = new RegExp(
     `^(?:(?:please|(?:i|we) (?:will|shall)|(?:i|we)[’']ll) )?${task}(?![\\p{L}\\p{N}])`,
     'iu',
   );
-  return statement
-    .slice(group[0].length)
-    .split(/\s+and\s+|,\s*/u)
-    .some((part) => request.test(part));
+  const sentences = body.split(/(?<=[.!?;])\s+/u);
+  const grouped = sentences.map((sentence) => {
+    const statement = normalize(sentence);
+    const match = group.exec(statement);
+    return Boolean(
+      match &&
+      statement
+        .slice(match[0].length)
+        .split(/,?\s+and\s+|,\s*/u)
+        .some((part) => request.test(part)),
+    );
+  });
+  const at = grouped.lastIndexOf(true);
+  // A quote may run past the grouped request (“… Each is a separate
+  // deliverable.”); a later sentence that names the work or project may correct
+  // it, so only an unrelated continuation keeps the grouped request.
+  if (
+    at < 0 ||
+    sentences
+      .slice(at + 1)
+      .some(
+        (next) =>
+          normalize(next).includes(project) ||
+          namesTask(normalize(next), deliverable) ||
+          namesTask(normalize(next), normalize(subject)),
+      )
+  )
+    return undefined;
+  return sentences[at];
 }
 
 function affirmativeProjectMembership(
@@ -1049,9 +1098,7 @@ function affirmativeProjectMembership(
 ): boolean {
   const statement = normalize(assertion);
   const project = normalize(name);
-  const task = taskIdentityPattern(
-    allowTaskRouting ? projectTaskSubject(subject, project) : subject,
-  );
+  const task = allowTaskRouting ? hubTaskPattern(subject, project) : taskIdentityPattern(subject);
   if (
     !project ||
     !task ||
@@ -2066,6 +2113,15 @@ export function groundCommunicationBundles<T extends Item>(args: {
         .map((support) => withPlanCorrectionContext(item, support))
         .map((support) => {
           const names = taskIdentityNames(item);
+          // Supports often label the work without its verb (“Patient Portal migration
+          // checklist” for “Prepare Patient Portal migration checklist”). That is the
+          // same task; the quote must still name it below.
+          const verbless = names.find((name) =>
+            new RegExp(`^\\p{L}+ (?:the )?${escapeRegExp(normalize(support.subject))}$`, 'u').test(
+              normalize(name),
+            ),
+          );
+          if (verbless) support = { ...support, subject: verbless };
           if (names.some((name) => normalize(name) === normalize(support.subject))) {
             const citedName = names.find((name) => namesTaskQuote(item, support.quote, name));
             const nearbyReference = names.find((name) => {
@@ -2161,11 +2217,20 @@ export function groundCommunicationBundles<T extends Item>(args: {
                 hub.id === support.value &&
                 hub.type === (support.field === 'project' ? 'project' : 'company'),
             );
+            // A project created with this task has no hub yet; its name stands in.
+            const newProject =
+              support.field === 'project' &&
+              typeof item.proposedPayload.createProjectName === 'string'
+                ? item.proposedPayload.createProjectName
+                : undefined;
             if (
-              endpoint &&
-              [endpoint.name, ...(endpoint.aliases ?? [])].some(
-                (name) => normalize(name) === normalize(support.subject),
-              ) &&
+              ((endpoint &&
+                [endpoint.name, ...(endpoint.aliases ?? [])].some(
+                  (name) => normalize(name) === normalize(support.subject),
+                )) ||
+                (newProject !== undefined &&
+                  normalize(newProject) === normalize(support.subject) &&
+                  normalize(newProject) === normalize(support.value))) &&
               namesTask(support.quote, taskName)
             )
               support = { ...support, subject: taskName };
@@ -2296,10 +2361,120 @@ export function groundCommunicationBundles<T extends Item>(args: {
           );
         });
     };
+    // A new task's assignee citation is sometimes labelled with the cited
+    // person's name rather than the task it assigns.
+    const relabelPersonSubjects = (item: T, taskName: string | undefined): T =>
+      item.operation !== 'create' || item.targetId || !taskName
+        ? item
+        : {
+            ...item,
+            grounding: item.grounding?.map((support) =>
+              support.field === 'assignee' &&
+              args.members.some(
+                (member) =>
+                  member.userId === support.value &&
+                  !!member.name &&
+                  normalize(member.name) === normalize(support.subject),
+              )
+                ? { ...support, subject: taskName }
+                : support,
+            ),
+          };
+    // Extraction sometimes leaves out an explicit “Bob, please …” assignment, with no
+    // citation at all. Supply that one sentence as the missing citation; it still has
+    // to pass the same checks as a cited assignment.
+    const withAddressedAssignee = (item: T): T => {
+      const payload = item.proposedPayload;
+      const taskName = taskIdentityNames(item)[0];
+      const relabelled = relabelPersonSubjects(item, taskName);
+      if (
+        item.operation !== 'create' ||
+        item.targetId ||
+        !(item.targetKind === 'task' || payload.type === 'task') ||
+        !taskName ||
+        ['ownerUserId', 'ownerName'].some((key) => Object.hasOwn(payload, key))
+      )
+        return relabelled;
+      const candidates = args.sources.flatMap((source) =>
+        [...source.text.matchAll(/[^.!?\n]+[.!?]?/g)].flatMap((match) => {
+          const sentence = match[0].trim();
+          const addressed = /^([^,]+), please (.+)$/u.exec(sentence);
+          const request = addressed?.[2];
+          if (
+            !addressed?.[1] ||
+            !request ||
+            /\?|\b(?:or|not|don['’]t|never|maybe|perhaps|if|unless)\b/i.test(request) ||
+            !namesTask(request, taskName)
+          )
+            return [];
+          const named = args.members.filter(
+            (member) => member.name && normalize(member.name) === normalize(addressed[1] ?? ''),
+          );
+          const member = named.length === 1 ? named[0] : undefined;
+          // Nobody assigns themselves this way. As for commitments, a forwarded
+          // sentence speaks for the nearest From header above it, and an email
+          // for its envelope sender, not for the member who captured it.
+          const header = [
+            ...source.text.slice(0, match.index).matchAll(/(?:^|\n)(?:From|Von|De):([^\n]*)/gi),
+          ].at(-1);
+          const headerEmails = new Set(
+            [...(header?.[1] ?? '').matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)].map(
+              (address) => normalize(address[0]),
+            ),
+          );
+          const mayBeSpeaker = (member: (typeof args.members)[number]) =>
+            header
+              ? headerEmails.size !== 1 || headerEmails.has(normalize(member.email ?? ''))
+              : (source.source ?? args.source) === 'email' && source.emailEnvelopeSender
+                ? normalize(source.emailEnvelopeSender) === normalize(member.email ?? '')
+                : member.userId === source.authorUserId;
+          return member && !mayBeSpeaker(member) ? [{ source, sentence, member }] : [];
+        }),
+      );
+      // The same event can appear more than once in the window; count it once.
+      const [candidate] = candidates;
+      if (
+        !candidate ||
+        candidates.some(
+          (other) =>
+            other.source.id !== candidate.source.id ||
+            other.sentence !== candidate.sentence ||
+            other.member.userId !== candidate.member.userId,
+        )
+      )
+        return relabelled;
+      // Supply the sentence only where nothing the draft states disagrees with it;
+      // a null, another person or another person's citation stays as drafted.
+      const { member } = candidate;
+      const namesCandidate = (value: unknown) =>
+        value === member.userId ||
+        (typeof value === 'string' && !!member.name && normalize(value) === normalize(member.name));
+      const assigneeSupports = (relabelled.grounding ?? []).filter(
+        (support) => support.field === 'assignee',
+      );
+      if (
+        ['assigneeUserId', 'assigneeName'].some(
+          (key) => Object.hasOwn(payload, key) && !namesCandidate(payload[key]),
+        ) ||
+        assigneeSupports.some((support) => support.value !== member.userId) ||
+        assigneeSupports.some(
+          (support) => support.subject === taskName && support.quote === candidate.sentence,
+        )
+      )
+        return relabelled;
+      const citation: Support = {
+        field: 'assignee',
+        rawEventId: candidate.source.id,
+        quote: candidate.sentence,
+        subject: taskName,
+        value: member.userId,
+      };
+      return { ...relabelled, grounding: [...(relabelled.grounding ?? []), citation] };
+    };
     const uncertainty = new Set<string>();
     const extra: T[] = [];
     const items = bundle.items.flatMap((item, index) => {
-      const supports = verified(item);
+      const supports = verified(withAddressedAssignee(item));
       const payload = { ...item.proposedPayload };
       const type =
         item.targetKind === 'task'
@@ -2422,16 +2597,64 @@ export function groundCommunicationBundles<T extends Item>(args: {
         const negativeLinkPrefix = /^(?:please )?(?:do not|don['’]t|never) /i;
         const unlinkInstruction =
           /^(?:please )?(?:unlink|disconnect|detach) (.+?) from (.+?)[.!]?$/i;
+        const typedEndpoint = (name: string, object: NonNullable<typeof from>): boolean => {
+          const taskNoun = object.name
+            .toLowerCase()
+            .match(/[\p{L}\p{N}]+/gu)
+            ?.at(-1);
+          const type =
+            object.type === 'task'
+              ? `(?:task|item|deliverable${taskNoun && taskNoun.length > 3 ? `|${taskNoun}` : ''})`
+              : object.type === 'company'
+                ? '(?:company|customer|client)'
+                : object.type === 'project'
+                  ? 'project'
+                  : null;
+          return type !== null && new RegExp(`^(?:the|this|that) ${type}$`, 'i').test(name.trim());
+        };
+        /** Only one object of this type appears in the texts, and it is this one. */
+        const soleVisibleCandidate = (
+          object: NonNullable<typeof from>,
+          texts: string[],
+        ): boolean => {
+          const ids = new Set(
+            known
+              .filter(
+                (candidate) =>
+                  candidate.type === object.type &&
+                  candidate.name &&
+                  texts.some((text) =>
+                    candidate.type === 'task'
+                      ? namesTask(text, candidate.name ?? '')
+                      : [candidate.name, ...(candidate.aliases ?? [])].some(
+                          (name) => name && mentions(text, name),
+                        ),
+                  ),
+              )
+              .map((candidate) => candidate.id),
+          );
+          return ids.size === 1 && ids.has(object.id);
+        };
         const linkWasRetracted = (citation: Pick<Support, 'rawEventId' | 'quote' | 'subject'>) => {
           if (payload.kind !== 'related' || !from || !to) return false;
-          const matchesName = (reference: string, object: NonNullable<typeof from>) =>
+          const cited = args.sources.find((source) => source.id === citation.rawEventId)?.text;
+          // “That project” retracts the link only when one project is in view,
+          // the same rule that admits it as a link.
+          const namesEndpointIn = (
+            reference: string,
+            object: NonNullable<typeof from>,
+            laterText: string,
+          ): boolean =>
             [object.name, ...object.aliases].some((name) => {
               const label = normalize(name);
               return label === reference || `the ${label}` === reference;
-            });
+            }) ||
+            (typedEndpoint(reference, object) &&
+              soleVisibleCandidate(object, [cited ?? '', laterText]));
           let retracted = false;
           for (const { event, sentence, visible } of assertionsFromCitation(citation)) {
             if (!visible && (!event.id || !chronologyVetoIds.has(event.id))) continue;
+            const laterText: string = event.contentText;
             const command = normalize(sentence).replace(/^(?:actually|correction)[,:]? /i, '');
             const unlink = unlinkInstruction.exec(command);
             const match = unlink ?? linkInstruction.exec(command.replace(negativeLinkPrefix, ''));
@@ -2440,8 +2663,8 @@ export function groundCommunicationBundles<T extends Item>(args: {
             if (
               left &&
               right &&
-              ((matchesName(left, from) && matchesName(right, to)) ||
-                (matchesName(left, to) && matchesName(right, from)))
+              ((namesEndpointIn(left, from, laterText) && namesEndpointIn(right, to, laterText)) ||
+                (namesEndpointIn(left, to, laterText) && namesEndpointIn(right, from, laterText)))
             ) {
               const negative = Boolean(unlink) || negativeLinkPrefix.test(command);
               if (negative || visible) retracted = negative;
@@ -2672,7 +2895,48 @@ export function groundCommunicationBundles<T extends Item>(args: {
                 (exactEndpoint(link[1] ?? '', to) && exactEndpoint(link[2] ?? '', from)))
             )
               return true;
-            if (support.field === 'relationship') return false;
+            const typedReference = (): boolean => {
+              // A typed reference can combine admitted statements from the SAME source only.
+              // It must be an explicit link instruction, with exactly one visible candidate.
+              const other = (support.quote.match(/[^.!?\n]+[.!?]?/g) ?? []).flatMap((sentence) => {
+                const command = linkInstruction.exec(sentence.trim());
+                if (!command?.[1] || !command[2]) return [];
+                const [left, right] = [command[1], command[2]];
+                if (
+                  (exactEndpoint(left, from) && typedEndpoint(right, to)) ||
+                  (exactEndpoint(right, from) && typedEndpoint(left, to))
+                )
+                  return [to];
+                if (
+                  (exactEndpoint(left, to) && typedEndpoint(right, from)) ||
+                  (exactEndpoint(right, to) && typedEndpoint(left, from))
+                )
+                  return [from];
+                return [];
+              })[0];
+              if (!other) return false;
+              const source = args.sources.find((source) => source.id === support.rawEventId);
+              return (
+                Boolean(source) &&
+                soleVisibleCandidate(other, [source?.text ?? '']) &&
+                [
+                  ...supports,
+                  ...bundle.items
+                    .filter(
+                      (candidate) =>
+                        candidate.targetKind !== 'object_relationship' &&
+                        (candidate.proposedPayload.localRef === other.id ||
+                          candidate.targetId === other.id),
+                    )
+                    .flatMap(verified),
+                ].some(
+                  (evidence) =>
+                    evidence.rawEventId === support.rawEventId &&
+                    namesEndpoint(evidence.quote, other),
+                )
+              );
+            };
+            if (support.field === 'relationship') return typedReference();
             const direct = namesEndpoint(assertion, from) && namesEndpoint(assertion, to);
             if (direct) {
               const company = from.type === 'company' ? from : to.type === 'company' ? to : null;
@@ -2746,77 +3010,7 @@ export function groundCommunicationBundles<T extends Item>(args: {
                 }),
               );
             }
-            // A typed reference can combine admitted statements from the SAME source only.
-            // It must be an explicit link instruction, with exactly one visible candidate.
-            const typedEndpoint = (name: string, object: NonNullable<typeof from>) => {
-              const taskNoun = object.name
-                .toLowerCase()
-                .match(/[\p{L}\p{N}]+/gu)
-                ?.at(-1);
-              const type =
-                object.type === 'task'
-                  ? `(?:task|item|deliverable${taskNoun && taskNoun.length > 3 ? `|${taskNoun}` : ''})`
-                  : object.type === 'company'
-                    ? '(?:company|customer|client)'
-                    : object.type === 'project'
-                      ? 'project'
-                      : null;
-              return (
-                type !== null && new RegExp(`^(?:the|this|that) ${type}$`, 'i').test(name.trim())
-              );
-            };
-            const other = (support.quote.match(/[^.!?\n]+[.!?]?/g) ?? []).flatMap((sentence) => {
-              const command = linkInstruction.exec(sentence.trim());
-              if (!command?.[1] || !command[2]) return [];
-              const [left, right] = [command[1], command[2]];
-              if (
-                (exactEndpoint(left, from) && typedEndpoint(right, to)) ||
-                (exactEndpoint(right, from) && typedEndpoint(left, to))
-              )
-                return [to];
-              if (
-                (exactEndpoint(left, to) && typedEndpoint(right, from)) ||
-                (exactEndpoint(right, to) && typedEndpoint(left, from))
-              )
-                return [from];
-              return [];
-            })[0];
-            if (!other) return false;
-            const source = args.sources.find((source) => source.id === support.rawEventId);
-            const candidates = new Set(
-              known
-                .filter(
-                  (candidate) =>
-                    candidate.type === other.type &&
-                    candidate.name &&
-                    source &&
-                    (candidate.type === 'task'
-                      ? namesTask(source.text, candidate.name)
-                      : [candidate.name, ...(candidate.aliases ?? [])].some((name) =>
-                          mentions(source.text, name),
-                        )),
-                )
-                .map((candidate) => candidate.id),
-            );
-            return (
-              candidates.size === 1 &&
-              candidates.has(other.id) &&
-              [
-                ...supports,
-                ...bundle.items
-                  .filter(
-                    (candidate) =>
-                      candidate.targetKind !== 'object_relationship' &&
-                      (candidate.proposedPayload.localRef === other.id ||
-                        candidate.targetId === other.id),
-                  )
-                  .flatMap(verified),
-              ].some(
-                (evidence) =>
-                  evidence.rawEventId === support.rawEventId &&
-                  namesEndpoint(evidence.quote, other),
-              )
-            );
+            return typedReference();
           });
         if (!grounded && !adjacentEngagement()) return [];
         if (from && to && item.auditId) {
@@ -3080,17 +3274,6 @@ export function groundCommunicationBundles<T extends Item>(args: {
             role === 'assignee' && member ? [member.userId] : [],
           ),
         );
-        // Only creates can infer an absent assignee from a uniquely supported
-        // claim. Updates and repairs may have intentionally protected fields.
-        if (
-          item.operation === 'create' &&
-          !item.targetId &&
-          assignees.size === 1 &&
-          new Set(assignmentSupports.map((support) => support.value)).size === 1 &&
-          !assignmentFields.some((key) => Object.hasOwn(payload, key))
-        ) {
-          payload.assigneeUserId = [...assignees][0];
-        }
         const claimFor = (key: (typeof assignmentFields)[number]) => {
           const role = key.startsWith('owner') ? 'owner' : 'assignee';
           return assignments.find(
@@ -3103,10 +3286,56 @@ export function groundCommunicationBundles<T extends Item>(args: {
                     (key.endsWith('UserId') ? assignment.member.userId : assignment.member.name)),
           );
         };
+        // A value that names no member at all (such as a template placeholder)
+        // is malformed, not a deliberate choice; an explicit null or a member's
+        // name or id is a choice and is never replaced.
+        const statedOwners = assignmentFields.flatMap((key) =>
+          Object.hasOwn(payload, key) ? [payload[key]] : [],
+        );
+        const namesMember = (value: unknown) =>
+          typeof value === 'string' &&
+          args.members.some(
+            (member) =>
+              member.userId === value ||
+              (!!member.name && normalize(member.name) === normalize(value)),
+          );
+        const malformedOwner =
+          statedOwners.some((value) => typeof value === 'string' && !namesMember(value)) &&
+          !statedOwners.some(namesMember);
         if (!claimFor('assigneeUserId')) delete payload.assigneeUserId;
         if (!claimFor('assigneeName')) delete payload.assigneeName;
         if (!claimFor('ownerUserId')) delete payload.ownerUserId;
         if (!claimFor('ownerName')) delete payload.ownerName;
+        // Only creates can infer an absent or malformed assignee from a uniquely
+        // supported claim. Updates and repairs may have intentionally protected
+        // fields.
+        if (
+          item.operation === 'create' &&
+          !item.targetId &&
+          assignees.size === 1 &&
+          new Set(assignmentSupports.map((support) => support.value)).size === 1 &&
+          (statedOwners.length === 0 || malformedOwner) &&
+          !assignmentFields.some((key) => Object.hasOwn(payload, key))
+        ) {
+          payload.assigneeUserId = [...assignees][0];
+        }
+        // As with the assignee, a create may cite one deadline and omit the field;
+        // the cited value still has to pass the same date verification below.
+        const citedDeadlines = new Set(
+          supports.flatMap((support) =>
+            support.field === 'dueAt' && Number.isFinite(Date.parse(support.value))
+              ? [Date.parse(support.value)]
+              : [],
+          ),
+        );
+        if (
+          item.operation === 'create' &&
+          !item.targetId &&
+          type === 'task' &&
+          payload.dueAt === undefined &&
+          citedDeadlines.size === 1
+        )
+          payload.dueAt = new Date([...citedDeadlines][0] ?? Number.NaN).toISOString();
         const deadline = has('dueAt', payload.dueAt === null ? 'unset' : payload.dueAt);
         if (
           payload.dueAt !== undefined &&
@@ -3122,6 +3351,9 @@ export function groundCommunicationBundles<T extends Item>(args: {
           )
         )
           delete payload.dueAt;
+        // Store the instant in UTC: the previous approval reader rejects numeric offsets.
+        const dueInstant = typeof payload.dueAt === 'string' ? Date.parse(payload.dueAt) : NaN;
+        if (Number.isFinite(dueInstant)) payload.dueAt = new Date(dueInstant).toISOString();
         const plannedValue = payload.plannedDate;
         const plannedDate = has('plannedDate', plannedValue === null ? 'unset' : plannedValue);
         if (
@@ -3228,11 +3460,9 @@ export function groundCommunicationBundles<T extends Item>(args: {
               : undefined);
           const enclosedProjectNames = selected ? [selected.name, ...(selected.aliases ?? [])] : [];
           const projectClause = (support: Support) =>
-            enclosedProjectNames.some((name) =>
-              groupedProjectRequest(support.quote, support.subject, name),
-            )
-              ? support.quote
-              : supportedTaskAssertion(support);
+            enclosedProjectNames
+              .map((name) => groupedProjectRequest(support.quote, support.subject, name))
+              .find(Boolean) ?? supportedTaskAssertion(support);
           const clause = projectSupport && projectClause(projectSupport);
           const enclosing = projectSupport && enclosingAssertion(projectSupport);
           const fullClause =
@@ -3375,6 +3605,17 @@ export function groundCommunicationBundles<T extends Item>(args: {
             ? 'archive_or_cancel'
             : 'update'
           : item.operation;
+      // Restating the target's current name changes nothing. Without this, an
+      // update whose real change failed verification survives as a no-op duplicate.
+      if (operation === 'update' && item.targetId) {
+        const target = args.objects?.find((object) => object.id === item.targetId);
+        const restates = (value: unknown) =>
+          typeof value === 'string' &&
+          !!target?.name &&
+          normalize(value) === normalize(target.name);
+        if (restates(payload.canonicalName)) delete payload.canonicalName;
+        if (restates(payload.name)) delete payload.name;
+      }
       if (operation === 'update' && Object.keys(payload).length === 0) return [];
       return [{ ...item, operation, proposedPayload: payload }];
     });

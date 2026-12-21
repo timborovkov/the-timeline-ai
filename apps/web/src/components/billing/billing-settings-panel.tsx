@@ -93,9 +93,22 @@ function billingFormReducer(
 }
 
 function planPriceLabel(
-  { planId, platformFeeCents, platformFeeCurrency, presentation }: BillingSettingsPanelProps,
+  {
+    planId,
+    platformFeeCents,
+    platformFeeCurrency,
+    presentation,
+    comp,
+    hasPolarSubscription,
+  }: BillingSettingsPanelProps,
   locale: string,
 ): string {
+  if (comp && !comp.expired) {
+    // A comp keeps the subscription id until Polar confirms revocation, so it may still charge.
+    if (hasPolarSubscription) return 'Previous subscription still active';
+    // A live comp has no plan fee, whatever the catalog charges for its plan.
+    return `${formatDisplayCurrency(0, 'USD', locale, true)} / month`;
+  }
   if (planId === 'enterprise' && (platformFeeCents === null || platformFeeCents === undefined)) {
     return 'Custom';
   }
@@ -242,6 +255,7 @@ export function BillingSettingsPanel(props: BillingSettingsPanelProps) {
           expired={props.comp.expired}
           reason={props.comp.reason}
           expiresOn={props.comp.expiresOn}
+          subscriptionActive={props.hasPolarSubscription}
         />
       ) : null}
       <BillingStatusNotices props={props} state={state} pending={pending} openPortal={openPortal} />

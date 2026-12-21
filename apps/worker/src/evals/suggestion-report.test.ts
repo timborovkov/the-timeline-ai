@@ -280,6 +280,33 @@ test('publication requires stored completed roots and matching remote feedback',
     false,
   );
 });
+test('publication finds full-run feedback when a feedback scan beyond one page loses rows', async () => {
+  const keys = ['passed', 'hard_failure', 'execution_failure', 'missed_actions', 'noise'];
+  const expected = Array.from({ length: 30 }, (_, i) => ({
+    runId: `run-${i}`,
+    scores: keys.map((key) => ({ key, score: 0 })),
+  }));
+  const stored = expected.flatMap((row) =>
+    row.scores.map((score) => ({ run_id: row.runId, ...score })),
+  );
+  const result = await verifySuggestionPublication(
+    {
+      awaitPendingTraceBatches: () => Promise.resolve(),
+      readProject: () => Promise.resolve({ id: 'project-a' }),
+      runs: {
+        query: ({ ids }) =>
+          publishedRows(ids.map((id) => ({ id, end_time: '2026-11-17T12:00:00Z' }))),
+      },
+      // Offset paging while scores are still landing: only the first page is reliable.
+      listFeedback: ({ runIds }) =>
+        publishedRows(stored.filter((row) => runIds.includes(row.run_id)).slice(0, 100)),
+    },
+    'synthetic',
+    expected,
+  );
+  expect(result.missingFeedback).toEqual([]);
+  expect(result.complete).toBe(true);
+});
 test('publication queries a run window the LangSmith API accepts', async () => {
   const maxWindowMs = 401 * 24 * 60 * 60 * 1000;
   const result = await verifySuggestionPublication(

@@ -33,6 +33,7 @@ import {
   isBillingPlanId,
   polarCheckoutUrl,
   readPendingEnterpriseTerms,
+  spendCapCentsFromUsd,
   type BillingOperatorSnapshot,
   type PendingEnterpriseTerms,
   type StoredPendingEnterpriseTerms,
@@ -585,17 +586,23 @@ export async function clearTeamPolarDiscount(input: {
   });
 }
 
-export async function setOperatorSpendCap(input: {
-  db: Db;
-  actor: BillingOperatorActor;
-  teamId: string;
-  spendCapCents: number;
-  now?: Date;
-}): Promise<void> {
+export async function setOperatorSpendCap(
+  input: {
+    db: Db;
+    actor: BillingOperatorActor;
+    teamId: string;
+    now?: Date;
+  } & (
+    | { spendCapCents: number; spendCapUsdCents?: never }
+    /** A dollar cap, stored in the locked account's own cap currency. */
+    | { spendCapUsdCents: number; spendCapCents?: never }
+  ),
+): Promise<void> {
   if (!isOperatorScopeReentry(input)) {
     return loadBillingOperator(input.db, input.actor, input.teamId).setOperatorSpendCap(input);
   }
-  if (!Number.isInteger(input.spendCapCents) || input.spendCapCents < 0) {
+  const requested = input.spendCapUsdCents ?? input.spendCapCents;
+  if (!Number.isInteger(requested) || requested < 0) {
     throw new BillingOperatorError('Spend cap must be a non-negative integer number of cents.');
   }
   const now = input.now ?? new Date();
@@ -604,15 +611,19 @@ export async function setOperatorSpendCap(input: {
     await requirePlatformAdmin(db, input.actor);
     const existing = await lockAccount(db, input.teamId);
     const before = billingOperatorSnapshot(existing);
+    const spendCapCents =
+      input.spendCapUsdCents === undefined
+        ? requested
+        : spendCapCentsFromUsd(existing, input.spendCapUsdCents, now);
     const restoredState = billingStateAfterOperatorCapRaise(
       existing.planId,
       existing.billingState,
-      input.spendCapCents,
+      spendCapCents,
     );
     const [updated] = await db
       .update(teamBillingAccounts)
       .set({
-        spendCapCents: input.spendCapCents,
+        spendCapCents,
         ...(restoredState ? { billingState: restoredState as typeof existing.billingState } : {}),
         updatedAt: now,
       })
