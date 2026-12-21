@@ -1,18 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import * as agent from '@timeline/shared/agent';
-import { createAnswerEvidenceCollector } from '@timeline/shared/agent/answer-evidence';
 import { bucketAnalyticsCount } from '@timeline/shared/analytics';
-import {
-  askBillingUserMessage,
-  askOperationId,
-  mapAskBillingError,
-  openRouterUsdCostFromFinishEvent,
-  openRouterUsdForCompletedStream,
-  releaseBillingReservation,
-  reserveAskAi,
-  settleAskAiFromOpenRouterUsd,
-} from '@timeline/shared/billing';
+import { askBillingUserMessage } from '@timeline/shared/billing';
 import {
   CHAT_CONTEXT_TRAIL_MAX,
   chatContextPrompt,
@@ -25,7 +15,6 @@ import * as llm from '@timeline/shared/llm';
 import { childLogger } from '@timeline/shared/logger';
 import * as rateLimit from '@timeline/shared/rate-limit';
 import { withTeam } from '@timeline/shared/team-scope';
-import * as time from '@timeline/shared/time';
 import {
   convertToModelMessages,
   createUIMessageStream,
@@ -389,30 +378,7 @@ export async function POST(req: Request): Promise<Response> {
     });
   }
 
-  const team = await scope.timeline.team();
-  const teamName = team?.name ?? active.teamName;
-  const userName = session.user.name ?? session.user.email ?? 'a teammate';
-  const [calendarSettings, currentUser] = await Promise.all([
-    scope.calendar.getCalendarSettings(),
-    scope.timeline.currentUserIdentityContext(),
-  ]);
-  const currentDate = new Date();
-  const presentation = agent.resolveAgentPresentation('web');
-  const baseSystem = agent.buildSystemPrompt({
-    teamName,
-    userName,
-    currentUser,
-    currentDate,
-    presentation,
-    workspaceTime: time.workspaceTimeContext(calendarSettings.defaultTimezone, currentDate),
-  });
   const contextTrail = parseChatContextTrail(parsed.data.contextTrail);
-  if (sessionId && contextTrail.length > 0) {
-    await scope.objects.mergeChatSessionContextTrail(sessionId, contextTrail);
-  }
-  const contextPrompt = dashboardContextPrompt(parsed.data.dashboardContext, contextTrail);
-  const instructions = contextPrompt ? `${baseSystem}\n\n${contextPrompt}` : baseSystem;
-
   const latestQuestion = messageText(latestUserMessage);
   const toolSelection = selectAgentToolGroups({
     question: latestQuestion,
@@ -420,40 +386,52 @@ export async function POST(req: Request): Promise<Response> {
     dashboardContext: parsed.data.dashboardContext,
     contextTrail,
   });
-  const nativeTools = agent.buildAgentTools(scope, {
-    onToolError: reportChatAgentToolError,
-    onApprovalDecision: ({ decision, itemCount, isBulk }) => {
-      trackProductEventBestEffort(
-        { kind: 'user', userId: session.user.id, teamId: active.teamId },
-        'approval_decision_submitted',
-        {
-          decision,
-          itemCountBucket: bucketAnalyticsCount(itemCount),
-          isBulk,
-        },
-      );
+  const prepared = await agent.prepareAgentTurn({
+    scope,
+    deliverySurface: 'web',
+    userName: session.user.name ?? session.user.email ?? 'a teammate',
+    teamNameFallback: active.teamName,
+    tools: {
+      onToolError: reportChatAgentToolError,
+      onApprovalDecision: ({ decision, itemCount, isBulk }) => {
+        trackProductEventBestEffort(
+          { kind: 'user', userId: session.user.id, teamId: active.teamId },
+          'approval_decision_submitted',
+          {
+            decision,
+            itemCountBucket: bucketAnalyticsCount(itemCount),
+            isBulk,
+          },
+        );
+      },
+      allowPinMutations: hasExplicitPinMutationIntent(latestQuestion),
     },
-    allowPinMutations: hasExplicitPinMutationIntent(latestQuestion),
+    selectTools: (nativeTools) =>
+      filterToolSet(nativeTools, selectedNativeToolNames(toolSelection.groups)),
+    billingStages: ['agent.memory_compress', 'agent.title'],
+    onBillingError: (phase, err, billingOperationId) => {
+      log.warn({ err, teamId: active.teamId, billingOperationId }, `chat billing ${phase} failed`);
+    },
   });
-  const nativeToolNames = selectedNativeToolNames(toolSelection.groups);
-  const selectedNativeTools = filterToolSet(nativeTools, nativeToolNames);
+  if (!prepared.ok) {
+    return Response.json({ ok: false, error: 'no_active_team' }, { status: 400 });
+  }
+  const { turn } = prepared;
+  if (sessionId && contextTrail.length > 0) {
+    await scope.objects.mergeChatSessionContextTrail(sessionId, contextTrail);
+  }
+  const contextPrompt = dashboardContextPrompt(parsed.data.dashboardContext, contextTrail);
+  const instructions = contextPrompt
+    ? `${turn.instructions}\n\n${contextPrompt}`
+    : turn.instructions;
+  const selectedNativeToolCount = Object.keys(turn.tools).length;
   const omittedNativeToolCount = Math.max(
     0,
-    Object.keys(nativeTools).length - Object.keys(selectedNativeTools).length,
+    Object.keys(turn.nativeTools).length - selectedNativeToolCount,
   );
-  const toolObservations: agent.AgentToolObservation[] = [];
-  const answerEvidence = createAnswerEvidenceCollector();
-  const observedTools = agent.instrumentAgentTools(
-    selectedNativeTools,
-    (observation) => {
-      toolObservations.push(observation);
-    },
-    answerEvidence.observe,
-  );
-  const toolApproval = agent.userApprovalForTools(observedTools);
   const checkpointedTools = checkpointApprovalTools(
-    observedTools,
-    toolApproval,
+    turn.tools,
+    turn.toolApproval,
     scope,
     approvalClaim,
     expectedRevision,
@@ -468,69 +446,21 @@ export async function POST(req: Request): Promise<Response> {
     })),
   );
   const modelId = llm.resolveAgentModelId();
-  const billingOperationId = askOperationId('web');
-  const reserved = await reserveAskAi(scope.billing, {
-    operationId: billingOperationId,
-    deliverySurface: 'web',
-  });
+  const reserved = await turn.reserveBilling();
   if (!reserved.ok) {
-    const billingError = mapAskBillingError(reserved.code);
-    const status = billingError === 'security_blocked' ? 403 : 402;
+    const status = reserved.error === 'security_blocked' ? 403 : 402;
     return Response.json(
       {
         ok: false,
-        error: billingError,
-        message: askBillingUserMessage(billingError),
+        error: reserved.error,
+        message: askBillingUserMessage(reserved.error),
       },
       { status },
     );
   }
-
-  let openRouterUsd = 0;
-  let streamedOpenRouterUsd = 0;
-  let compressionUsd = 0;
-  let titleUsd = 0;
-  let billingFinalized = false;
-  const applyCompletedStreamCost = (
-    finishEvent?: Parameters<typeof openRouterUsdForCompletedStream>[0]['finishEvent'],
-  ) => {
-    openRouterUsd += openRouterUsdForCompletedStream(
-      finishEvent
-        ? { stepUsd: streamedOpenRouterUsd, finishEvent }
-        : { stepUsd: streamedOpenRouterUsd },
-    );
-    streamedOpenRouterUsd = 0;
-  };
-  const settleChatBilling = async (responseModelId?: string, providerUsageIncomplete = false) => {
-    if (billingFinalized) return;
-    applyCompletedStreamCost();
-    billingFinalized = true;
-    try {
-      await settleAskAiFromOpenRouterUsd(scope.billing, {
-        operationId: billingOperationId,
-        openRouterUsd,
-        deliverySurface: 'web',
-        stage: 'agent.turn',
-        stageUsd: { 'agent.memory_compress': compressionUsd, 'agent.title': titleUsd },
-        ...(providerUsageIncomplete ? { providerUsageIncomplete: true } : {}),
-        ...(responseModelId ? { model: responseModelId } : { model: modelId }),
-      });
-    } catch (err) {
-      log.warn({ err, teamId: active.teamId, billingOperationId }, 'chat billing settle failed');
-      // Keep the reservation so a later settle of the same operation id can
-      // charge completed OpenRouter work. Releasing here restores wallet
-      // headroom while the provider call stays unpaid.
-    }
-  };
-  const releaseChatBilling = async () => {
-    if (billingFinalized) return;
-    billingFinalized = true;
-    await releaseBillingReservation(scope.billing, billingOperationId).catch((err: unknown) => {
-      log.warn({ err, teamId: active.teamId, billingOperationId }, 'chat billing release failed');
-    });
-  };
+  const { billing } = reserved;
   if (req.signal.aborted) {
-    await releaseChatBilling();
+    await billing.release();
     return Response.json({ ok: false, error: 'aborted' }, { status: 499 });
   }
 
@@ -542,12 +472,11 @@ export async function POST(req: Request): Promise<Response> {
       model: () => llm.buildOpenRouterLanguageModel(llm.TIMELINE_MODELS.summarization.id),
     });
   } catch (err) {
-    await releaseChatBilling();
+    await billing.release();
     throw err;
   }
   if (memory.newSummary) {
-    compressionUsd = memory.openRouterUsd;
-    openRouterUsd += compressionUsd;
+    billing.addStageUsd('agent.memory_compress', memory.openRouterUsd);
     log.info(
       {
         teamId: active.teamId,
@@ -564,7 +493,7 @@ export async function POST(req: Request): Promise<Response> {
   // The signal can change while awaiting context compression.
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
   if (req.signal.aborted) {
-    await settleChatBilling();
+    await billing.settle(modelId);
     return Response.json({ ok: false, error: 'aborted' }, { status: 499 });
   }
 
@@ -587,44 +516,29 @@ export async function POST(req: Request): Promise<Response> {
       userId: session.user.id,
       sessionId: sessionId ?? null,
       toolGroups: toolSelection.groups,
-      selectedNativeToolCount: Object.keys(selectedNativeTools).length,
+      selectedNativeToolCount,
       omittedNativeToolCount,
     },
     'chat agent tools selected',
   );
 
   let completionMetadata: Record<string, unknown> = {};
-  const result = llm.streamChat({
+  const result = billing.stream({
     stage: 'agent.turn',
     instructions,
     messages: memory.messages,
     tools: checkpointedTools,
-    ...(toolApproval ? { toolApproval } : {}),
+    ...(turn.toolApproval ? { toolApproval: turn.toolApproval } : {}),
     model: modelId,
     maxSteps: llm.DEFAULT_AGENT_MAX_STEPS,
     // Propagate client disconnects to OpenRouter so we stop paying for
     // tokens nobody will see. Without this, a user navigating away mid-
     // stream still runs the model to completion.
     abortSignal: req.signal,
-    onStepEnd: (step) => {
-      streamedOpenRouterUsd += openRouterUsdCostFromFinishEvent(step);
-    },
-    // Settle only after the SDK has drained completed steps. The HTTP abort
-    // signal can arrive before the final step's usage callback.
-    onAbort: async ({ steps }) => {
-      streamedOpenRouterUsd = Math.max(
-        streamedOpenRouterUsd,
-        steps.reduce((total, step) => total + openRouterUsdCostFromFinishEvent(step), 0),
-      );
-      await settleChatBilling(undefined, true);
-    },
+    onAbort: ({ steps }) => billing.settleAborted(steps, modelId),
     onError: (e) => {
       if (isAiStreamAbort(e.error)) return;
-      if (openRouterUsd + streamedOpenRouterUsd > 0) {
-        void settleChatBilling();
-      } else {
-        void releaseChatBilling();
-      }
+      void billing.settleOrRelease(modelId);
       reportHandledEvent({
         message: 'chat_stream_ai_provider_error',
         surface: 'api',
@@ -638,11 +552,12 @@ export async function POST(req: Request): Promise<Response> {
     },
     onEnd: async (e) => {
       const modelAttribution = llm.streamChatModelAttribution(e, modelId);
-      applyCompletedStreamCost(e);
       if (!req.signal.aborted && shouldTitleSession && sessionId) {
         try {
-          titleUsd = await titleChatSession({ scope, sessionId, titleSourceMessage });
-          openRouterUsd += titleUsd;
+          billing.addStageUsd(
+            'agent.title',
+            await titleChatSession({ scope, sessionId, titleSourceMessage }),
+          );
         } catch (err) {
           log.warn(
             { err, sessionId, teamId: active.teamId, userId: session.user.id },
@@ -651,35 +566,27 @@ export async function POST(req: Request): Promise<Response> {
           reportCaughtError(err, { surface: 'background', operation: 'chat_title_update' });
         }
       }
-      await settleChatBilling(modelAttribution.responseModelId);
+      await billing.settle(modelAttribution.responseModelId || modelId);
       const answerText = 'text' in e && typeof e.text === 'string' ? e.text : '';
       const toolObservability = agent.summarizeAgentToolObservations({
-        observations: toolObservations,
+        observations: turn.toolObservations,
         selection: {
           selectedToolGroups: toolSelection.groups,
           omittedToolGroups: omittedNativeToolGroups(toolSelection.groups),
-          selectedNativeToolCount: Object.keys(selectedNativeTools).length,
+          selectedNativeToolCount,
           omittedNativeToolCount,
         },
       });
-      log.info(
-        {
-          promptVersion: agent.AGENT_PROMPT_VERSION,
-          teamId: active.teamId,
-          userId: session.user.id,
-          sessionId: sessionId ?? null,
-          presentation,
-          ...modelAttribution,
-          rawChars: answerText.length,
-          deliveredChars: answerText.length,
-          removedReferences: 0,
-          truncated: false,
-          usage: e.usage,
-          openRouterUsd,
-          toolObservability,
-        },
-        'chat completion',
-      );
+      turn.logCompletion(log, 'chat completion', {
+        sessionId: sessionId ?? null,
+        ...modelAttribution,
+        rawChars: answerText.length,
+        deliveredChars: answerText.length,
+        removedReferences: 0,
+        truncated: false,
+        usage: e.usage,
+        toolObservability,
+      });
       trackProductEventBestEffort(
         { kind: 'user', userId: session.user.id, teamId: active.teamId },
         'agent_answer_generated',
@@ -713,8 +620,8 @@ export async function POST(req: Request): Promise<Response> {
             originalMessages: uiMessages,
             generateMessageId: randomUUID,
             messageMetadata: ({ part }) =>
-              part.type === 'finish' && answerEvidence.snapshot().length > 0
-                ? { answerEvidence: answerEvidence.snapshot() }
+              part.type === 'finish' && turn.answerEvidence.snapshot().length > 0
+                ? { answerEvidence: turn.answerEvidence.snapshot() }
                 : undefined,
             onEnd: async ({ responseMessage, isContinuation, isAborted, isCancelled }) => {
               if (!responseMessage.id || !responseMessage.parts.length) return;
