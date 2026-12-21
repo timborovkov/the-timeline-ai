@@ -332,6 +332,10 @@ export async function processExtractJob(
     prompt,
     instructions: extract.EXTRACTION_SYSTEM_PROMPT,
     model: modelId,
+    // Extraction JSON plus DeepSeek reasoning share the completion budget.
+    // The 8k structured default truncated production facts mid-object.
+    maxOutputTokens: llm.STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS,
+    reasoningEffort: 'low',
   }).catch(async (error: unknown) => {
     await evaluation.finish(ticket, { ...traceBase, failed: true }).catch(() => undefined);
     throw error;

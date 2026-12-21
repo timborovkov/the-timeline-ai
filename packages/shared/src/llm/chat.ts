@@ -50,6 +50,13 @@ export const DEFAULT_AGENT_MAX_STEPS = 20;
  * and/or batch their prompts rather than raising this default.
  */
 export const DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS = 8_000;
+/**
+ * One retry ceiling when a structured call stops at `finish_reason=length`.
+ * Reasoning tokens share `max_tokens` with visible JSON, so the 8k default can
+ * truncate extraction output even though OpenRouter still returns HTTP 200.
+ * Stay below the 32k reservation that previously caused production 402s.
+ */
+export const STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS = 24_000;
 
 export interface ChatStructuredInput<TSchema extends z.ZodType> {
   schema: TSchema;
@@ -106,6 +113,21 @@ export interface StreamChatModelAttribution {
   requestedModelId: string;
   responseModelId: string;
   fallbackModelIds: string[];
+}
+
+class StructuredOutputLengthError extends Error {
+  readonly usage?: unknown;
+  readonly providerMetadata?: unknown;
+  readonly totalUsage?: unknown;
+  readonly finishReason = 'length' as const;
+
+  constructor(usage?: { usage?: unknown; providerMetadata?: unknown; totalUsage?: unknown }) {
+    super('llm.chatStructured hit the completion token limit');
+    this.name = 'StructuredOutputLengthError';
+    if (usage?.usage !== undefined) this.usage = usage.usage;
+    if (usage?.providerMetadata !== undefined) this.providerMetadata = usage.providerMetadata;
+    if (usage?.totalUsage !== undefined) this.totalUsage = usage.totalUsage;
+  }
 }
 
 class JsonObjectFallbackParseError extends Error {
@@ -239,6 +261,7 @@ function shouldFallbackToJsonObject(err: unknown): boolean {
   const message = errorMessage(err).toLowerCase();
   return (
     hasNoObjectGeneratedError(err) ||
+    isLengthLimitedStructuredFailure(err) ||
     message.includes('json_schema') ||
     message.includes('structured output') ||
     (message.includes('response_format') &&
@@ -284,12 +307,65 @@ function hasJsonObjectFallbackParseError(err: unknown): boolean {
   return false;
 }
 
+function finishReasonFromError(err: unknown): string | undefined {
+  if (NoObjectGeneratedError.isInstance(err) && err.finishReason) return err.finishReason;
+  if (err instanceof StructuredOutputLengthError) return err.finishReason;
+  if (err && typeof err === 'object' && 'finishReason' in err) {
+    const reason = (err as { finishReason?: unknown }).finishReason;
+    if (typeof reason === 'string') return reason;
+  }
+  if (err instanceof AggregateError) {
+    for (const inner of err.errors) {
+      const reason = finishReasonFromError(inner);
+      if (reason) return reason;
+    }
+  }
+  if (err instanceof Error && 'cause' in err) return finishReasonFromError(err.cause);
+  return undefined;
+}
+
+function looksLikeTruncatedJson(text: string | undefined): boolean {
+  if (!text) return false;
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  try {
+    JSON.parse(trimmed);
+    return false;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return /unexpected eof|unterminated string|unexpected end of json/i.test(message);
+  }
+}
+
+function isLengthLimitedStructuredFailure(err: unknown): boolean {
+  if (finishReasonFromError(err) === 'length') return true;
+  if (err instanceof StructuredOutputLengthError) return true;
+  if (NoObjectGeneratedError.isInstance(err) && looksLikeTruncatedJson(err.text)) return true;
+  if (err instanceof JsonObjectFallbackParseError) {
+    return looksLikeTruncatedJsonCause(err.cause) || isLengthLimitedStructuredFailure(err.cause);
+  }
+  if (err instanceof AggregateError) return err.errors.some(isLengthLimitedStructuredFailure);
+  if (err instanceof Error && 'cause' in err) return isLengthLimitedStructuredFailure(err.cause);
+  return false;
+}
+
+function looksLikeTruncatedJsonCause(cause: unknown): boolean {
+  if (!(cause instanceof Error)) return false;
+  return /unexpected eof|unterminated string|unexpected end of json/i.test(cause.message);
+}
+
+function nextStructuredLengthRetryBudget(current: number): number | undefined {
+  if (current >= STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS) return undefined;
+  return STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS;
+}
+
 function shouldFallbackToAlternateModel(err: unknown): boolean {
   const statusCodes = statusCodesFromError(err);
   return (
     hasNoObjectGeneratedError(err) ||
     hasSchemaValidationError(err) ||
     hasJsonObjectFallbackParseError(err) ||
+    isLengthLimitedStructuredFailure(err) ||
     statusCodes.some(isRetryableStatusCode) ||
     hasRetryableProviderMessage(err)
   );
@@ -370,7 +446,7 @@ async function generateStructuredObject<TSchema extends z.ZodType>({
   // the "use generateText with output" deprecation guidance applies to chat
   // surfaces where streaming matters. Revisit once that path is stable.
   // eslint-disable-next-line @typescript-eslint/no-deprecated
-  return generateObject({
+  const result = await generateObject({
     model,
     schema,
     prompt,
@@ -390,6 +466,9 @@ async function generateStructuredObject<TSchema extends z.ZodType>({
       },
     ),
   });
+  // A schema-valid object is usable even if the provider also reported
+  // finish_reason=length. Length retries run only when generation fails.
+  return result;
 }
 
 async function generateJsonObjectFallback<TSchema extends z.ZodType>({
@@ -428,21 +507,22 @@ async function generateJsonObjectFallback<TSchema extends z.ZodType>({
       },
     }),
   });
+  const usage = {
+    usage: result.usage,
+    providerMetadata: result.finalStep.providerMetadata,
+    totalUsage: result.usage,
+  };
   const repair = repairStructuredOutput(schema, normalizeOutput);
   const repaired = await repair({
     text: result.text,
     error: new Error('json_object fallback validation') as never,
   });
   const candidateText = repaired ?? result.text;
-  const usage = {
-    usage: result.usage,
-    providerMetadata: result.finalStep.providerMetadata,
-    totalUsage: result.usage,
-  };
   let parsed: unknown;
   try {
     parsed = JSON.parse(candidateText);
   } catch (err) {
+    if (result.finishReason === 'length') throw new StructuredOutputLengthError(usage);
     throw new JsonObjectFallbackParseError(err, usage);
   }
   try {
@@ -454,6 +534,7 @@ async function generateJsonObjectFallback<TSchema extends z.ZodType>({
       totalUsage: result.usage,
     };
   } catch (err) {
+    if (result.finishReason === 'length') throw new StructuredOutputLengthError(usage);
     throw new JsonObjectFallbackParseError(
       err,
       usage,
@@ -551,8 +632,8 @@ export async function chatStructured<TSchema extends z.ZodType>(
           // A timed-out attempt never reaches the JSON fallback, so the last
           // model's structured attempt may use the whole remaining budget.
           const structured = attempt(lastModel ? 1 : 0.5);
-          try {
-            const result = await generateStructuredObject({
+          const runStructured = (budget: number, abortSignal?: AbortSignal) =>
+            generateStructuredObject({
               schema: input.schema,
               ...(input.normalizeOutput ? { normalizeOutput: input.normalizeOutput } : {}),
               prompt: input.prompt,
@@ -560,10 +641,13 @@ export async function chatStructured<TSchema extends z.ZodType>(
               model,
               modelId: candidateModelId,
               operation: 'chat_structured',
-              maxOutputTokens,
+              maxOutputTokens: budget,
               ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
-              ...(structured.abortSignal ? { abortSignal: structured.abortSignal } : {}),
+              ...(abortSignal ? { abortSignal } : {}),
             });
+          const acceptStructured = (
+            result: Awaited<ReturnType<typeof generateStructuredObject<TSchema>>>,
+          ): ChatStructuredResult<TSchema> => {
             captureFinish(
               openRouterFinishFromAiResult({
                 usage: result.usage,
@@ -573,37 +657,85 @@ export async function chatStructured<TSchema extends z.ZodType>(
             );
             const object: z.infer<TSchema> = input.schema.parse(withoutNulChars(result.object));
             return { object, model: candidateModelId };
+          };
+          try {
+            return acceptStructured(await runStructured(maxOutputTokens, structured.abortSignal));
           } catch (err) {
             if (isBillingAdmissionError(err)) throw err;
             captureFinish(openRouterFinishFromCaughtError(err));
             if (structured.timedOut()) return fail(new StructuredAttemptTimeoutError(err));
-            if (deps.model || !shouldFallbackToJsonObject(err)) return fail(err);
+            let structuredError = err;
+            let completionBudget = maxOutputTokens;
+            const lengthRetryBudget = isLengthLimitedStructuredFailure(err)
+              ? nextStructuredLengthRetryBudget(maxOutputTokens)
+              : undefined;
+            if (lengthRetryBudget !== undefined) {
+              const lengthRetry = attempt(lastModel ? 1 : 0.5);
+              try {
+                return acceptStructured(
+                  await runStructured(lengthRetryBudget, lengthRetry.abortSignal),
+                );
+              } catch (retryErr) {
+                if (isBillingAdmissionError(retryErr)) throw retryErr;
+                captureFinish(openRouterFinishFromCaughtError(retryErr));
+                if (lengthRetry.timedOut())
+                  return fail(new StructuredAttemptTimeoutError(retryErr));
+                structuredError = retryErr;
+                completionBudget = lengthRetryBudget;
+              }
+            }
+            if (deps.model || !shouldFallbackToJsonObject(structuredError))
+              return fail(structuredError);
             const unstructured = attempt(lastModel ? 1 : 0.5);
             const fallbackModel = buildOpenRouterLanguageModel(candidateModelId, deps, {
               supportsStructuredOutputs: false,
             });
-            const result = await generateJsonObjectFallback({
-              schema: input.schema,
-              ...(input.normalizeOutput ? { normalizeOutput: input.normalizeOutput } : {}),
-              prompt: input.prompt,
-              instructions: structuredOutputFallbackSystem(input.schema, input.instructions),
-              model: fallbackModel,
-              modelId: candidateModelId,
-              maxOutputTokens,
-              ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
-              ...(unstructured.abortSignal ? { abortSignal: unstructured.abortSignal } : {}),
-            }).catch((fallbackErr: unknown) => {
-              if (isBillingAdmissionError(fallbackErr)) throw fallbackErr;
-              captureFinish(openRouterFinishFromCaughtError(fallbackErr));
-              if (unstructured.timedOut())
-                return fail(new StructuredAttemptTimeoutError(fallbackErr));
-              return fail(
-                new AggregateError(
-                  [err, fallbackErr],
-                  'llm.chatStructured failed with json_schema and json_object response formats',
-                ),
-              );
-            });
+            const runJsonObject = (budget: number, abortSignal?: AbortSignal) =>
+              generateJsonObjectFallback({
+                schema: input.schema,
+                ...(input.normalizeOutput ? { normalizeOutput: input.normalizeOutput } : {}),
+                prompt: input.prompt,
+                instructions: structuredOutputFallbackSystem(input.schema, input.instructions),
+                model: fallbackModel,
+                modelId: candidateModelId,
+                maxOutputTokens: budget,
+                ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
+                ...(abortSignal ? { abortSignal } : {}),
+              });
+            const result = await runJsonObject(completionBudget, unstructured.abortSignal).catch(
+              async (fallbackErr: unknown) => {
+                if (isBillingAdmissionError(fallbackErr)) throw fallbackErr;
+                captureFinish(openRouterFinishFromCaughtError(fallbackErr));
+                if (unstructured.timedOut())
+                  return fail(new StructuredAttemptTimeoutError(fallbackErr));
+                const jsonLengthRetryBudget = isLengthLimitedStructuredFailure(fallbackErr)
+                  ? nextStructuredLengthRetryBudget(completionBudget)
+                  : undefined;
+                if (jsonLengthRetryBudget !== undefined) {
+                  const jsonLengthRetry = attempt(lastModel ? 1 : 0.5);
+                  try {
+                    return await runJsonObject(jsonLengthRetryBudget, jsonLengthRetry.abortSignal);
+                  } catch (retryErr: unknown) {
+                    if (isBillingAdmissionError(retryErr)) throw retryErr;
+                    captureFinish(openRouterFinishFromCaughtError(retryErr));
+                    if (jsonLengthRetry.timedOut())
+                      return fail(new StructuredAttemptTimeoutError(retryErr));
+                    return fail(
+                      new AggregateError(
+                        [structuredError, fallbackErr, retryErr],
+                        'llm.chatStructured failed with json_schema and json_object response formats',
+                      ),
+                    );
+                  }
+                }
+                return fail(
+                  new AggregateError(
+                    [structuredError, fallbackErr],
+                    'llm.chatStructured failed with json_schema and json_object response formats',
+                  ),
+                );
+              },
+            );
             captureFinish(
               openRouterFinishFromAiResult({
                 usage: result.usage,
