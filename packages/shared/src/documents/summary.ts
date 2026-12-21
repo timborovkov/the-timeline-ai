@@ -56,6 +56,7 @@ export async function generateDocumentSummary(
   );
   const structured = deps.chatStructured ?? chatStructured;
   const result = await structured({
+    stage: 'document.summary',
     schema: documentSummarySchema,
     model: TIMELINE_MODELS.summarization.id,
     instructions: INSTRUCTIONS,
