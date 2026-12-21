@@ -2,7 +2,6 @@
 
 import type { PinTargetRef } from '@timeline/shared/pins';
 import { Pin } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import { pinControlLabel, pinNotifyCopy } from '@/components/pins/pin-copy';
@@ -52,7 +51,6 @@ function PinMenuItemControl({
 }) {
   const [pinned, setPinned] = useState(initialPinned);
   const [pending, setPending] = useState(false);
-  const router = useRouter();
   const action = pinControlLabel(pinned);
   const pendingLabel = pinControlLabel(pinned, true);
   return (
@@ -80,7 +78,6 @@ function PinMenuItemControl({
               onOptimisticPinnedChange?.(previous);
               onPinnedChange?.(previous);
               const result = await mutatePin(target, previous);
-              if (!result.error) router.refresh();
               return result;
             },
             success: pinNotifyCopy(previous).success,
@@ -92,7 +89,6 @@ function PinMenuItemControl({
               onOptimisticPinnedChange?.(previous);
             } else {
               onPinnedChange?.(next);
-              router.refresh();
             }
           })
           .catch(() => {
