@@ -2,8 +2,8 @@
 
 Canonical engine narrative:
 [`docs/relational-memory.md`](../relational-memory.md). This ADR records the
-pack-builder decision. Pack rollout gates live in
-[engine rollout contract](../relational-memory.md#evidence-packs).
+pack-builder decision. Current pack behavior lives in
+[evidence packs](../relational-memory.md#evidence-packs).
 
 ## Status
 
@@ -226,7 +226,7 @@ identifiers, or provider payloads.
 
 ### Rollout
 
-Promotion gates and rollback thresholds have one owner: [evidence rollout](../relational-memory.md#evidence-packs).
+Packs are no longer staged: every proposal source builds one. Current behavior has one owner: [evidence packs](../relational-memory.md#evidence-packs).
 
 ## Consequences
 

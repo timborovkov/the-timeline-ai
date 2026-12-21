@@ -186,7 +186,7 @@ export const humanExtractionSchemaCited = z.object({
  */
 export const SUGGESTION_EXTRACTION_MAX_OUTPUT_TOKENS = 24_000;
 
-/** Bound hung OpenRouter calls so event-local messy fallback can still mint. */
+/** Bound hung OpenRouter calls so the job fails into its retry policy instead of hanging. */
 export const SUGGESTION_EXTRACTION_TIMEOUT_MS = 150_000;
 
 /**
