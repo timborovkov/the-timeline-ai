@@ -7,6 +7,7 @@ import {
   timelineMomentPresentationEligibility,
   buildTimelineMomentPresentationPrompt,
   timelineMomentPresentationSuggestionSchema,
+  normalizeTimelineMomentPresentationOutput,
   isWeakGeneratedTitle,
   type TimelineMomentPresentationResult,
 } from '#src/timeline-moments/presentation-contract.js';
@@ -40,6 +41,7 @@ export async function generateTimelineMomentPresentation(
   const chatStructured = options.chatStructured ?? defaultChatStructured;
   const result = await chatStructured({
     schema: timelineMomentPresentationSuggestionSchema,
+    normalizeOutput: normalizeTimelineMomentPresentationOutput,
     instructions: prompt.instructions,
     prompt: prompt.prompt,
     model,
