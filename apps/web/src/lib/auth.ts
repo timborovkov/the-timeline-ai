@@ -11,17 +11,28 @@ import { cache } from 'react';
 
 import { auth as baseAuth } from '@/lib/auth-base';
 import { db } from '@/lib/db';
+import {
+  type SessionAccountState,
+  sessionAccountState,
+  withSessionAccountStates,
+} from '@/lib/session-version';
 export { handlers, signIn, updateSession, hasGitHubAuth, hasGoogleAuth } from '@/lib/auth-base';
 
 export const realAuth = baseAuth;
 export const getRequestIdentity = cache(async () => {
   initializeOperatorRequestContext();
-  const session = await baseAuth();
+  const accountStates = new Map<string, SessionAccountState>();
+  const session = await withSessionAccountStates(() => baseAuth(), accountStates);
   if (!session?.user) return { session: null, impersonation: null };
-  const [user] = await db
-    .select({ suspendedAt: users.suspendedAt })
-    .from(users)
-    .where(eq(users.id, session.user.id));
+  // Session validation reads the suspension with the version; query only if it did not run.
+  const user =
+    sessionAccountState(session.user.id, accountStates) ??
+    (
+      await db
+        .select({ suspendedAt: users.suspendedAt })
+        .from(users)
+        .where(eq(users.id, session.user.id))
+    )[0];
   if (!user || user.suspendedAt) return { session: null, impersonation: null };
   const path = (await headers()).get('x-timeline-path') ?? '';
   if (path.startsWith('/app/admin') || path.startsWith('/api/platform-admin'))
