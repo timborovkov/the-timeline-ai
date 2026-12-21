@@ -12,6 +12,7 @@ import {
   DOCUMENT_EXTRACT_SNAPSHOT_PREFIX,
   documentExtractSnapshotName,
   ensureDocumentExtractSnapshot,
+  ensureDocumentExtractSnapshotActive,
   hashDocumentExtractSandbox,
   pruneDocumentExtractSnapshots,
   resolveDocumentExtractSnapshotName,
@@ -89,7 +90,7 @@ describe('ensureDocumentExtractSnapshot', () => {
       'requirements.txt': 'x\n',
       'extract_anydoc.py': 'x\n',
     });
-    const get = vi.fn().mockResolvedValue({ name: 'exists' });
+    const get = vi.fn().mockResolvedValue({ name: 'exists', state: 'active' });
     const create = vi.fn();
     const deleteFn = vi.fn();
     const daytona = {
@@ -105,6 +106,139 @@ describe('ensureDocumentExtractSnapshot', () => {
     expect(result.name).toBe(documentExtractSnapshotName(result.contentHash));
     expect(create).not.toHaveBeenCalled();
     expect(deleteFn).not.toHaveBeenCalled();
+  });
+
+  it('reactivates an existing inactive snapshot before reporting it ready', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'doc-extract-snap-'));
+    await writeSandbox(dir, {
+      'requirements.txt': 'x\n',
+      'extract_anydoc.py': 'x\n',
+    });
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce({ name: 'snap', state: 'inactive' })
+      .mockResolvedValueOnce({ name: 'snap', state: 'pending' })
+      .mockResolvedValueOnce({ name: 'snap', state: 'active' });
+    const activate = vi.fn().mockResolvedValue({ name: 'snap', state: 'pending' });
+    const create = vi.fn();
+    const daytona = { snapshot: { get, create, activate, delete: vi.fn() } };
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void) => {
+      fn();
+      return 0;
+    }) as never);
+
+    const result = await ensureDocumentExtractSnapshot({
+      sandboxDir: dir,
+      daytona: daytona as never,
+    });
+
+    expect(result.created).toBe(false);
+    expect(activate).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('fails when a reactivated snapshot ends in an error state', async () => {
+    const get = vi.fn().mockResolvedValue({ name: 'snap', state: 'error' });
+    const activate = vi.fn().mockResolvedValue({});
+    const daytona = { snapshot: { get, activate } };
+
+    await expect(
+      ensureDocumentExtractSnapshotActive(
+        daytona as never,
+        { name: 'snap', state: 'inactive' } as never,
+      ),
+    ).rejects.toThrow('entered state error');
+  });
+
+  it('tolerates a failed activation only when asked to', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'doc-extract-snap-'));
+    await writeSandbox(dir, {
+      'requirements.txt': 'x\n',
+      'extract_anydoc.py': 'x\n',
+    });
+    const get = vi.fn().mockResolvedValue({ name: 'snap', state: 'inactive' });
+    const activate = vi.fn().mockRejectedValue(new Error('forbidden'));
+    const create = vi.fn();
+    const daytona = { snapshot: { get, create, activate, delete: vi.fn() } };
+
+    const result = await ensureDocumentExtractSnapshot({
+      sandboxDir: dir,
+      daytona: daytona as never,
+      tolerateActivationFailure: true,
+    });
+
+    expect(result.created).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+    await expect(
+      ensureDocumentExtractSnapshot({ sandboxDir: dir, daytona: daytona as never }),
+    ).rejects.toThrow('forbidden');
+  });
+
+  it('shares one activation between concurrent callers', async () => {
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce({ name: 'snap', state: 'inactive' })
+      .mockResolvedValueOnce({ name: 'snap', state: 'active' });
+    const activate = vi.fn().mockResolvedValue({});
+    const daytona = { snapshot: { get, activate } };
+
+    const results = await Promise.all([
+      ensureDocumentExtractSnapshotActive(daytona as never, 'snap', { pollMs: 0 }),
+      ensureDocumentExtractSnapshotActive(daytona as never, 'snap', { pollMs: 0 }),
+    ]);
+
+    expect(results).toEqual([true, true]);
+    expect(activate).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits out an activation another process already started', async () => {
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce({ name: 'snap', state: 'pending' })
+      .mockResolvedValueOnce({ name: 'snap', state: 'pulling' })
+      .mockResolvedValueOnce({ name: 'snap', state: 'active' });
+    const activate = vi.fn();
+    const daytona = { snapshot: { get, activate } };
+
+    const result = await ensureDocumentExtractSnapshotActive(daytona as never, 'snap', {
+      pollMs: 0,
+    });
+
+    expect(result).toBe(true);
+    expect(activate).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps waiting when activate is rejected because another process got there first', async () => {
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce({ name: 'snap', state: 'pending' })
+      .mockResolvedValueOnce({ name: 'snap', state: 'active' });
+    const activate = vi.fn().mockRejectedValue(new Error('snapshot is not inactive'));
+    const daytona = { snapshot: { get, activate } };
+
+    const result = await ensureDocumentExtractSnapshotActive(
+      daytona as never,
+      { name: 'snap', state: 'inactive' } as never,
+      { pollMs: 0 },
+    );
+
+    expect(result).toBe(true);
+  });
+
+  it('rethrows an activate failure while the snapshot is still inactive', async () => {
+    const get = vi.fn().mockResolvedValue({ name: 'snap', state: 'inactive' });
+    const activate = vi.fn().mockRejectedValue(new Error('quota exceeded'));
+    const daytona = { snapshot: { get, activate } };
+
+    await expect(
+      ensureDocumentExtractSnapshotActive(
+        daytona as never,
+        { name: 'snap', state: 'inactive' } as never,
+        { pollMs: 0 },
+      ),
+    ).rejects.toThrow('quota exceeded');
   });
 
   it('creates when missing', async () => {

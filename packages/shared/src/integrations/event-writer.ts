@@ -17,7 +17,7 @@ import {
 } from '@timeline/db';
 import type { EventVisibility } from '@timeline/db/contracts/workspace-access';
 import { isBoardImportProvider } from '@timeline/db/integration-providers';
-import { and, asc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 
 import {
   reconcileArtifactEvidence,
@@ -972,6 +972,21 @@ export async function flushDeferredAcceptedSourceEnrichment(db: Db, limit = 50):
   // and then has its extraction, embedding and proposals refused. It stays
   // deferred, untouched, and is released on the first flush after usage returns.
   const usage = createCostBearingPauseReader(db);
+  const refusedTeamIds = new Set<string>();
+  // Billing accepts an operation it already settled before it checks capacity,
+  // so a refused workspace's already-metered rows (metered, then a release step
+  // failed) are still retried in this flush.
+  // Drizzle leaves selected columns unqualified, which inside this subquery
+  // would resolve to the ledger's own columns, so both tables are named outright.
+  const alreadyMetered = sql<boolean>`EXISTS (
+    SELECT 1 FROM "billing_usage_ledger"
+    WHERE "billing_usage_ledger"."team_id" = "raw_events"."team_id"
+      AND "billing_usage_ledger"."operation_id" = CASE
+        WHEN "raw_events"."source" = 'meeting' AND COALESCE("raw_events"."source_metadata" ->> 'meeting_id', '') <> ''
+          THEN 'accepted_source:meeting:' || ("raw_events"."source_metadata" ->> 'meeting_id')
+        ELSE 'accepted_source:' || "raw_events"."id"::text
+      END
+  )`;
   while (flushed < limit && scanned < maxScan) {
     const paused = usage.pausedTeamIds();
     const rows = await db
@@ -981,6 +996,7 @@ export async function flushDeferredAcceptedSourceEnrichment(db: Db, limit = 50):
         source: rawEvents.source,
         contentText: rawEvents.contentText,
         sourceMetadata: rawEvents.sourceMetadata,
+        alreadyMetered,
       })
       .from(rawEvents)
       .where(
@@ -990,6 +1006,9 @@ export async function flushDeferredAcceptedSourceEnrichment(db: Db, limit = 50):
           sql`${rawEvents.sourceMetadata}->>'billing_enrichment_deferred' = 'true'`,
           sql`COALESCE(${rawEvents.sourceMetadata}->>'deleted', 'false') <> 'true'`,
           paused.length > 0 ? notInArray(rawEvents.teamId, paused) : undefined,
+          refusedTeamIds.size > 0
+            ? or(notInArray(rawEvents.teamId, [...refusedTeamIds]), alreadyMetered)
+            : undefined,
         ),
       )
       .orderBy(
@@ -1003,6 +1022,10 @@ export async function flushDeferredAcceptedSourceEnrichment(db: Db, limit = 50):
       scanned += 1;
       if (await usage.isPaused(row.teamId)) {
         // The next page leaves this workspace out.
+        progressed = true;
+        continue;
+      }
+      if (refusedTeamIds.has(row.teamId) && !row.alreadyMetered) {
         progressed = true;
         continue;
       }
@@ -1029,6 +1052,10 @@ export async function flushDeferredAcceptedSourceEnrichment(db: Db, limit = 50):
             sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${stamp}::jsonb`,
           })
           .where(eq(rawEvents.id, row.id));
+        // Metering refuses new operations for the whole workspace, so its other
+        // unmetered rows would be refused too. Leave them for the next flush.
+        refusedTeamIds.add(row.teamId);
+        progressed = true;
         continue;
       }
       const jobs = [
@@ -1428,6 +1455,8 @@ async function loadRawEventIdsByDedupKey(
     .where(
       and(
         eq(rawEvents.teamId, teamId),
+        // Restates the predicate of the partial unique index so Postgres can use it.
+        sql`${rawEvents.sourceMetadata} ? 'dedup_key'`,
         inArray(sql<string>`${rawEvents.sourceMetadata} ->> 'dedup_key'`, keys),
         sql`COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'`,
       ),

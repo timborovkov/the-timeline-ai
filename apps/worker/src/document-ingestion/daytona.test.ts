@@ -3,6 +3,8 @@ import { vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 const fakes = vi.hoisted(() => ({
   create: vi.fn(),
+  snapshotGet: vi.fn(),
+  snapshotActivate: vi.fn(),
   delete: vi.fn(),
   uploadFile: vi.fn(),
   downloadFile: vi.fn(),
@@ -15,6 +17,10 @@ await vi.mock(
   async () => ({
     ...(await import('@daytonaio/sdk')),
     Daytona: class {
+      snapshot = {
+        get: (...args: unknown[]) => fakes.snapshotGet(...args) as Promise<unknown>,
+        activate: (...args: unknown[]) => fakes.snapshotActivate(...args) as Promise<unknown>,
+      };
       create(...args: unknown[]): Promise<unknown> {
         return fakes.create(...args) as Promise<unknown>;
       }
@@ -217,6 +223,77 @@ describe('extractPdfInDaytonaSandbox', () => {
     expect(result.sparse).toBe(true);
     expect(result.pageImages).toEqual([]);
     expect(fakes.delete).toHaveBeenCalled();
+  });
+
+  it('reactivates an inactive snapshot and retries sandbox creation once', async () => {
+    const sandbox = (await fakes.create()) as unknown;
+    fakes.create
+      .mockReset()
+      .mockRejectedValueOnce(new Error('Snapshot timeline-document-extract-testpin is inactive'))
+      .mockResolvedValueOnce(sandbox);
+    fakes.snapshotGet
+      .mockResolvedValueOnce({ name: 'timeline-document-extract-testpin', state: 'inactive' })
+      .mockResolvedValueOnce({ name: 'timeline-document-extract-testpin', state: 'active' });
+    fakes.snapshotActivate.mockResolvedValue({});
+    fakes.executeCommand
+      .mockResolvedValueOnce({ exitCode: 0, result: 'ok' })
+      .mockResolvedValueOnce({
+        exitCode: 0,
+        result: JSON.stringify({
+          ok: true,
+          method: 'text',
+          text: 'hello',
+          pageCount: 1,
+          sparse: false,
+          pageImagePaths: [],
+          error: null,
+        }),
+      });
+
+    const result = await extractPdfInDaytonaSandbox(Buffer.from('%PDF'));
+
+    expect(fakes.snapshotActivate).toHaveBeenCalledTimes(1);
+    expect(fakes.create).toHaveBeenCalledTimes(2);
+    expect(result.text).toBe('hello');
+  });
+
+  it('lets concurrent jobs share one reactivation of an inactive snapshot', async () => {
+    const sandbox = (await fakes.create()) as unknown;
+    const inactive = new Error('Snapshot timeline-document-extract-testpin is inactive');
+    fakes.create
+      .mockReset()
+      .mockRejectedValueOnce(inactive)
+      .mockRejectedValueOnce(inactive)
+      .mockResolvedValue(sandbox);
+    fakes.snapshotGet
+      .mockReset()
+      .mockResolvedValueOnce({ name: 'timeline-document-extract-testpin', state: 'inactive' })
+      .mockResolvedValue({ name: 'timeline-document-extract-testpin', state: 'active' });
+    fakes.snapshotActivate.mockReset().mockResolvedValue({});
+    const okResult = {
+      exitCode: 0,
+      result: JSON.stringify({
+        ok: true,
+        method: 'text',
+        text: 'hello',
+        pageCount: 1,
+        sparse: false,
+        pageImagePaths: [],
+        error: null,
+      }),
+    };
+    fakes.executeCommand.mockImplementation((command: string) =>
+      Promise.resolve(command.startsWith('mkdir') ? { exitCode: 0, result: 'ok' } : okResult),
+    );
+
+    const results = await Promise.all([
+      extractPdfInDaytonaSandbox(Buffer.from('%PDF')),
+      extractPdfInDaytonaSandbox(Buffer.from('%PDF')),
+    ]);
+
+    expect(results.map((result) => result.text)).toEqual(['hello', 'hello']);
+    expect(fakes.snapshotActivate).toHaveBeenCalledTimes(1);
+    expect(fakes.create).toHaveBeenCalledTimes(4);
   });
 
   it('throws when the extract command exits non-zero without JSON', async () => {

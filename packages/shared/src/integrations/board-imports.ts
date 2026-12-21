@@ -1065,6 +1065,85 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
     for (const effect of effects) await effect();
     return result;
   }
+  async function activeIntegration(query: Db, integrationId: string) {
+    const [integration] = await query
+      .select()
+      .from(integrations)
+      .where(
+        and(
+          eq(integrations.teamId, teamId),
+          eq(integrations.id, integrationId),
+          eq(integrations.enabled, true),
+        ),
+      )
+      .for('share');
+    return integration?.externalAccountId
+      ? { ...integration, externalAccountId: integration.externalAccountId }
+      : null;
+  }
+  async function destinationReady(query: Db, rule: Rule, lock?: 'share') {
+    const boardQuery = query
+      .select()
+      .from(boards)
+      .where(
+        and(
+          eq(boards.teamId, teamId),
+          eq(boards.id, rule.boardId),
+          isNull(boards.archivedAt),
+          or(eq(boards.isShared, true), eq(boards.createdBy, userId)),
+        ),
+      );
+    const [destination] = await (lock ? boardQuery.for(lock) : boardQuery);
+    if (!destination) return false;
+    const allowedType = boardImportDefinition(rule.provider)?.flow === 'pipeline' ? 'deal' : 'task';
+    if (!boardAcceptsObjectType(destination, allowedType)) return false;
+    if (!rule.projectId) return true;
+    const projectQuery = query
+      .select({ id: entities.id })
+      .from(entities)
+      .where(
+        and(
+          eq(entities.teamId, teamId),
+          eq(entities.id, rule.projectId),
+          eq(entities.type, 'project'),
+          isNull(entities.archivedAt),
+          isNull(entities.mergedIntoId),
+        ),
+      );
+    const [project] = await (lock ? projectQuery.for(lock) : projectQuery);
+    return Boolean(project);
+  }
+  // GitHub is asked for closing references before any transaction opens, so a slow
+  // response never holds the board import locks. Results are keyed by record.
+  async function fetchClosingIssues(
+    integrationId: string,
+    ruleId: string,
+    records: ImportRecord[],
+  ) {
+    const prs = records.filter((r) => r.kind === 'pr' && !r.closingIssues);
+    const resolved = new Map<ImportRecord, string[]>();
+    if (!prs.length) return resolved;
+    const links = await db
+      .select()
+      .from(boardImportLinks)
+      .where(
+        and(
+          eq(boardImportLinks.teamId, teamId),
+          eq(boardImportLinks.ruleId, ruleId),
+          inArray(
+            boardImportLinks.recordKey,
+            prs.map((r) => r.key),
+          ),
+        ),
+      );
+    const copies = prs.map((record) => ({ ...record }));
+    await resolveMergedWork(db, integrationId, copies, links);
+    copies.forEach((copy, i) => {
+      const record = prs[i];
+      if (record && copy.closingIssues) resolved.set(record, copy.closingIssues);
+    });
+    return resolved;
+  }
   return {
     async handledEvents(eventIds: string[]) {
       await core.requireMembership();
@@ -1259,19 +1338,9 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
       if (!eventIds.length) return [];
       // Discover rule owners before entering each authorized transaction. Worker calls this
       // with the rule author's real principal and never inherits the connection owner's role.
-      return transaction(async (query, txCore) => {
-        const [integration] = await query
-          .select()
-          .from(integrations)
-          .where(
-            and(
-              eq(integrations.teamId, teamId),
-              eq(integrations.id, integrationId),
-              eq(integrations.enabled, true),
-            ),
-          )
-          .for('share');
-        if (!integration?.externalAccountId) return [];
+      const planned = await transaction(async (query) => {
+        const integration = await activeIntegration(query, integrationId);
+        if (!integration) return null;
         const rules = await query
           .select()
           .from(boardImportRules)
@@ -1283,8 +1352,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
               eq(boardImportRules.externalAccountId, integration.externalAccountId),
               eq(boardImportRules.provider, integration.provider),
             ),
-          )
-          .for('update');
+          );
         const events = await query
           .select({
             id: rawEvents.id,
@@ -1302,8 +1370,7 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
               sql`${rawEvents.sourceMetadata}->>'integration_id'=${integrationId} and ${rawEvents.sourceMetadata}->>'provider'=${integration.provider}`,
             ),
           )
-          .orderBy(rawEvents.occurredAt)
-          .for('share');
+          .orderBy(rawEvents.occurredAt);
         const managed = new Set<string>();
         const authorized = rules.length
           ? await boardImportSources(query, teamId, { integrationId })
@@ -1353,78 +1420,17 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
               );
           }
         }
+        const work: { rule: Rule; records: ImportRecord[] }[] = [];
         for (const rule of rules) {
-          const config = {
-            integrationId,
-            resource: rule.resourceId,
-            boardId: rule.boardId,
-            projectId: rule.projectId,
-            issues: rule.importIssues,
-            merges: rule.mergedPrs,
-            history: false,
-            stageLanes: rule.stageLanes,
-          };
-
           if (!authorized.some((s) => s.resource === rule.resourceId && isBoardImportSource(s)))
             continue;
-          const [destination] = await query
-            .select()
-            .from(boards)
-            .where(
-              and(
-                eq(boards.teamId, teamId),
-                eq(boards.id, rule.boardId),
-                isNull(boards.archivedAt),
-                or(eq(boards.isShared, true), eq(boards.createdBy, userId)),
-              ),
-            )
-            .for('share');
-          if (!destination) continue;
-          const allowedType =
-            boardImportDefinition(rule.provider)?.flow === 'pipeline' ? 'deal' : 'task';
-          if (!boardAcceptsObjectType(destination, allowedType)) continue;
-          if (rule.projectId) {
-            const [project] = await query
-              .select({ id: entities.id })
-              .from(entities)
-              .where(
-                and(
-                  eq(entities.teamId, teamId),
-                  eq(entities.id, rule.projectId),
-                  eq(entities.type, 'project'),
-                  isNull(entities.archivedAt),
-                  isNull(entities.mergedIntoId),
-                ),
-              )
-              .for('share');
-            if (!project) continue;
-          }
-          const lanes = await query
-            .select({ id: boardLanes.id })
-            .from(boardLanes)
-            .where(
-              and(
-                eq(boardLanes.teamId, teamId),
-                eq(boardLanes.boardId, rule.boardId),
-                isNull(boardLanes.archivedAt),
-              ),
-            );
-          const activeLanes = new Set(lanes.map((l) => l.id));
-          rule.stageLanes = Object.fromEntries(
-            Object.entries(rule.stageLanes).filter(([, lane]) => activeLanes.has(lane)),
-          );
-          const links = await query
-            .select()
-            .from(boardImportLinks)
-            .where(and(eq(boardImportLinks.teamId, teamId), eq(boardImportLinks.ruleId, rule.id)))
-            .for('update');
+          if (!(await destinationReady(query, rule))) continue;
           if (integration.provider === 'linear') {
             for (const record of delivered) {
               if (record.resource === rule.resourceId) managed.add(record.eventId);
             }
           }
-          const eventRecords = current;
-          const availableKeys = eventRecords
+          const availableKeys = current
             .filter(
               (r) => r.resource === rule.resourceId && (r.kind === 'issue' || r.kind === 'company'),
             )
@@ -1450,24 +1456,105 @@ export function createBoardImportScope(db: Db, core: TeamScopeCore) {
                   ),
                 )
             : [];
-          const records = [...eventRecords, ...pending.flatMap(recordsForImport)];
+          const records = [...current, ...pending.flatMap(recordsForImport)].filter(
+            (record) => record.resource === rule.resourceId && eligible(record, rule),
+          );
           records.sort(
             (a, b) =>
               Number(a.kind === 'pr' || a.kind === 'deal') -
                 Number(b.kind === 'pr' || b.kind === 'deal') ||
               a.sourceAt.getTime() - b.sourceAt.getTime(),
           );
-          for (const record of records) {
-            if (record.resource !== config.resource) continue;
-            if (!eligible(record, rule)) continue;
-            managed.add(record.eventId);
-            await resolveMergedWork(query, integrationId, [record], links);
-            const [entry] = await previewRows(query, [record], rule, links);
-            if (entry) await apply(query, txCore, rule, record, entry, links);
-          }
+          for (const record of records) managed.add(record.eventId);
+          if (records.length) work.push({ rule, records });
         }
-        return [...managed];
+        return { managed, work };
       });
+      if (!planned) return [];
+      // Each record commits on its own. A sync batch can touch many cards, and one
+      // transaction for all of them held the destination project and every card it
+      // created locked until the last record finished, stalling suggestion acceptance.
+      for (const { rule, records } of planned.work) {
+        const closingIssues = await fetchClosingIssues(integrationId, rule.id, records);
+        for (const record of records) {
+          await transaction(async (query, txCore) => {
+            const integration = await activeIntegration(query, integrationId);
+            if (!integration) return;
+            const [current] = await query
+              .select()
+              .from(boardImportRules)
+              .where(
+                and(
+                  eq(boardImportRules.teamId, teamId),
+                  eq(boardImportRules.id, rule.id),
+                  isNull(boardImportRules.retiredAt),
+                  eq(boardImportRules.authorizedBy, userId),
+                  eq(boardImportRules.externalAccountId, integration.externalAccountId),
+                  eq(boardImportRules.provider, integration.provider),
+                ),
+              )
+              .for('update');
+            if (!current || !eligible(record, current)) return;
+            const sources = await boardImportSources(query, teamId, { integrationId });
+            if (!sources.some((s) => s.resource === current.resourceId && isBoardImportSource(s)))
+              return;
+            if (!(await destinationReady(query, current, 'share'))) return;
+            const [event] = await query
+              .select({ id: rawEvents.id })
+              .from(rawEvents)
+              .where(
+                and(
+                  eq(rawEvents.teamId, teamId),
+                  eq(rawEvents.id, record.eventId),
+                  eq(rawEvents.visibility, 'team'),
+                  rawEventIsActive(),
+                ),
+              )
+              .for('share');
+            if (!event) return;
+            const lanes = await query
+              .select({ id: boardLanes.id })
+              .from(boardLanes)
+              .where(
+                and(
+                  eq(boardLanes.teamId, teamId),
+                  eq(boardLanes.boardId, current.boardId),
+                  isNull(boardLanes.archivedAt),
+                ),
+              );
+            const activeLanes = new Set(lanes.map((l) => l.id));
+            current.stageLanes = Object.fromEntries(
+              Object.entries(current.stageLanes).filter(([, lane]) => activeLanes.has(lane)),
+            );
+            const resolved = closingIssues.get(record);
+            const keys = [
+              record.key,
+              ...record.companies,
+              ...(resolved ?? record.closingIssues ?? []),
+            ];
+            // Preview and apply only look links up by these record keys.
+            const links = await query
+              .select()
+              .from(boardImportLinks)
+              .where(
+                and(
+                  eq(boardImportLinks.teamId, teamId),
+                  eq(boardImportLinks.ruleId, current.id),
+                  inArray(boardImportLinks.recordKey, keys),
+                ),
+              )
+              .for('update');
+            // GitHub is only asked about PRs that have no link yet.
+            const pr =
+              resolved && !links.some((l) => l.recordKey === record.key)
+                ? { ...record, closingIssues: resolved }
+                : record;
+            const [entry] = await previewRows(query, [pr], current, links);
+            if (entry) await apply(query, txCore, current, pr, entry, links);
+          });
+        }
+      }
+      return [...planned.managed];
     },
     async unlink(id: string) {
       await transaction(async (query) => {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
   billingMemberDayLedger,
+  billingReservationSettlementPending,
   billingOperatorAudit,
   billingUsageCounters,
   billingUsageLedger,
@@ -564,9 +565,14 @@ export async function meterEmailUnits(input: {
   return settleEmailUnits(input);
 }
 
+// Postgres jsonb rejects U+0000, and models occasionally emit it. Without
+// stripping, the post-call metadata patch fails after the provider was paid.
 function jsonSafeProviderValue(value: unknown): unknown {
   try {
-    return JSON.parse(JSON.stringify(value)) as unknown;
+    const json = JSON.stringify(value, (_key, item: unknown) =>
+      typeof item === 'string' ? item.replaceAll('\u0000', '') : item,
+    );
+    return JSON.parse(json) as unknown;
   } catch {
     return undefined;
   }
@@ -1435,20 +1441,7 @@ export async function settlePendingBillingReservations(db: Db, teamId?: string):
     .where(
       and(
         teamId ? eq(billingUsageReservations.teamId, teamId) : undefined,
-        or(
-          and(
-            eq(billingUsageReservations.state, 'reserved'),
-            sql`coalesce(${billingUsageReservations.metadata}->>'pending_settlement', '') = 'true'`,
-          ),
-          and(
-            inArray(billingUsageReservations.state, ['reserved', 'expired']),
-            or(
-              sql`coalesce(${billingUsageReservations.metadata}->>'worker_settlement_pending', '') = 'true'`,
-              sql`coalesce(${billingUsageReservations.metadata}->>'provider_completed', '') = 'true'`,
-            ),
-          ),
-          sql`coalesce(${billingUsageReservations.metadata}->>'pending_failed_attempt_settlement', '') = 'true'`,
-        ),
+        billingReservationSettlementPending(billingUsageReservations),
       ),
     );
   let settled = 0;

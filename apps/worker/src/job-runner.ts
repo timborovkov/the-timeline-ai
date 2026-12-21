@@ -145,6 +145,8 @@ export async function withWorkerAiBilling<T>(
     delayJob?: (delayMs: number) => Promise<never>;
     /** Clears consecutive busy deferrals after admission succeeds or a non-busy failure. */
     clearBusyDelays?: () => Promise<void>;
+    /** Returns the job to the queue when usage is spent, instead of failing it. */
+    waitForUsage?: () => Promise<never>;
   },
 ): Promise<T> {
   if (!teamId || isGlobalTickId(teamId)) return fn();
@@ -174,6 +176,7 @@ export async function withWorkerAiBilling<T>(
           { code: err.code, teamId, operationClass },
           `Billing admission failed: ${err.code}`,
         );
+        if (options?.waitForUsage) return options.waitForUsage();
       }
       throw new UnrecoverableError(err.message);
     }
@@ -204,6 +207,30 @@ export function guardWorkerProcessor<T, R, N extends string>(
   };
 }
 
+/** Per-workspace wait shared by every job of a queue that waits for usage. */
+export interface UsageWaitGate {
+  /** Milliseconds left on the workspace's wait, or 0. */
+  remainingMs(teamId: string): Promise<number>;
+  hold(teamId: string, ms: number): Promise<void>;
+}
+
+function redisUsageWaitGate(queueName: QueueName): UsageWaitGate {
+  const key = (teamId: string) => `billing:usage-wait:${queueName}:${teamId}`;
+  return {
+    async remainingMs(teamId) {
+      return Math.max(0, await getQueueRedisConnection().pttl(key(teamId)));
+    },
+    async hold(teamId, ms) {
+      await getQueueRedisConnection().set(key(teamId), '1', 'PX', ms);
+    },
+  };
+}
+
+/** Spread waiting jobs so they do not all reach admission at the same moment. */
+function withJitter(ms: number): number {
+  return Math.round(ms * (1 + Math.random() * 0.2));
+}
+
 export interface JobContext {
   token: string | undefined;
   signal: AbortSignal | undefined;
@@ -220,6 +247,12 @@ export interface QueueWorkerDefinition<T, R> {
     teamId: (data: T) => string | undefined;
     /** Stable operation id for metering; defaults to the BullMQ job id. */
     operationJobId?: (job: Job<T>) => string | undefined;
+    /**
+     * Keep work refused for spent usage queued instead of failing it. The
+     * refusal holds the workspace for `delayMs`; its other jobs wait out the
+     * hold without asking billing, so a backlog costs a few refusals per hold.
+     */
+    waitForUsage?: { delayMs: number; gate?: UsageWaitGate };
   };
   process: (job: Job<T>, context: JobContext) => Promise<R>;
   /** Defer instead of failing when the error names a retry time. */
@@ -247,6 +280,11 @@ export function startQueueWorker<T, R>(definition: QueueWorkerDefinition<T, R>):
   if (billing && !db)
     throw new Error(`${definition.queue} worker bills AI work and needs a database`);
 
+  const waitForUsage = billing?.waitForUsage;
+  const usageGate = waitForUsage
+    ? (waitForUsage.gate ?? redisUsageWaitGate(definition.queue))
+    : null;
+
   const run = async (job: Job<T>, token?: string, signal?: AbortSignal): Promise<R> => {
     const context: JobContext = {
       token,
@@ -255,20 +293,39 @@ export function startQueueWorker<T, R>(definition: QueueWorkerDefinition<T, R>):
     };
     let result: R;
     try {
-      result =
-        billing && db
-          ? await withWorkerAiBilling(
-              db,
-              billing.teamId(job.data),
-              billing.operationClass,
-              () => definition.process(job, context),
-              {
-                jobId: billing.operationJobId?.(job) ?? job.id,
-                delayJob: (delayMs) => deferForCostlyWorkerBusy(job, token, delayMs),
-                clearBusyDelays: () => clearBusyDelayCount(job),
-              },
-            )
-          : await definition.process(job, context);
+      if (billing && db) {
+        const teamId = billing.teamId(job.data);
+        const waiting = waitForUsage && usageGate && teamId && !isGlobalTickId(teamId);
+        if (waiting) {
+          const remainingMs = await usageGate.remainingMs(teamId).catch((err: unknown) => {
+            // Admission still refuses spent usage; an unreadable hold only costs a refusal.
+            billingLog.warn({ err, teamId }, 'could not read usage wait');
+            return 0;
+          });
+          if (remainingMs > 0) return await deferJob(job, withJitter(remainingMs), token);
+        }
+        result = await withWorkerAiBilling(
+          db,
+          teamId,
+          billing.operationClass,
+          () => definition.process(job, context),
+          {
+            jobId: billing.operationJobId?.(job) ?? job.id,
+            delayJob: (delayMs) => deferForCostlyWorkerBusy(job, token, delayMs),
+            clearBusyDelays: () => clearBusyDelayCount(job),
+            ...(waiting
+              ? {
+                  waitForUsage: async () => {
+                    await usageGate.hold(teamId, waitForUsage.delayMs);
+                    return deferJob(job, withJitter(waitForUsage.delayMs), token);
+                  },
+                }
+              : {}),
+          },
+        );
+      } else {
+        result = await definition.process(job, context);
+      }
     } catch (error) {
       if (isBillingAdmissionError(error)) throw error;
       const retryAt = definition.deferOnRetryAt ? retryAtFromError(error) : null;

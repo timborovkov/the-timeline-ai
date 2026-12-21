@@ -17,4 +17,6 @@ Leave `CRON_SECRET` unset to disable the endpoint (returns 503). The handler als
       - 'reconcile_attempts_transcribe'
     WHERE id = '<uuid>';
 
+Embed jobs refused because a workspace's usage is spent are not lost: they stay delayed in the queue and retry about every 10 minutes without spending an attempt, so the reconciler counts them as in flight.
+
 Use the application job-recovery surface for supported cases. SQL repair requires an identified record, reviewed scope and rollback plan; it is not routine troubleshooting.

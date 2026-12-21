@@ -184,9 +184,9 @@ describe('CuratedBoardList', () => {
 
     await user.click(screen.getByRole('checkbox', { name: 'Select Launch review' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select Security review' }));
-    await user.selectOptions(screen.getByLabelText('Bulk board field'), 'due');
-    await user.type(screen.getByLabelText('Bulk board due date'), '2026-07-04');
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(screen.getByRole('button', { name: 'Set due date' }));
+    await user.type(await screen.findByLabelText('Due date value'), '2026-07-04');
+    await user.click(screen.getByRole('button', { name: 'Set date' }));
 
     await waitFor(() => {
       expect(fakes.updateItem).toHaveBeenCalledWith('item-1', {
@@ -326,7 +326,8 @@ describe('CuratedBoardList', () => {
     );
 
     await user.click(screen.getByRole('checkbox', { name: 'Select Launch review' }));
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(screen.getByRole('button', { name: 'Set responsible person' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Unassigned' }));
 
     await waitFor(() => {
       expect(fakes.notifyAction).toHaveBeenCalledWith(
@@ -361,8 +362,8 @@ describe('CuratedBoardList', () => {
 
     await user.click(screen.getByRole('checkbox', { name: 'Select Launch review' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select Security review' }));
-    await user.selectOptions(screen.getByLabelText('Bulk responsible person'), 'user-1');
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(screen.getByRole('button', { name: 'Set responsible person' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Ada' }));
 
     await waitFor(() => {
       expect(fakes.updateItem).toHaveBeenCalledWith('item-1', {

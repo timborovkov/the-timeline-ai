@@ -2675,6 +2675,38 @@ test('existing task updates ground against the known target rather than a displa
   expect(result[0]?.items[0]?.proposedPayload).toEqual({ assigneeUserId: alice });
 });
 
+test('an update that only restates the target name is dropped once its real change fails', () => {
+  const quote = 'The deadline for Review retention policy is 2026-06-12 at 09:00 UTC.';
+  const update = (payload: Record<string, unknown>) =>
+    groundCommunicationBundles({
+      bundles: [
+        {
+          title: 'Deadline',
+          confidence: 'high',
+          items: [
+            {
+              operation: 'update',
+              targetKind: 'task',
+              targetId: 'task',
+              title: 'Move deadline',
+              proposedPayload: payload,
+              grounding: [],
+            },
+          ],
+        },
+      ],
+      packet: quote,
+      sources: [{ id: event, text: quote }],
+      members: [],
+      hubs: [],
+      objects: [{ id: 'task', type: 'task', name: title }],
+      source: 'slack',
+    })[0]?.items ?? [];
+  // The uncited deadline is dropped; restating the current name is no change.
+  expect(update({ canonicalName: title, dueAt: '2026-06-12T09:00:00.000Z' })).toEqual([]);
+  expect(update({ name: 'review retention policy' })).toEqual([]);
+});
+
 for (const payload of [
   { assigneeUserId: bob, ownerUserId: alice },
   { assigneeName: 'Bob', assigneeUserId: alice },
@@ -4134,6 +4166,15 @@ test('grounds the day-only deadline of a direct courteous request while preservi
   }
 });
 
+test('a verified deadline with a UTC offset is stored in UTC', () => {
+  const text = 'Could someone review retention policy by Friday?';
+  const dueAt = '2026-06-05T00:00:00+03:00';
+  const [bundle] = run(text, { dueAt }, [support('dueAt', text, dueAt)], {
+    timezone: 'Europe/Helsinki',
+  });
+  expect(bundle?.items[0]?.proposedPayload.dueAt).toBe('2026-06-04T21:00:00.000Z');
+});
+
 test('normalizes an ordinary task deadline only for the same identified action and local day', () => {
   const base = {
     name: 'Send the launch checklist for the Juniper rollout',
@@ -4442,6 +4483,10 @@ test('a project name inside the task title still matches a request naming the pr
   const taskTitle = 'Prepare the Patient Portal migration checklist';
   for (const [quote, expected] of [
     ['Please prepare the migration checklist for Patient Portal.', 'Patient Portal'],
+    [
+      'For Patient Portal, please prepare the Patient Portal migration checklist.',
+      'Patient Portal',
+    ],
     ['Maybe prepare the migration checklist for Patient Portal.', undefined],
     ['Please prepare the migration checklist for Patient Portal or Care Portal.', undefined],
   ] as const) {
@@ -4454,6 +4499,40 @@ test('a project name inside the task title still matches a request naming the pr
       )[0]?.items[0]?.proposedPayload.createProjectName,
     ).toBe(expected);
   }
+});
+
+test('a grouped request repeating the full task title keeps the existing project', () => {
+  const taskTitle = 'Prepare the Patient Portal migration checklist';
+  const projectOf = (quote: string) =>
+    groundCommunicationBundles({
+      bundles: [
+        {
+          title: taskTitle,
+          confidence: 'high',
+          items: [
+            {
+              operation: 'create',
+              targetKind: 'task',
+              title: taskTitle,
+              proposedPayload: { canonicalName: taskTitle, parentObjectId: 'portal' },
+              grounding: [support('project', quote, 'portal', taskTitle)],
+            },
+          ],
+        },
+      ],
+      packet: quote,
+      sources: [{ id: event, text: quote }],
+      members: [],
+      source: 'slack',
+      hubs: [{ id: 'portal', type: 'project', name: 'Patient Portal' }],
+    })[0]?.items[0]?.proposedPayload.parentObjectId;
+  expect(
+    projectOf('For Patient Portal, please prepare the Patient Portal migration checklist.'),
+  ).toBe('portal');
+  expect(projectOf('For Patient Portal, please prepare the migration checklist.')).toBe('portal');
+  expect(
+    projectOf('For Patient Portal, please prepare the Patient Portal onboarding checklist.'),
+  ).toBeUndefined();
 });
 
 test('a citation naming the task without its verb still supports that task', () => {
@@ -4548,6 +4627,12 @@ test('a relationship citation can use “that project” when one project is in 
     linked(
       `${intro} Please draft the catalog import specification for Ordering Hub and do not link that project to Harbor Foods.`,
       'do not link that project to Harbor Foods',
+    ),
+  ).toBe(false);
+  expect(
+    linked(
+      `${intro} Please draft the catalog import specification for Ordering Hub and link that project to Harbor Foods. Please unlink that project from Harbor Foods.`,
+      'link that project to Harbor Foods',
     ),
   ).toBe(false);
   expect(
