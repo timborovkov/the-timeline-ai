@@ -723,9 +723,7 @@ export function createBillingScope(deps: BillingScopeDeps) {
             (commercial.planId === 'free' ? null : account.periodStartedAt) ??
             new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
           // Late settlements are selected by recording time, then attributed by usage time.
-          // Reservation metadata is large and only decides the currency of settlements that
-          // predate the presentation_currency stamp, so stamped rows skip the join.
-          const settlements = canManageBilling
+          const ledgerSettlements = canManageBilling
             ? await tx
                 .select({
                   operationId: billingUsageLedger.operationId,
@@ -735,19 +733,8 @@ export function createBillingScope(deps: BillingScopeDeps) {
                   billable: billingUsageLedger.billable,
                   metadata: billingUsageLedger.metadata,
                   reservationId: billingUsageLedger.reservationId,
-                  reservationMetadata: billingUsageReservations.metadata,
-                  reservationAdmittedPlanId: billingUsageReservations.admittedPlanId,
                 })
                 .from(billingUsageLedger)
-                .leftJoin(
-                  billingUsageReservations,
-                  and(
-                    eq(billingUsageReservations.id, billingUsageLedger.reservationId),
-                    eq(billingUsageReservations.teamId, billingUsageLedger.teamId),
-                    eq(billingUsageReservations.meterId, billingUsageLedger.meterId),
-                    sql`NOT (${billingUsageLedger.metadata} ? 'presentation_currency')`,
-                  ),
-                )
                 .where(
                   and(
                     eq(billingUsageLedger.teamId, teamId),
@@ -759,6 +746,52 @@ export function createBillingScope(deps: BillingScopeDeps) {
                   ),
                 )
             : [];
+          // Reservation metadata is large and only decides the currency of settlements
+          // without a presentation_currency stamp, so only those read their reservation.
+          const unstampedReservationIds = [
+            ...new Set(
+              ledgerSettlements.flatMap((row) =>
+                row.reservationId && !('presentation_currency' in row.metadata)
+                  ? [row.reservationId]
+                  : [],
+              ),
+            ),
+          ];
+          const admissions = new Map<
+            string,
+            {
+              meterId: string;
+              metadata: Record<string, unknown>;
+              admittedPlanId: BillingPlanId | null;
+            }
+          >();
+          for (let i = 0; i < unstampedReservationIds.length; i += 1000) {
+            const rows = await tx
+              .select({
+                id: billingUsageReservations.id,
+                meterId: billingUsageReservations.meterId,
+                metadata: billingUsageReservations.metadata,
+                admittedPlanId: billingUsageReservations.admittedPlanId,
+              })
+              .from(billingUsageReservations)
+              .where(
+                and(
+                  eq(billingUsageReservations.teamId, teamId),
+                  inArray(billingUsageReservations.id, unstampedReservationIds.slice(i, i + 1000)),
+                ),
+              );
+            for (const { id, ...admission } of rows) admissions.set(id, admission);
+          }
+          const settlements = ledgerSettlements.map((row) => {
+            const admission = row.reservationId ? admissions.get(row.reservationId) : undefined;
+            return admission?.meterId === row.meterId
+              ? {
+                  ...row,
+                  reservationMetadata: admission.metadata,
+                  reservationAdmittedPlanId: admission.admittedPlanId,
+                }
+              : row;
+          });
           const presentation = canManageBilling
             ? buildBillingPresentation({
                 account,
