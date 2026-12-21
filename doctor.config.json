@@ -18,22 +18,6 @@
       },
       {
         "files": [
-          "src/app/actions/auth.ts",
-          "src/app/actions/documents.ts",
-          "src/app/actions/events.ts",
-          "src/app/actions/invites.ts",
-          "src/app/actions/slack.ts",
-          "src/app/actions/teams.ts",
-          "src/app/api/slack/user-link/callback/route.ts"
-        ],
-        "rules": ["react-doctor/async-parallel", "react-doctor/server-sequential-independent-await"]
-      },
-      {
-        "files": ["src/app/actions/teams.ts", "src/app/api/cron/reconcile/reconcile-jobs.ts"],
-        "rules": ["react-doctor/async-await-in-loop"]
-      },
-      {
-        "files": [
           "src/components/audio-recorder.tsx",
           "src/components/boards/kanban-board.tsx",
           "src/components/calendar/calendar-view.tsx",
@@ -42,10 +26,6 @@
           "src/components/turnstile-widget.tsx"
         ],
         "rules": ["react-doctor/exhaustive-deps"]
-      },
-      {
-        "files": ["src/components/search-bar.tsx"],
-        "rules": ["react-doctor/async-defer-await"]
       },
       {
         "files": ["src/hooks/use-paginated-queries.ts"],

@@ -5,7 +5,6 @@ import { randomUUID } from 'node:crypto';
 import { rawEvents } from '@timeline/db';
 import { bucketCaptureDuration } from '@timeline/shared/analytics';
 import { admitAcceptedSourceEnrichment, admitAudioTranscription } from '@timeline/shared/billing';
-import { cacheKey, deleteCacheKey } from '@timeline/shared/cache';
 import { childLogger } from '@timeline/shared/logger';
 import { getAudioBucket, getS3PresignClient, getSignedPutObjectUrl } from '@timeline/shared/s3';
 import { eq, sql } from 'drizzle-orm';
@@ -15,7 +14,7 @@ import { z } from 'zod';
 import { resolveScope } from '@/lib/action-scope';
 import { trackProductEventBestEffort } from '@/lib/analytics';
 import { db } from '@/lib/db';
-import { safeMarkOnboardingStep } from '@/lib/onboarding';
+import { markOnboardingStepAndRefreshChecklist } from '@/lib/onboarding-checklist';
 import { publicActionError } from '@/lib/public-error';
 import { requireRedisQueue } from '@/lib/queue';
 import { runSentryServerAction } from '@/lib/sentry-action';
@@ -102,8 +101,12 @@ export async function createTextEventAction(
       visibility: parsed.data.visibility,
       ...(privateSkipMetadata ? { sourceMetadata: privateSkipMetadata } : {}),
     });
-    const completedFirstNote = await safeMarkOnboardingStep(scope, 'first_note');
-    await deleteCacheKey(cacheKey(['onboarding', teamId, userId]));
+    const completedFirstNote = await markOnboardingStepAndRefreshChecklist({
+      scope,
+      step: 'first_note',
+      teamId: event.teamId,
+      userId,
+    });
     const analyticsActor = {
       kind: 'user' as const,
       userId,
@@ -394,8 +397,12 @@ export async function createAudioEventAction(
       visibility: parsed.data.visibility,
       sourceMetadata,
     });
-    const completedFirstNote = await safeMarkOnboardingStep(scope, 'first_note');
-    await deleteCacheKey(cacheKey(['onboarding', teamId, userId]));
+    const completedFirstNote = await markOnboardingStepAndRefreshChecklist({
+      scope,
+      step: 'first_note',
+      teamId: event.teamId,
+      userId,
+    });
     const analyticsActor = {
       kind: 'user' as const,
       userId,
