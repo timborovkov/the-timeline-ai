@@ -55,6 +55,7 @@ export async function resolveSemanticIdentity(
     aliases: row.aliases,
   });
   const result = await (io.chatStructured ?? chatStructured)({
+    stage: 'suggestion.semantic_identity',
     schema: verdictSchema,
     maxOutputTokens: 2000,
     instructions:

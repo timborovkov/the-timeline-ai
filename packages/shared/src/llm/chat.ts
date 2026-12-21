@@ -27,6 +27,7 @@ import {
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { openRouterPrivateProviderOptions } from '#src/llm/privacy.js';
 import { createOpenRouterProvider } from '#src/llm/provider.js';
+import type { AiStage } from '#src/llm/stage.js';
 import {
   generateObject,
   generateText,
@@ -52,6 +53,8 @@ export const DEFAULT_AGENT_MAX_STEPS = 20;
 export const DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS = 8_000;
 
 export interface ChatStructuredInput<TSchema extends z.ZodType> {
+  /** Feature stage this call is billed and traced under. */
+  stage: AiStage;
   schema: TSchema;
   normalizeOutput?: (value: unknown) => unknown;
   prompt: string;
@@ -497,8 +500,9 @@ export async function chatStructured<TSchema extends z.ZodType>(
     return withAiMetering(
       {
         operationClass: 'chat_structured',
+        operationKey: 'chat_structured',
+        stage: input.stage,
         model: modelId,
-        stage: 'chat_structured',
         callMaterial: structuredCallMaterial({
           modelId,
           maxOutputTokens,
@@ -619,7 +623,9 @@ export async function chatStructured<TSchema extends z.ZodType>(
           const value = await runModel(modelId, false);
           const finish = finishEvent();
           const titled = accumulatedUsd > 0 ? { ...value, openRouterUsd: accumulatedUsd } : value;
-          return finish ? { value: titled, finish } : { value: titled };
+          return finish
+            ? { value: titled, finish, model: value.model }
+            : { value: titled, model: value.model };
         } catch (err) {
           if (isBillingAdmissionError(err)) throw err;
           const fallbackModelId = TIMELINE_MODELS.structuredFallback.id;
@@ -634,7 +640,9 @@ export async function chatStructured<TSchema extends z.ZodType>(
             const value = await runModel(fallbackModelId, true);
             const finish = finishEvent();
             const titled = accumulatedUsd > 0 ? { ...value, openRouterUsd: accumulatedUsd } : value;
-            return finish ? { value: titled, finish } : { value: titled };
+            return finish
+              ? { value: titled, finish, model: value.model }
+              : { value: titled, model: value.model };
           } catch (fallbackErr: unknown) {
             if (isBillingAdmissionError(fallbackErr)) throw fallbackErr;
             return fail(
@@ -651,6 +659,11 @@ export async function chatStructured<TSchema extends z.ZodType>(
 }
 
 export interface StreamChatInput<TTools extends ToolSet> {
+  /**
+   * Feature stage of this stream. The caller settles stream cost itself and
+   * passes the same stage to its settlement.
+   */
+  stage: AiStage;
   instructions: string;
   messages: ModelMessage[];
   tools: TTools;
@@ -715,6 +728,7 @@ export function streamChat<TTools extends ToolSet>(
       model: modelId,
       metadata: {
         operation: 'stream_chat',
+        stage: input.stage,
         max_steps: input.maxSteps ?? DEFAULT_AGENT_MAX_STEPS,
         requested_model_id: modelId,
         fallback_model_ids: streamChatFallbackModelIds(modelId).join(','),

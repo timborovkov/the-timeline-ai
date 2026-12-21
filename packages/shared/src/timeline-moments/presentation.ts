@@ -39,6 +39,7 @@ export async function generateTimelineMomentPresentation(
   const prompt = buildTimelineMomentPresentationPrompt(moment, { model, promptVersion });
   const chatStructured = options.chatStructured ?? defaultChatStructured;
   const result = await chatStructured({
+    stage: 'moment.presentation',
     schema: timelineMomentPresentationSuggestionSchema,
     instructions: prompt.instructions,
     prompt: prompt.prompt,

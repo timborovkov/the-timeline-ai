@@ -2259,6 +2259,7 @@ async function supportedClaimQuotes(
       source: fenceExternalContent(text, { source: 'proposal-evidence', eventId: rawEventId }),
     }));
     const result = await (io.reviewProposalEvidence ?? io.chatStructured ?? llm.chatStructured)({
+      stage: 'suggestion.evidence_review',
       model: io.modelId ?? llm.TIMELINE_MODELS.extraction.id,
       schema: supportedClaimsSchema,
       maxOutputTokens: 3000,
@@ -2351,6 +2352,7 @@ async function repairPersonCandidates(
   if (!sources.length) return [];
 
   const result = await (io.chatStructured ?? llm.chatStructured)({
+    stage: 'suggestion.repair_people',
     model: io.modelId ?? llm.TIMELINE_MODELS.extraction.id,
     schema: z.object({
       people: z
@@ -5067,6 +5069,7 @@ async function runSuggestionExtraction(
   let result: { object: { bundles: SuggestionBundleOutput[] }; model: string };
   try {
     result = await chatStructured({
+      stage: 'suggestion.draft',
       schema: (auditedSource
         ? evidencePackEnforced
           ? humanExtractionSchemaCited
@@ -5507,6 +5510,7 @@ async function runSuggestionExtraction(
     )
       throw new Error('Communication completeness request exceeds budget');
     const checked = await (io.auditCommunication ?? chatStructured)({
+      stage: 'suggestion.audit',
       schema: auditSchema,
       normalizeOutput: (value) => referenceCommunicationCoverageQuotes(value, coverageQuotes),
       model: modelId,

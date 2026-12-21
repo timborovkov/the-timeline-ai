@@ -76,7 +76,8 @@ describe('structured billing operation ids', () => {
         db,
         TEAM_ID,
         'suggestions',
-        () => chatStructured({ schema, prompt, instructions: prompt }, { model }),
+        () =>
+          chatStructured({ stage: 'test.call', schema, prompt, instructions: prompt }, { model }),
         { operationId: 'suggestions:job-shared' },
       );
 
@@ -105,6 +106,68 @@ describe('structured billing operation ids', () => {
       ),
     ).toBe(true);
     expect(new Set(operationIds).size).toBe(2);
+  });
+
+  it('records the caller stage and the fallback model that answered', async () => {
+    process.env.AUTH_SECRET = 'a'.repeat(32);
+    process.env.DATABASE_URL = 'postgres://x:y@localhost:5432/x';
+    process.env.OPENROUTER_API_KEY = 'sk-test-key';
+    process.env.OPENROUTER_BASE_URL = 'https://example.test/v1';
+    resetEnvForTests();
+    const fetchStub: ProviderFetch = (_url, init) => {
+      if (typeof init?.body !== 'string') throw new Error('expected request body');
+      const { model } = z.object({ model: z.string() }).parse(JSON.parse(init.body));
+      if (model === TIMELINE_MODELS.extraction.id) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { message: 'provider temporarily unavailable' } }), {
+            status: 503,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'chatcmpl-stage-fallback',
+            object: 'chat.completion',
+            created: 0,
+            model,
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: '{"bundles":["commitment"]}' },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: 0.02 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    };
+
+    await runWorkerBilling(
+      db,
+      TEAM_ID,
+      'suggestions',
+      () =>
+        chatStructured(
+          { stage: 'suggestion.draft', schema: extractSchema, prompt: 'extract-stage' },
+          { fetch: fetchStub },
+        ),
+      { operationId: 'suggestions:stage-fallback' },
+    );
+
+    const [row] = await db
+      .select({ model: billingUsageLedger.model, metadata: billingUsageLedger.metadata })
+      .from(billingUsageLedger)
+      .where(eq(billingUsageLedger.teamId, TEAM_ID));
+    expect(row?.model).toBe(TIMELINE_MODELS.extraction.id);
+    expect(row?.metadata).toMatchObject({
+      stage: 'suggestion.draft',
+      response_model: TIMELINE_MODELS.structuredFallback.id,
+      openrouter_usd: 0.02,
+    });
   });
 
   it('settles OpenRouter cost when json_object fallback JSON fails the schema', async () => {
@@ -168,6 +231,7 @@ describe('structured billing operation ids', () => {
         () =>
           chatStructured(
             {
+              stage: 'test.call',
               schema: extractionResultSchema,
               prompt: 'Extract facts from: Heading out for lunch.',
               instructions: EXTRACTION_SYSTEM_PROMPT,

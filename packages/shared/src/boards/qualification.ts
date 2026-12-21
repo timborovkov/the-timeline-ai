@@ -165,6 +165,7 @@ export async function qualifyBoardPacket(packet: {
   member: boolean;
 }): Promise<QualificationResult> {
   const result = await chatStructured({
+    stage: 'board.qualification',
     model: TIMELINE_MODELS.taskCategorization.id,
     schema: qualificationResultSchema.extend({
       evidenceKeys: z.array(z.enum(Object.keys(packet.facts) as [string, ...string[]])).max(12),

@@ -624,6 +624,7 @@ async function summarizeTranscript(
   );
   try {
     const result = await chat({
+      stage: 'meeting.summary',
       schema: finalizeSchema,
       normalizeOutput: normalizeMeetingSummaryOutput,
       model: modelId,

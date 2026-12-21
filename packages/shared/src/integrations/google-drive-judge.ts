@@ -54,6 +54,7 @@ export async function judgeDriveChange(input: {
   strongSignals: string[];
 }): Promise<DriveChangeJudge> {
   const result = await chatStructured({
+    stage: 'drive.judge',
     schema: driveChangeJudgeSchema,
     prompt: driveChangeJudgePrompt(input),
     model: driveJudgeModelId(),

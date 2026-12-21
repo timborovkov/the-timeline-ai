@@ -163,7 +163,7 @@ export async function extractTextFromMedia(
         {
           operationClass: 'vision',
           model: modelId,
-          stage: 'vision',
+          stage: 'vision.extract_text',
           callMaterial: [
             modelId,
             mediaType,

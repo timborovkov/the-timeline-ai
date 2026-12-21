@@ -286,6 +286,7 @@ async function liveEvalJudge(
   deterministicFailures: string[],
 ): Promise<LiveEvalJudgeResult> {
   const judgeResult = await chatStructured({
+    stage: 'test.call',
     schema: liveReconciliationJudgeSchema,
     model: TIMELINE_MODELS.summarization.id,
     instructions:
