@@ -122,7 +122,6 @@ if (!values.sync) {
       .sort()
       .map((name) => `../workers/suggestions/${name}`),
     '../workers/communication-policy.ts',
-    '../workers/communication-grounding.ts',
     '../workers/communication-audit.ts',
     '../evals/communication-gap-cases.ts',
     '../evals/communication-completeness-cases.ts',

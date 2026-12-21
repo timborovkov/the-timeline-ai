@@ -1068,11 +1068,11 @@ describe('processSuggestionJob', () => {
                           field: 'status',
                           rawEventId: id,
                           quote,
-                          subject: item.subject,
-                          value: (item.proposedPayload as { status: string }).status,
+                          // The pass-through check echoes the verdict a case scripts.
+                          verdict: item.statusVerdict ?? 'supported',
                         },
                       ],
-                      subject: undefined,
+                      statusVerdict: undefined,
                     })),
                   },
                 ],
@@ -1094,7 +1094,6 @@ describe('processSuggestionJob', () => {
           targetKind: 'object',
           targetId: old.id,
           title: 'Supersede Use Postgres for analytics',
-          subject: old.canonicalName,
           proposedPayload: { status: 'superseded', supersededById: replacement.id },
         },
       ]);
@@ -1121,7 +1120,7 @@ describe('processSuggestionJob', () => {
           targetKind: 'object',
           targetId: old.id,
           title: 'Supersede Use Postgres for analytics',
-          subject: old.canonicalName,
+          statusVerdict: 'tentative',
           proposedPayload: { status: 'superseded', supersededById: replacement.id },
         },
       ]);
@@ -1139,7 +1138,7 @@ describe('processSuggestionJob', () => {
           operation: 'create',
           targetKind: 'object',
           title: 'Use ClickHouse for analytics',
-          subject: 'Use ClickHouse for analytics',
+          statusVerdict: 'tentative',
           proposedPayload: {
             type: 'decision',
             canonicalName: 'Use ClickHouse for analytics',
@@ -1152,11 +1151,10 @@ describe('processSuggestionJob', () => {
           targetKind: 'object',
           targetId: old.id,
           title: 'Supersede Use Postgres for analytics',
-          subject: old.canonicalName,
           proposedPayload: { status: 'superseded', supersededByRef: 'clickhouse' },
         },
       ]);
-      // The new decision's own status is not grounded, so nothing applies on its behalf.
+      // The check does not support the new decision's own status, so nothing applies on its behalf.
       await maintain();
       expect(await decisionStatus(old.id)).toBe('accepted');
 
@@ -1183,7 +1181,6 @@ describe('processSuggestionJob', () => {
           operation: 'create',
           targetKind: 'object',
           title: 'Use ClickHouse for analytics',
-          subject: 'Use ClickHouse for analytics',
           proposedPayload: {
             type: 'decision',
             canonicalName: 'Use ClickHouse for analytics',
@@ -1196,7 +1193,6 @@ describe('processSuggestionJob', () => {
           targetKind: 'object',
           targetId: old.id,
           title: 'Supersede Use Postgres for analytics',
-          subject: old.canonicalName,
           proposedPayload: { status: 'superseded', supersededByRef: 'clickhouse' },
         },
       ]);
@@ -11246,6 +11242,7 @@ describe('processSuggestionJob', () => {
                 targetId: OBJECT_ID,
                 title: 'Mark Acme rollout completed',
                 proposedPayload: { status: 'completed' },
+                grounding: [{ field: 'status', rawEventId, quote: 'Acme rollout is completed.' }],
               },
             ],
           },
@@ -11789,8 +11786,9 @@ describe('processSuggestionJob', () => {
                       field: deadline ? 'dueAt' : ownership ? 'assignee' : 'status',
                       rawEventId: completedId,
                       quote: completion,
-                      subject: taskName,
-                      value: deadline ? '2026-07-02T00:00:00.000Z' : ownership ? OWNER_ID : 'done',
+                      ...(ownership ? { value: OWNER_ID } : {}),
+                      // The check reads the later correction in the same prompt.
+                      verdict: 'unsupported',
                     },
                   ],
                 },

@@ -1,12 +1,12 @@
 import { conversationReviews, rawEvents } from '@timeline/db';
-import { conversationReview, evidencePacks, type reconciliation } from '@timeline/shared';
+import { conversationReview, type reconciliation, suggestions } from '@timeline/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
-import { emailChronologyStatements } from '#src/workers/communication-grounding.js';
 import {
   makeModelVersion,
   type RawEventRow,
   recordFromUnknown,
+  truncate,
 } from '#src/workers/suggestions/common.js';
 import type { SuggestionDeps, SuggestionJobState } from '#src/workers/suggestions/deps.js';
 import { runSuggestionExtraction } from '#src/workers/suggestions/extraction.js';
@@ -17,11 +17,14 @@ import {
   markReviewComplete,
 } from '#src/workers/suggestions/review-state.js';
 import { conversationSource } from '#src/workers/suggestions/sources/conversation.js';
+import type { EmailThreadStatement } from '#src/workers/suggestions/sources/types.js';
 
 // Each page is up to a conversation window of emails and several model calls.
 // A long thread continues in a follow-up job from the review checkpoint, so one
 // job's run time and spend stay bounded while every email is still reviewed.
 const EMAIL_THREAD_PAGES_PER_JOB = 4;
+/** Later thread messages are context for stale changes, never proposal evidence. */
+const EMAIL_THREAD_STATEMENT_CHARS = 600;
 
 export async function processEmailThreadPages(
   deps: SuggestionDeps,
@@ -42,7 +45,7 @@ export async function processEmailThreadPages(
   const thread = { teamId: review.teamId, identity, through: last };
   // A newer envelope can contain an older dated assertion. Scan the thread
   // through the fixed anchor once independently of the model context.
-  let threadChronology: ReturnType<typeof emailChronologyStatements> | undefined;
+  let threadChronology: EmailThreadStatement[] | undefined;
   const laterThan = (
     event: Pick<RawEventRow, 'id' | 'occurredAt'>,
     anchor: Pick<RawEventRow, 'id' | 'occurredAt'>,
@@ -81,14 +84,9 @@ export async function processEmailThreadPages(
         });
         const tail = events.at(-1);
         if (!tail) break;
-        for (const { id, occurredAt, contentText, sourceMetadata } of events) {
+        for (const { id, occurredAt, contentText } of events) {
           threadChronology.push(
-            ...emailChronologyStatements({
-              id,
-              occurredAt,
-              contentText: contentText ?? '',
-              senderEmail: evidencePacks.emailEvidenceSender(sourceMetadata).envelopeEmail,
-            }),
+            ...emailThreadStatements({ id, occurredAt, contentText: contentText ?? '' }),
           );
         }
         after = tail;
@@ -213,4 +211,23 @@ export async function processEmailThreadPages(
       }),
     );
   }
+}
+
+/** Each message of an email, split from its quoted history, at its original time. */
+function emailThreadStatements(
+  event: Pick<RawEventRow, 'id' | 'occurredAt'> & { contentText: string },
+): EmailThreadStatement[] {
+  return suggestions
+    .chronologicalLifecycleEvidence([{ ...event, source: 'email' }])
+    .flatMap((part) =>
+      part.contentText.trim()
+        ? [
+            {
+              id: event.id,
+              contentText: truncate(part.contentText.trim(), EMAIL_THREAD_STATEMENT_CHARS),
+              occurredAt: part.occurredAt ?? event.occurredAt,
+            },
+          ]
+        : [],
+    );
 }

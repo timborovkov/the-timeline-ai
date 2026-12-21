@@ -2,7 +2,43 @@ import { objects } from '@timeline/shared';
 import { DRAFTABLE_PROPOSAL_KINDS, PROPOSAL_KINDS } from '@timeline/shared/suggestions/kinds';
 import { z } from 'zod';
 
-import { communicationGroundingSchema } from '#src/workers/communication-grounding.js';
+/** A drafted claim: one optional fact and the verbatim span of the cited source row that asserts it. */
+export const groundingClaimSchema = z.object({
+  field: z.enum([
+    'assignee',
+    'canonicalName',
+    'dueAt',
+    'plannedDate',
+    'stage',
+    'status',
+    'customer',
+    'project',
+    'prospect',
+    'relationship',
+  ]),
+  rawEventId: z.uuid(),
+  quote: z
+    .string()
+    .min(1)
+    .max(800)
+    .describe('A short verbatim span copied from the cited source row that asserts this fact'),
+  value: z
+    .string()
+    .max(200)
+    .optional()
+    .describe('The member, customer, project or endpoint UUID or localRef the claim names'),
+  context: z.object({ rawEventId: z.uuid(), quote: z.string().min(1).max(800) }).optional(),
+});
+export type GroundingClaim = z.infer<typeof groundingClaimSchema>;
+
+/** The check's closed verdict set; only `supported` keeps a change or field. */
+export const VERIFICATION_VERDICTS = [
+  'supported',
+  'unsupported',
+  'tentative',
+  'wrong_actor',
+] as const;
+type VerificationVerdict = (typeof VERIFICATION_VERDICTS)[number];
 
 export const suggestionItemObjectSchema = z.object({
   operation: z.enum(['create', 'update', 'archive_or_cancel']),
@@ -11,7 +47,7 @@ export const suggestionItemObjectSchema = z.object({
   title: z.string().min(1).max(200),
   description: z.string().max(500).nullable().optional(),
   proposedPayload: z.record(z.string(), z.unknown()),
-  grounding: z.array(communicationGroundingSchema).max(12).optional(),
+  grounding: z.array(groundingClaimSchema).max(12).optional(),
   auditId: z.string().min(1).max(80).optional(),
 });
 
@@ -116,7 +152,7 @@ export function refineHumanItem(
 
 const humanItemSchema = suggestionItemObjectSchema
   .extend({
-    grounding: z.array(communicationGroundingSchema).max(12),
+    grounding: z.array(groundingClaimSchema).max(12),
   })
   .superRefine(refineHumanItem);
 export const humanBundleSchema = suggestionBundleBaseSchema.extend({
@@ -131,7 +167,7 @@ export const humanExtractionSchemaCited = z.object({
           .array(
             suggestionItemObjectSchema
               .extend({
-                grounding: z.array(communicationGroundingSchema).max(12),
+                grounding: z.array(groundingClaimSchema).max(12),
                 evidenceRawEventIds: z.array(z.uuid()).min(1).max(32),
               })
               .superRefine(refineHumanItem),
@@ -159,8 +195,10 @@ export const SUGGESTION_EXTRACTION_TIMEOUT_MS = 150_000;
  */
 export const COMMUNICATION_AUDIT_MAX_REQUEST_TOKENS = 240_000;
 
-export type SuggestionItemOutput = z.infer<typeof suggestionItemSchema> & {
-  scopedSourceIdentity?: { name: string; scopeLabels: string[] } | undefined;
+export type SuggestionItemOutput = Omit<z.infer<typeof suggestionItemSchema>, 'grounding'> & {
+  /** The check's verdicts on the change and on each claim; absent before the check. */
+  verdict?: VerificationVerdict | undefined;
+  grounding?: (GroundingClaim & { verdict?: VerificationVerdict | undefined })[] | undefined;
 };
 export type SuggestionBundleOutput = Omit<z.infer<typeof suggestionBundleSchema>, 'items'> & {
   items: SuggestionItemOutput[];

@@ -31,9 +31,9 @@ import { loadWorkspaceObjects } from '#src/workers/suggestions/stages/workspace-
 
 /**
  * Runs one source through the proposal pipeline: load context, build the
- * evidence pack and prompt, draft, audit or validate, ground, normalize,
- * persist, then let the source record its outcome. Returns the number of
- * proposals created or updated.
+ * evidence pack and prompt, draft, check or validate, normalize, apply the
+ * check's verdicts, persist, then let the source record its outcome. Returns
+ * the number of proposals created or updated.
  */
 export async function runSuggestionExtraction(
   deps: SuggestionDeps,
@@ -126,16 +126,6 @@ export async function runSuggestionExtraction(
   const amendmentCandidates = source.pendingAmendments
     ? await preparePendingTaskAmendments(amendmentArgs)
     : [];
-  const grounding = await prepareProposalGrounding(scope, {
-    row,
-    text,
-    profile,
-    prompt,
-    conversation,
-    objects,
-    pack,
-    planning,
-  });
   let selectedAmendments = amendmentCandidates;
   if (profile.audited) {
     const audited = await auditCommunicationDrafts(deps.models.audit, {
@@ -146,7 +136,6 @@ export async function runSuggestionExtraction(
       prompt,
       drafts: draftBundles,
       amendmentCandidates,
-      grounding,
       conversation,
       objects,
       pack,
@@ -193,7 +182,14 @@ export async function runSuggestionExtraction(
     planning,
   });
   const grounded = profile.audited
-    ? grounding.ground(normalized.matchingRowsForCreates, normalized.enrichedBundles)
+    ? prepareProposalGrounding({
+        row,
+        text,
+        conversation,
+        pack,
+        hubs: planning.hubRows,
+        memberIds: new Set(objects.memberRows.map((member) => member.userId)),
+      }).ground(normalized.matchingRowsForCreates, normalized.enrichedBundles)
     : { bundles: normalized.enrichedBundles, claims: emptyGroundingClaims() };
   const finalized = await finalizeProposalBundles(scope, {
     row,

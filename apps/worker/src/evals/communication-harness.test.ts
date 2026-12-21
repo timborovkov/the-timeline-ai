@@ -341,7 +341,7 @@ for (const source of ['email', 'slack', 'telegram']) {
 test('approval preserves two distinct deliverables under the same project', async () => {
   const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'two-deliverables-slack'));
   const result = await run(row, {
-    model: async () =>
+    model: async (input) =>
       ({
         model: 'test',
         object: {
@@ -352,7 +352,15 @@ test('approval preserves two distinct deliverables under the same project', asyn
               quote: row.messages[0]?.text,
               items: ['Prepare migration checklist', 'Review backup procedure'].map((name) => ({
                 operation: 'create',
-                grounding: [],
+                grounding: [
+                  supportFromPacket(
+                    input.prompt,
+                    requireValue(row.messages[0]).text,
+                    'project',
+                    'Patient Portal',
+                    '85c4c0bf-4e72-467b-88d7-7fcbe27ea731',
+                  ),
+                ],
                 targetKind: 'task',
                 title: `${name} for Patient Portal`,
                 description:
@@ -729,18 +737,6 @@ for (const source of ['email', 'slack', 'telegram']) {
           'Prepare deployment checklist',
           'todo',
         );
-        expect(args.prompt).toContain(
-          'COVERAGE_QUOTE_OPTIONS\n<external_content source="communication-coverage-quotes"',
-        );
-        const quoteOptions = JSON.parse(
-          requireValue(args.prompt.split('COVERAGE_QUOTE_OPTIONS\n')[1])
-            .split('\nEND_COVERAGE_QUOTE_OPTIONS')[0]
-            ?.replace(/^<external_content[^>]*>/u, '')
-            .replace(/<\/external_content>$/u, '') ?? '{}',
-        ) as Record<string, string>;
-        const quoteRef = requireValue(
-          Object.entries(quoteOptions).find(([, quote]) => quote === evidence.quote)?.[0],
-        );
         return {
           model: 'checked',
           object: {
@@ -753,18 +749,14 @@ for (const source of ['email', 'slack', 'telegram']) {
                     sourceDraftId: null,
                     coverage: {
                       kind: 'task',
-                      evidence: [
-                        {
-                          rawEventId: evidence.rawEventId,
-                          quote: quoteRef,
-                        },
-                      ],
+                      evidence: [{ rawEventId: evidence.rawEventId, quote: evidence.quote }],
                       reason: 'The explicit task request was missing from the draft.',
                     },
                     operation: 'create',
                     targetKind: 'task',
                     title: 'Prepare deployment checklist',
-                    grounding: [{ ...evidence, quote: quoteRef }],
+                    verdict: 'supported',
+                    grounding: [{ ...evidence, verdict: 'supported' }],
                     evidenceRawEventIds: [evidence.rawEventId],
                     proposedPayload: {
                       canonicalName: 'Prepare deployment checklist',
@@ -800,7 +792,9 @@ for (const failure of [
   const outcome =
     failure === 'removed-grounding'
       ? 'holds the verified part for review'
-      : 'cannot publish a partial result';
+      : failure === 'fabricated-quote'
+        ? 'drops the change it was meant to support'
+        : 'cannot publish a partial result';
   test(`completeness ${failure} ${outcome}`, async () => {
     const row = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-email'));
     const result = await run(row, {
@@ -825,6 +819,7 @@ for (const failure of [
                 items: [
                   {
                     sourceDraftId: 'draft-0-0',
+                    verdict: 'supported',
                     ...(failure === 'missing-item-coverage'
                       ? {}
                       : {
@@ -894,7 +889,11 @@ for (const failure of [
       expect(result.nodes.map((node) => node.status)).not.toContain('done');
       return;
     }
-    expect(result.executionErrors.length).toBeGreaterThan(0);
+    if (failure === 'fabricated-quote') {
+      // A quote absent from its cited row is not evidence: the change loses its only
+      // support and is not proposed, while the run itself completes.
+      expect(result.executionErrors).toEqual([]);
+    } else expect(result.executionErrors.length).toBeGreaterThan(0);
     expect(result.actions).toEqual([]);
     expect(result.nodes).toEqual([]);
     expect(scoreCommunications(row, result).passed).toBe(false);

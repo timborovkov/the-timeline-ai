@@ -107,9 +107,15 @@ export async function persistProposals(
         ];
       }),
     );
+    const verifiedQuotes = new Map(
+      bundle.items
+        .flatMap((item) => (item.auditId ? (input.claims.quotes.get(item.auditId) ?? []) : []))
+        .map((entry) => [entry.rawEventId, entry.quote] as const)
+        .reverse(),
+    );
     const groundedEvidence = [...groundedEvidenceIds]
       .filter((id) => !evidence.some((entry) => entry.rawEventId === id))
-      .map((id) => ({ rawEventId: id }));
+      .map((id) => ({ rawEventId: id, quote: verifiedQuotes.get(id) ?? null }));
     const suggestion = await scope.suggestions.createOrMergeSuggestionBundle({
       maintenanceLease: state.maintenanceLease,
       source: 'background',

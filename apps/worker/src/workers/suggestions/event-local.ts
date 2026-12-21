@@ -1,7 +1,6 @@
 import { suggestions, time } from '@timeline/shared';
 import type { z } from 'zod';
 
-import { groundEventLocalDayOnlyDeadline } from '#src/workers/communication-grounding.js';
 import { evidenceNamePattern } from '#src/workers/proposal-evidence.js';
 import { truncate } from '#src/workers/suggestions/common.js';
 import { aliasesForRow, itemCanonicalName } from '#src/workers/suggestions/payload.js';
@@ -261,16 +260,6 @@ export function verifyEventLocalPlans(
   const task = tasks[0];
   if (tasks.length !== 1 || !task) return;
   const payload = task.proposedPayload;
-  if (typeof payload.dueAt === 'string') {
-    const deadline = groundEventLocalDayOnlyDeadline({
-      ...evidence,
-      name: itemCanonicalName(task),
-      claimed: payload.dueAt,
-      assignee: payload.assigneeName,
-      project: payload.createProjectName ?? payload.projectName,
-    });
-    if (deadline) payload.dueAt = deadline;
-  }
   const plan = eventLocalCommitmentBundles(evidence).find(
     (bundle) =>
       bundle.quote &&
