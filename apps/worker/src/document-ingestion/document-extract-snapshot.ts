@@ -128,6 +128,83 @@ function buildDocumentExtractSnapshotImage(
   return image.runCommands(...recipe.commands);
 }
 
+type DaytonaSnapshot = Awaited<ReturnType<Daytona['snapshot']['get']>>;
+
+const SNAPSHOT_ACTIVATION_POLL_MS = 2000;
+const SNAPSHOT_ACTIVATION_TIMEOUT_MS = 180_000;
+const SNAPSHOT_FAILED_STATES = new Set(['error', 'build_failed', 'removing']);
+
+/** Daytona rejects sandbox creation from a snapshot it has deactivated for disuse. */
+export function isInactiveSnapshotError(err: unknown): boolean {
+  return err instanceof Error && /snapshot .* is inactive/i.test(err.message);
+}
+
+const snapshotActivations = new Map<string, Promise<boolean>>();
+
+/**
+ * Daytona deactivates snapshots that go unused for a while, and only an active
+ * snapshot can start sandboxes. Reactivate it if needed and wait until it is
+ * usable. Resolves true when this call saw the snapshot leave a non-active state.
+ *
+ * Concurrent callers in one process share a single activation. Callers in other
+ * processes may find activation already under way, so every non-active state
+ * other than a failure is waited out rather than treated as ready.
+ */
+export function ensureDocumentExtractSnapshotActive(
+  daytona: Daytona,
+  snapshot: DaytonaSnapshot | string,
+  options?: { pollMs?: number; timeoutMs?: number },
+): Promise<boolean> {
+  const name = typeof snapshot === 'string' ? snapshot : snapshot.name;
+  const inFlight = snapshotActivations.get(name);
+  if (inFlight) return inFlight;
+  const activation = activateAndWait(daytona, snapshot, name, options).finally(() => {
+    snapshotActivations.delete(name);
+  });
+  snapshotActivations.set(name, activation);
+  return activation;
+}
+
+async function activateAndWait(
+  daytona: Daytona,
+  snapshot: DaytonaSnapshot | string,
+  name: string,
+  options?: { pollMs?: number; timeoutMs?: number },
+): Promise<boolean> {
+  let current = typeof snapshot === 'string' ? await daytona.snapshot.get(name) : snapshot;
+  if (current.state === 'active') return false;
+
+  if (current.state === 'inactive') {
+    log.warn({ snapshot: name }, 'reactivating inactive document-extract snapshot');
+    try {
+      await daytona.snapshot.activate(current);
+    } catch (err: unknown) {
+      // Another process may have activated it first; only fail if it is still inactive.
+      current = await daytona.snapshot.get(name);
+      if (current.state === 'inactive') throw err;
+    }
+  }
+
+  const pollMs = options?.pollMs ?? SNAPSHOT_ACTIVATION_POLL_MS;
+  const deadline = Date.now() + (options?.timeoutMs ?? SNAPSHOT_ACTIVATION_TIMEOUT_MS);
+  for (;;) {
+    const fresh = await daytona.snapshot.get(name);
+    if (fresh.state === 'active') {
+      log.info({ snapshot: name }, 'document-extract snapshot active');
+      return true;
+    }
+    if (SNAPSHOT_FAILED_STATES.has(fresh.state)) {
+      throw new Error(`Daytona snapshot "${name}" entered state ${fresh.state} during activation`);
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `timed out waiting for Daytona snapshot "${name}" to activate (state ${fresh.state})`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+}
+
 export interface EnsureDocumentExtractSnapshotResult {
   name: string;
   created: boolean;
@@ -217,6 +294,12 @@ export async function ensureDocumentExtractSnapshot(options?: {
   force?: boolean;
   onLogs?: (chunk: string) => void;
   daytona?: Daytona;
+  /**
+   * Log instead of throwing when an existing snapshot cannot be reactivated.
+   * The extract service sets this so it still starts (sandbox creation retries
+   * activation per job); publish scripts leave it off so a failure is visible.
+   */
+  tolerateActivationFailure?: boolean;
 }): Promise<EnsureDocumentExtractSnapshotResult> {
   const sandboxDir = options?.sandboxDir ?? defaultDocumentExtractSandboxDir();
   const contentHash = await hashDocumentExtractSandbox(sandboxDir);
@@ -233,6 +316,15 @@ export async function ensureDocumentExtractSnapshot(options?: {
 
   if (!force && existing) {
     log.info({ snapshot: snapshotName, contentHash }, 'document-extract snapshot already present');
+    try {
+      await ensureDocumentExtractSnapshotActive(daytona, existing);
+    } catch (err: unknown) {
+      if (!options?.tolerateActivationFailure) throw err;
+      log.warn(
+        { err: err instanceof Error ? err.message : String(err), snapshot: snapshotName },
+        'document-extract snapshot activation failed at startup; extract jobs will retry it',
+      );
+    }
     return { name: snapshotName, created: false, contentHash };
   }
 
