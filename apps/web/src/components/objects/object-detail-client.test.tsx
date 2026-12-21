@@ -1914,14 +1914,14 @@ describe('ObjectDetailClient', () => {
     await waitFor(() => {
       expect(screen.getByText('Customer asked for a revised quote')).toBeTruthy();
     });
-    expect((screen.getByLabelText('New comment') as HTMLTextAreaElement).value).toBe('');
+    expect(screen.getByLabelText<HTMLTextAreaElement>('New comment').value).toBe('');
 
     act(() => {
       resolveCreate({ error: 'Comment could not be saved' });
     });
 
     await waitFor(() => {
-      expect((screen.getByLabelText('New comment') as HTMLTextAreaElement).value).toBe(
+      expect(screen.getByLabelText<HTMLTextAreaElement>('New comment').value).toBe(
         'Customer asked for a revised quote',
       );
     });
