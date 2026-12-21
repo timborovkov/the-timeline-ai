@@ -995,6 +995,55 @@ describe('writeIntegrationEvents visibility', () => {
     expect(board?.items.map((item) => item.object.status)).toEqual(['done']);
   });
 
+  it('keeps earlier cards from a sync batch when a later record fails to import', async () => {
+    const { scope, config, boardId } = await githubImportFixture();
+    const preview = await scope.boardImports.preview(config);
+    await scope.boardImports.confirm(config, preview.revision, {});
+    await pg.exec(`create function fail_second_issue() returns trigger language plpgsql as $$
+      begin
+        if new.canonical_name = 'Second issue' then raise exception 'import failed'; end if;
+        return new;
+      end $$;
+      create trigger fail_second_issue before insert on entities
+        for each row execute function fail_second_issue();`);
+    const [integration] = await db.select().from(integrations);
+    if (!integration) throw new Error('Missing test integration');
+    const issue = (n: number, title: string) => ({
+      provider: 'github',
+      eventType: 'issue.reopened',
+      signalClass: 'captured_work' as const,
+      eventClass: 'work_record' as const,
+      visibility: 'team' as const,
+      occurredAt: new Date(1790000000000 + n),
+      dedupKey: `github:batch:${n}`,
+      externalObjectId: 'example/app#' + String(n),
+      contentText: title,
+      extra: {
+        github: {
+          repo: 'example/app',
+          id: String(n),
+          number: n,
+          type: 'issue',
+          state: 'open',
+          title,
+          url: 'https://github.com/example/app/issues/' + String(n),
+          merged_at: null,
+          closing_issues: [],
+          state_reason: null,
+        },
+      },
+    });
+    await expect(
+      writeIntegrationEvents({
+        db: db as never,
+        integration,
+        events: [issue(11, 'First issue'), issue(12, 'Second issue')],
+      }),
+    ).rejects.toThrow('Second issue');
+    const board = await scope.boards.getBoard(boardId);
+    expect(board?.items.map((item) => item.object.canonicalName)).toEqual(['First issue']);
+  });
+
   it('syncs GitHub issues and merged work and releases status when source visibility narrows', async () => {
     const { write, scope, config, boardId, projectId } = await githubImportFixture();
     await write(1, 'issue.closed', 1);
