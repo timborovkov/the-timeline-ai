@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { open, readFile, writeFile } from 'node:fs/promises';
+import { open, readdir, readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 
 import { selectModels, syncBenchmark, requireValue } from '@timeline/shared/evals/benchmark';
@@ -117,6 +117,10 @@ if (!values.sync) {
   const implementationHash = createHash('sha256');
   for (const path of [
     '../workers/suggestions.ts',
+    ...(await readdir(new URL('../workers/suggestions/', import.meta.url), { recursive: true }))
+      .filter((name) => name.endsWith('.ts'))
+      .sort()
+      .map((name) => `../workers/suggestions/${name}`),
     '../workers/communication-policy.ts',
     '../workers/communication-grounding.ts',
     '../workers/communication-audit.ts',
