@@ -2321,6 +2321,9 @@
   "packages/shared/src/s3/objects.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/s3/presign.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/search/index.test.ts": {
     "group": "unit"
   },
