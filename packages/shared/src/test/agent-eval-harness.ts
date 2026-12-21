@@ -206,6 +206,7 @@ export function makeAskAgentTextModel(
   text: string | ((options: unknown, call: number) => string),
   capture?: (opts: unknown) => void,
   responseModelId?: string | ((call: number) => string),
+  finishReason?: (call: number) => 'stop' | 'length',
 ): LanguageModel {
   let call = 0;
   return new MockLanguageModelV3({
@@ -228,7 +229,10 @@ export function makeAskAgentTextModel(
             controller.enqueue({ type: 'text-end', id: '1' });
             controller.enqueue({
               type: 'finish',
-              finishReason: MOCK_STOP_FINISH,
+              finishReason:
+                finishReason?.(call) === 'length'
+                  ? { unified: 'length', raw: undefined }
+                  : MOCK_STOP_FINISH,
               usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
             });
             controller.close();

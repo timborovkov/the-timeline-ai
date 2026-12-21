@@ -434,7 +434,8 @@ describe('askAgent', () => {
     expect(capturedJson).toContain('PRESENTATION FOR EXTERNAL CHAT');
     expect(captured).toHaveLength(2);
     expect(captured[0]?.maxOutputTokens).toBeUndefined();
-    expect(captured[1]?.maxOutputTokens).toBe(900);
+    // Reasoning shares the completion limit, so the rewrite needs more than the answer budget.
+    expect(captured[1]?.maxOutputTokens).toBeGreaterThan(900);
     expect(captured[1]?.tools).toBeUndefined();
   });
 
@@ -826,7 +827,7 @@ describe('askAgent', () => {
   it('falls back to the completed draft when only external presentation fails', async () => {
     const draft = `Pinned the launch plan [ev:${EVENT_ID}].`;
 
-    for (const finalizerFailure of ['throws', 'empty', 'stripped'] as const) {
+    for (const finalizerFailure of ['throws', 'empty', 'stripped', 'cut-off'] as const) {
       const result = await askAgent(
         {
           db: db as never,
@@ -841,10 +842,12 @@ describe('askAgent', () => {
               if (call === 1) return draft;
               if (finalizerFailure === 'throws') throw new Error('presentation model unavailable');
               if (finalizerFailure === 'stripped') return `[ev:${EVENT_ID}]`;
+              if (finalizerFailure === 'cut-off') return 'Pinned the';
               return '';
             },
             undefined,
             (call) => (call === 1 ? 'draft-model' : 'presentation-model'),
+            (call) => (call === 2 && finalizerFailure === 'cut-off' ? 'length' : 'stop'),
           ),
         },
       );
