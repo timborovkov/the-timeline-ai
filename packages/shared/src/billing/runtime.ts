@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
   billingMemberDayLedger,
+  billingReservationSettlementPending,
   billingOperatorAudit,
   billingUsageCounters,
   billingUsageLedger,
@@ -1435,20 +1436,7 @@ export async function settlePendingBillingReservations(db: Db, teamId?: string):
     .where(
       and(
         teamId ? eq(billingUsageReservations.teamId, teamId) : undefined,
-        or(
-          and(
-            eq(billingUsageReservations.state, 'reserved'),
-            sql`coalesce(${billingUsageReservations.metadata}->>'pending_settlement', '') = 'true'`,
-          ),
-          and(
-            inArray(billingUsageReservations.state, ['reserved', 'expired']),
-            or(
-              sql`coalesce(${billingUsageReservations.metadata}->>'worker_settlement_pending', '') = 'true'`,
-              sql`coalesce(${billingUsageReservations.metadata}->>'provider_completed', '') = 'true'`,
-            ),
-          ),
-          sql`coalesce(${billingUsageReservations.metadata}->>'pending_failed_attempt_settlement', '') = 'true'`,
-        ),
+        billingReservationSettlementPending(billingUsageReservations),
       ),
     );
   let settled = 0;

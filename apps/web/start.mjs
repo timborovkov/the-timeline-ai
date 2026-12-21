@@ -1,27 +1,30 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const appRoot = dirname(fileURLToPath(import.meta.url));
 const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143 };
-// Next standalone `server.js` has a Node shebang. `bun --bun` keeps the child
-// on the Bun runtime so Sentry reports bun instead of Node 26.3.0 compat.
+// `bun --bun` keeps the migration child on the Bun runtime.
 const bunRuntimeArgs = ['--bun', '--no-env-file'];
 
 let currentChild;
 let receivedSignal;
 
-for (const signal of Object.keys(SIGNAL_EXIT_CODES)) {
-  process.on(signal, () => {
+// Only the migration runs as a child. These handlers forward a stop signal to
+// it and are removed before the server loads, so its own shutdown applies.
+const signalHandlers = Object.keys(SIGNAL_EXIT_CODES).map((signal) => {
+  const handler = () => {
     receivedSignal = signal;
     if (currentChild && !currentChild.killed) {
       currentChild.kill(signal);
       return;
     }
     process.exit(SIGNAL_EXIT_CODES[signal]);
-  });
-}
+  };
+  process.on(signal, handler);
+  return [signal, handler];
+});
 
 async function run(command, args) {
   return await new Promise((resolvePromise, reject) => {
@@ -58,10 +61,8 @@ const migrationResult = await run(process.execPath, [...bunRuntimeArgs, migrateP
 if (migrationResult.code !== 0 || receivedSignal) {
   process.exit(receivedSignal ? SIGNAL_EXIT_CODES[receivedSignal] : migrationResult.code);
 }
-const result = await run(process.execPath, [
-  ...bunRuntimeArgs,
-  '--preload',
-  resolve(appRoot, 'redact-request-warnings.mjs'),
-  serverPath,
-]);
-process.exit(receivedSignal ? SIGNAL_EXIT_CODES[receivedSignal] : result.code);
+for (const [signal, handler] of signalHandlers) process.off(signal, handler);
+// Run the server in this process rather than as a second Bun runtime: an idle
+// wrapper process kept alive for the server's lifetime costs memory for nothing.
+await import(pathToFileURL(resolve(appRoot, 'redact-request-warnings.mjs')).href);
+await import(pathToFileURL(serverPath).href);

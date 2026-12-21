@@ -246,11 +246,12 @@ try {
   });
   const [code] = await exited;
   clearTimeout(deadline);
-  assert.equal(code, 143);
+  // The server runs in the start script's process, so its own handler decides the exit.
+  assert.equal(code, 0);
   assert(output.indexOf('migration-complete') < output.indexOf('server-ready'));
   assert(output.includes('signal-received'));
   console.log(
-    'Migration failure, startup ordering, request warning redaction, and signal forwarding passed',
+    'Migration failure, startup ordering, request warning redaction, and server shutdown passed',
   );
 } finally {
   rmSync(fixture, { recursive: true, force: true });

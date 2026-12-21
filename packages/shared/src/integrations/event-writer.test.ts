@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer';
 import { PGlite } from '@electric-sql/pglite';
 import { expect, vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 await vi.mock(
@@ -993,6 +993,55 @@ describe('writeIntegrationEvents visibility', () => {
     await scope.boardImports.confirm(mergesOnly, again.revision, {});
     const board = await scope.boards.getBoard(boardId);
     expect(board?.items.map((item) => item.object.status)).toEqual(['done']);
+  });
+
+  it('keeps earlier cards from a sync batch when a later record fails to import', async () => {
+    const { scope, config, boardId } = await githubImportFixture();
+    const preview = await scope.boardImports.preview(config);
+    await scope.boardImports.confirm(config, preview.revision, {});
+    await pg.exec(`create function fail_second_issue() returns trigger language plpgsql as $$
+      begin
+        if new.canonical_name = 'Second issue' then raise exception 'import failed'; end if;
+        return new;
+      end $$;
+      create trigger fail_second_issue before insert on entities
+        for each row execute function fail_second_issue();`);
+    const [integration] = await db.select().from(integrations);
+    if (!integration) throw new Error('Missing test integration');
+    const issue = (n: number, title: string) => ({
+      provider: 'github',
+      eventType: 'issue.reopened',
+      signalClass: 'captured_work' as const,
+      eventClass: 'work_record' as const,
+      visibility: 'team' as const,
+      occurredAt: new Date(1790000000000 + n),
+      dedupKey: `github:batch:${n}`,
+      externalObjectId: 'example/app#' + String(n),
+      contentText: title,
+      extra: {
+        github: {
+          repo: 'example/app',
+          id: String(n),
+          number: n,
+          type: 'issue',
+          state: 'open',
+          title,
+          url: 'https://github.com/example/app/issues/' + String(n),
+          merged_at: null,
+          closing_issues: [],
+          state_reason: null,
+        },
+      },
+    });
+    await expect(
+      writeIntegrationEvents({
+        db: db as never,
+        integration,
+        events: [issue(11, 'First issue'), issue(12, 'Second issue')],
+      }),
+    ).rejects.toThrow('Second issue');
+    const board = await scope.boards.getBoard(boardId);
+    expect(board?.items.map((item) => item.object.canonicalName)).toEqual(['First issue']);
   });
 
   it('syncs GitHub issues and merged work and releases status when source visibility narrows', async () => {
@@ -2595,6 +2644,117 @@ describe('writeIntegrationEvents visibility', () => {
     expect(enqueueExtractJob).not.toHaveBeenCalled();
     const [cleared] = await db.select().from(rawEvents).where(eq(rawEvents.id, eventId));
     expect(cleared?.sourceMetadata).toMatchObject({ billing_enrichment_deferred: false });
+  });
+
+  it('meters a refused workspace once per flush instead of once per deferred row', async () => {
+    await insertRestrictedFreeBillingAccount({ db: db as never, teamId: TEAM_ID });
+    const [integration] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        connectedByUserId: USER_ID,
+        provider: 'github',
+        displayName: 'GitHub',
+        externalAccountId: 'acct-refused-backlog',
+        visibilityDefault: 'team',
+      })
+      .returning();
+    if (!integration) throw new Error('integration insert failed');
+    const eventIds = await writeIntegrationEvents({
+      db: db as never,
+      integration,
+      events: [1, 2, 3].map((n) => ({
+        dedupKey: `github:refused-backlog:${n}`,
+        provider: 'github',
+        externalObjectId: `repo#refused-backlog-${n}`,
+        eventType: 'issue.opened',
+        occurredAt: new Date(`2026-05-27T09:0${n}:00Z`),
+        contentText: `Deferred while metering is refused ${n}`,
+      })),
+    });
+    expect(eventIds).toHaveLength(3);
+    // Usage is available again, but this month's Free source capacity is used
+    // up, so metering refuses every accepted source in the workspace.
+    await pg.exec(`
+      UPDATE team_billing_accounts
+      SET billing_state = 'free', spend_cap_cents = 0
+      WHERE team_id = '${TEAM_ID}';
+      INSERT INTO billing_usage_counters (team_id, period_ym, meter_id, native_units)
+      VALUES ('${TEAM_ID}', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM'), 'accepted_sources', 1000);
+    `);
+
+    expect(await flushDeferredAcceptedSourceEnrichment(db as never)).toBe(0);
+    const rows = await db.select().from(rawEvents).where(inArray(rawEvents.id, eventIds));
+    for (const row of rows) {
+      expect(row.sourceMetadata).toMatchObject({ billing_enrichment_deferred: true });
+    }
+    const checked = rows.filter(
+      (row) =>
+        (row.sourceMetadata as Record<string, unknown> | null)?.billing_enrichment_checked_at,
+    );
+    expect(checked).toHaveLength(1);
+  });
+
+  it('retries an already-metered row after a newer row in its workspace is refused', async () => {
+    await insertRestrictedFreeBillingAccount({ db: db as never, teamId: TEAM_ID });
+    const [integration] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        connectedByUserId: USER_ID,
+        provider: 'github',
+        displayName: 'GitHub',
+        externalAccountId: 'acct-metered-retry',
+        visibilityDefault: 'team',
+      })
+      .returning();
+    if (!integration) throw new Error('integration insert failed');
+    const event = (n: number) => ({
+      dedupKey: `github:metered-retry:${n}`,
+      provider: 'github',
+      externalObjectId: `repo#metered-retry-${n}`,
+      eventType: 'issue.opened',
+      occurredAt: new Date(`2026-05-27T09:0${n}:00Z`),
+      contentText: `Deferred source ${n}`,
+    });
+    const [meteredId] = await writeIntegrationEvents({
+      db: db as never,
+      integration,
+      events: [event(1)],
+    });
+    if (!meteredId) throw new Error('event insert failed');
+    await pg.exec(`
+      UPDATE team_billing_accounts
+      SET billing_state = 'free', spend_cap_cents = 0
+      WHERE team_id = '${TEAM_ID}';
+    `);
+    // Metering succeeds, then the enqueue fails: the row stays deferred but is paid for.
+    vi.mocked(enqueueEmbedJob).mockRejectedValueOnce(new Error('redis down'));
+    expect(await flushDeferredAcceptedSourceEnrichment(db as never)).toBe(0);
+
+    // The month's source capacity then runs out and a newer source is refused.
+    await pg.exec(`
+      UPDATE billing_usage_counters SET native_units = 1000
+      WHERE team_id = '${TEAM_ID}' AND meter_id = 'accepted_sources';
+      UPDATE team_billing_accounts SET billing_state = 'restricted'
+      WHERE team_id = '${TEAM_ID}';
+    `);
+    const [refusedId] = await writeIntegrationEvents({
+      db: db as never,
+      integration,
+      events: [event(2)],
+    });
+    if (!refusedId) throw new Error('event insert failed');
+    await pg.exec(`
+      UPDATE team_billing_accounts SET billing_state = 'free'
+      WHERE team_id = '${TEAM_ID}';
+    `);
+
+    expect(await flushDeferredAcceptedSourceEnrichment(db as never)).toBe(1);
+    const [metered] = await db.select().from(rawEvents).where(eq(rawEvents.id, meteredId));
+    expect(metered?.sourceMetadata).toMatchObject({ billing_enrichment_deferred: false });
+    const [refused] = await db.select().from(rawEvents).where(eq(rawEvents.id, refusedId));
+    expect(refused?.sourceMetadata).toMatchObject({ billing_enrichment_deferred: true });
   });
 
   it('keeps accepted-source enrichment deferred while AI usage is paused, then releases it', async () => {

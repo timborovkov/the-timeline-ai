@@ -111,5 +111,29 @@ export const rawEvents = pgTable(
     uniqueIndex('raw_events_ingest_webhook_dedup_unq')
       .on(table.teamId, sql`((${table.sourceMetadata} ->> 'ingest_webhook_dedup_key'))`)
       .where(sql`${table.sourceMetadata} ? 'ingest_webhook_dedup_key'`),
+    // The deferred-enrichment and deferred-transcription flushes scan every
+    // workspace on a short interval; without these they read the whole table.
+    index('raw_events_billing_deferred_flush_idx')
+      .on(
+        sql`(COALESCE(${table.sourceMetadata} ->> 'billing_enrichment_checked_at', ''))`,
+        table.id,
+      )
+      .where(sql`${table.sourceMetadata} ->> 'billing_enrichment_deferred' = 'true'`),
+    index('raw_events_transcription_deferred_flush_idx')
+      .on(
+        sql`(COALESCE(${table.sourceMetadata} ->> 'transcription_deferred_checked_at', ''))`,
+        table.id,
+      )
+      .where(sql`${table.sourceMetadata} ->> 'transcription_deferred' = 'true'`),
+    // Moment lookups and GitHub task proposals find integration events by
+    // external ID. Without these they walk every integration event in the team.
+    index('raw_events_team_external_object_idx').on(
+      table.teamId,
+      sql`((${table.sourceMetadata} ->> 'external_object_id'))`,
+    ),
+    index('raw_events_team_external_event_idx').on(
+      table.teamId,
+      sql`((${table.sourceMetadata} ->> 'external_event_id'))`,
+    ),
   ],
 );

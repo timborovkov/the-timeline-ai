@@ -127,6 +127,8 @@ async function findFinalizedRawEventId(db: DbOrTx, meetingId: string, teamId: st
     .where(
       and(
         eq(rawEvents.teamId, teamId),
+        // Restates the predicate of the partial unique index so Postgres can use it.
+        sql`${rawEvents.sourceMetadata} ? 'meeting_chunk_provider_id'`,
         sql`(${rawEvents.sourceMetadata} ->> 'meeting_chunk_provider_id') = ${dedupKey}`,
       ),
     )
