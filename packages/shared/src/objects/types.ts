@@ -38,8 +38,29 @@ export const CLOSED_OBJECT_STATUSES: readonly string[] = [
   'hired',
   'lost',
   'resolved',
+  'superseded',
   'won',
 ];
+
+/**
+ * Decision lifecycle words. A superseded decision was accepted and later
+ * replaced by a newer decision; a rejected one was never adopted.
+ */
+export function normalizeDecisionStatus(status: string): string {
+  const normalized = status.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (
+    normalized === 'replaced' ||
+    normalized === 'reversed' ||
+    normalized === 'overturned' ||
+    normalized === 'dropped' ||
+    normalized === 'abandoned' ||
+    normalized === 'outdated'
+  )
+    return 'superseded';
+  if (normalized === 'declined') return 'rejected';
+  if (normalized === 'approved' || normalized === 'final') return 'accepted';
+  return normalized;
+}
 
 export const TASK_PRIMARY_PROJECT_LOOKUP_LIMIT = 500;
 

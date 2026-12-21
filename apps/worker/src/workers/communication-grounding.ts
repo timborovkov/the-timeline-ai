@@ -5,6 +5,7 @@ import {
   explicitArchiveInstruction,
   explicitArchiveRetraction,
   explicitLifecycleState,
+  sharesDistinctiveWords,
 } from '@timeline/shared/suggestions';
 import {
   dateOnlyEventRange,
@@ -66,6 +67,7 @@ const RECORD_STATE_TERMS: Record<string, Record<string, readonly string[]>> = {
     draft: ['a draft'],
     proposed: ['proposed'],
     accepted: ['accepted'],
+    superseded: ['superseded', 'replaced', 'reversed', 'overturned'],
     rejected: ['rejected'],
   },
   hiring_loop: {
@@ -176,6 +178,14 @@ const RECORD_STATE_EVENTS: Record<
       ['accepted', 'accept'],
       ['approved', 'approve'],
     ],
+    superseded: [
+      ['replaced', 'replace'],
+      ['reversed', 'reverse'],
+      ['dropped', 'drop'],
+      ['scrapped', 'scrap'],
+      ['abandoned', 'abandon'],
+      ['overturned', 'overturn'],
+    ],
     rejected: [
       ['rejected', 'reject'],
       ['declined', 'decline'],
@@ -216,6 +226,25 @@ function declarativeRecordState(clause: string, identity: string, type: string) 
   }
   return undefined;
 }
+
+// A decision reversal rarely repeats the old decision's exact name, so the
+// "<Name> is <state>" grammar above cannot see it. These cues mark a sentence
+// that replaces a standing decision; hedges and denials keep it unverified.
+const SUPERSESSION_CUE =
+  /\b(?:instead|no longer|switch(?:ing|ed)? (?:from|to|over|back)|replac(?:e|es|ed|ing)|dropp(?:ing|ed)|scrap(?:ping|ped)?|revers(?:e|ed|ing)|overturn(?:ed|ing)?|abandon(?:ed|ing)?|chang(?:ed|ing) (?:our|my) minds?)\b/u;
+const SUPERSESSION_HEDGE =
+  /\b(?:maybe|might|could|perhaps|should we|considering|thinking about|what if|not sure|suggest|propose|if we)\b|\b(?:not|never|don['’]t|won['’]t|aren['’]t|isn['’]t) (?:be )?(?:switch|replac|dropp|drop|scrap|revers|overturn|abandon)|\?\s*$/u;
+
+function supersessionAssertion(sentence: string, labels: readonly string[]): boolean {
+  const clause = normalize(sentence);
+  return (
+    SUPERSESSION_CUE.test(clause) &&
+    !SUPERSESSION_HEDGE.test(clause) &&
+    sharesDistinctiveWords(clause, labels)
+  );
+}
+
+const REPLACEABLE_DECISION_STATUSES = new Set(['accepted', 'proposed']);
 
 export interface GroundedRelationship {
   rawEventIds: string[];
@@ -1322,7 +1351,13 @@ export function groundCommunicationBundles<T extends Item>(args: {
   verifiedPlannedDates?: Map<string, VerifiedClaim>;
   verifiedRelationships?: Map<string, GroundedRelationship>;
   verifiedTaskClaims?: Map<string, Partial<Record<MaintainedRecordField, VerifiedClaim>>>;
-  objects?: { id: string; type: string; name?: string; aliases?: string[] }[];
+  objects?: {
+    id: string;
+    type: string;
+    name?: string;
+    aliases?: string[];
+    status?: string | null;
+  }[];
 }): Bundle<T>[] {
   const sourceIds = new Set(args.sources.map((source) => source.id));
   const chronology = chronologicalLifecycleEvidence([
@@ -2048,6 +2083,24 @@ export function groundCommunicationBundles<T extends Item>(args: {
         return support;
       return { ...support, quote: enclosing, context: { rawEventId: prior.id, quote } };
     };
+    // A reversal names the old decision loosely ("dropping Postgres"), so the
+    // literal-name rule cannot hold; the status check below proves uniqueness.
+    const replacesDecision = (item: T, support: Support) => {
+      if (
+        item.operation !== 'update' ||
+        support.field !== 'status' ||
+        support.value !== 'superseded'
+      )
+        return false;
+      const target = args.objects?.find(
+        (object) => object.id === item.targetId && object.type === 'decision',
+      );
+      const labels = [target?.name ?? '', ...(target?.aliases ?? [])].filter(Boolean);
+      return (
+        labels.some((label) => normalize(label) === normalize(support.subject)) &&
+        supersessionAssertion(support.quote, labels)
+      );
+    };
     const verified = (item: T) => {
       if (
         args.conversationTaskEvidence &&
@@ -2293,6 +2346,7 @@ export function groundCommunicationBundles<T extends Item>(args: {
             !unsafe(support.quote) &&
             (item.targetKind === 'object_relationship' ||
               namesTaskQuote(item, support.quote, support.subject) ||
+              replacesDecision(item, support) ||
               (Boolean(contextValid) &&
                 ((support.field === 'assignee' && /\b(?:this|it|instead)\b/i.test(support.quote)) ||
                   (support.field === 'plannedDate' &&
@@ -2978,6 +3032,40 @@ export function groundCommunicationBundles<T extends Item>(args: {
                 Number.isFinite(Date.parse(value)) &&
                 Date.parse(support.value) === Date.parse(value))),
         );
+      // A superseded decision is verified only when the replacing sentence names
+      // this decision and no other standing one, and its replacement resolves.
+      const supersessionCheck = (
+        old: { id: string; name?: string; aliases?: string[] },
+        support: Support,
+        enclosing: string | undefined,
+      ) => {
+        const labels = [old.name ?? '', ...(old.aliases ?? [])].filter(Boolean);
+        const others = (args.objects ?? []).filter(
+          (object) =>
+            object.id !== old.id &&
+            object.type === 'decision' &&
+            REPLACEABLE_DECISION_STATUSES.has(object.status ?? ''),
+        );
+        const ref = payload.supersededByRef;
+        const id = payload.supersededById;
+        const replacementResolves =
+          typeof ref === 'string'
+            ? bundle.items.filter(
+                (candidate) =>
+                  candidate.operation === 'create' &&
+                  candidate.proposedPayload.type === 'decision' &&
+                  candidate.proposedPayload.localRef === ref,
+              ).length === 1
+            : typeof id === 'string' && id !== old.id && others.some((object) => object.id === id);
+        const ambiguous = [support.quote, enclosing ?? ''].some((text) =>
+          others.some(
+            (object) =>
+              object.id !== id &&
+              sharesDistinctiveWords(text, [object.name ?? '', ...(object.aliases ?? [])]),
+          ),
+        );
+        return { labels, verified: replacementResolves && !ambiguous };
+      };
       function verifiedClaim(support: Support, value: unknown): VerifiedClaim | undefined {
         if (value !== null && typeof value !== 'string') return undefined;
         const source = args.sources.find((row) => row.id === support.rawEventId);
@@ -3076,12 +3164,25 @@ export function groundCommunicationBundles<T extends Item>(args: {
           if (!support) continue;
           const wanted = field === 'stage' ? normalize(proposed) : proposed;
           const enclosing = enclosingAssertion(support);
-          const quoted = recordState(support.quote, stateName, type, field);
-          const full = enclosing ? recordState(enclosing, stateName, type, field) : undefined;
+          const supersession =
+            type === 'decision' &&
+            field === 'status' &&
+            wanted === 'superseded' &&
+            item.operation === 'update' &&
+            target
+              ? supersessionCheck(target, support, enclosing)
+              : undefined;
+          const state = (text: string) =>
+            recordState(text, stateName, type, field) ??
+            (supersession && supersessionAssertion(text, supersession.labels)
+              ? { value: 'superseded', denied: false }
+              : undefined);
+          const quoted = state(support.quote);
+          const full = enclosing ? state(enclosing) : undefined;
           let latest: string | null | undefined;
           for (const { event, sentence, visible } of assertionsFromCitation(support)) {
             if (!visible && (!event.id || !chronologyVetoIds.has(event.id))) continue;
-            const claim = recordState(sentence, stateName, type, field);
+            const claim = state(sentence);
             if (!claim) continue;
             if (!claim.denied) latest = claim.value;
             else if (latest === claim.value || (latest === undefined && claim.value === wanted))
@@ -3098,7 +3199,8 @@ export function groundCommunicationBundles<T extends Item>(args: {
             quoted.value === wanted &&
             full &&
             !full.denied &&
-            full.value === wanted
+            full.value === wanted &&
+            (!supersession || supersession.verified)
           ) {
             const claim = verifiedClaim(support, proposed);
             if (claim) claims[field] = claim;

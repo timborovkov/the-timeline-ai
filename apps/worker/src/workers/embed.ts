@@ -801,6 +801,9 @@ export async function processEmbedJob(
   return { scope: plan.scope, sourceId: plan.sourceId, model, pointId: pointIds[0], pointIds };
 }
 
+/** How long a workspace's embeddings wait after a refusal for spent usage. */
+const EMBED_USAGE_WAIT_MS = 10 * 60_000;
+
 /**
  * Embed worker: writes one or more Qdrant chunk points per source row using the
  * pinned embedding model. Phase 5 covers {raw_event, fact}; Phase 8 follow-ups
@@ -816,6 +819,7 @@ export async function processEmbedJob(
  *   - Non-team visibility raw event → stamp skip reason, return success.
  *   - Empty text (e.g. object_change with no narrative) → success no-op.
  *   - LLM or Qdrant transient errors → BullMQ retries.
+ *   - Usage spent → waits in the queue without spending an attempt.
  */
 export function startEmbedWorker(deps: EmbedWorkerDeps): Worker<queue.EmbedJobData> {
   return startQueueWorker<queue.EmbedJobData, unknown>({
@@ -824,7 +828,12 @@ export function startEmbedWorker(deps: EmbedWorkerDeps): Worker<queue.EmbedJobDa
     // Bound by provider latency rather than CPU; modest parallelism avoids
     // hammering the embedding provider.
     concurrency: 4,
-    billing: { operationClass: 'embedding', teamId: (data) => data.teamId },
+    billing: {
+      operationClass: 'embedding',
+      teamId: (data) => data.teamId,
+      // Only captured events have a recovery sweep; other scopes would be lost.
+      waitForUsage: { delayMs: EMBED_USAGE_WAIT_MS },
+    },
     process: async (job, context) => {
       const attempt = { attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts ?? 1 };
       const rebuild = rebuildCollection(job.data, getEnv().QDRANT_COLLECTION);

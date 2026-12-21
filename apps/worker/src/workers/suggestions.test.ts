@@ -628,6 +628,65 @@ describe('fallbackBundles', () => {
     });
   });
 
+  it('replaces the one standing decision that "instead of" names', () => {
+    const old = {
+      id: crypto.randomUUID(),
+      type: 'decision',
+      name: 'Use Postgres for analytics',
+      status: 'accepted',
+    };
+    const [bundle] = fallbackBundles({
+      text: 'We decided to use ClickHouse for analytics instead of Postgres.',
+      timezone: 'UTC',
+      occurredAt: REFERENCE_DATE,
+      authorUserId: OWNER_ID,
+      decisions: [old],
+    });
+
+    expect(bundle?.items).toMatchObject([
+      {
+        operation: 'create',
+        proposedPayload: {
+          type: 'decision',
+          canonicalName: 'Use ClickHouse for analytics',
+          status: 'accepted',
+          localRef: 'replacement-decision',
+        },
+      },
+      {
+        operation: 'update',
+        targetKind: 'object',
+        targetId: old.id,
+        proposedPayload: { status: 'superseded', supersededByRef: 'replacement-decision' },
+      },
+    ]);
+  });
+
+  it('keeps a single decision when "instead of" matches no standing decision or several', () => {
+    const decision = (name: string) => ({
+      id: crypto.randomUUID(),
+      type: 'decision',
+      name,
+      status: 'accepted',
+    });
+    for (const decisions of [
+      [],
+      [decision('Use Postgres for analytics'), decision('Host Postgres on Railway')],
+    ]) {
+      const [bundle] = fallbackBundles({
+        text: 'We decided to use ClickHouse for analytics instead of Postgres.',
+        timezone: 'UTC',
+        occurredAt: REFERENCE_DATE,
+        authorUserId: OWNER_ID,
+        decisions,
+      });
+      expect(bundle?.items).toHaveLength(1);
+      expect(bundle?.items[0]?.proposedPayload).toMatchObject({
+        canonicalName: 'Use ClickHouse for analytics instead of Postgres',
+      });
+    }
+  });
+
   it('keeps commitment proposals when decision fallback also matches', () => {
     const bundles = fallbackBundles({
       text: "We decided to sunset Project X. I'll send the customer notice tomorrow.",
@@ -1110,6 +1169,185 @@ describe('processSuggestionJob', () => {
       .from(entities)
       .where(eq(entities.id, deal.id));
     expect(updated?.status).toBe('proposal');
+  });
+
+  describe('decision reversals', () => {
+    const seedDecision = async (canonicalName: string) => {
+      const [row] = await db
+        .insert(entities)
+        .values({ teamId: TEAM_ID, type: 'decision', canonicalName, status: 'accepted' })
+        .returning();
+      if (!row) throw new Error('Missing decision fixture');
+      return row;
+    };
+    const decisionStatus = async (id: string) =>
+      (await db.select({ status: entities.status }).from(entities).where(eq(entities.id, id)))[0]
+        ?.status;
+    const extract = async (quote: string, items: Record<string, unknown>[]) => {
+      const id = crypto.randomUUID();
+      await seedRawEvent(db as never, { id, source: 'meeting', text: '[30s] Alex: ' + quote });
+      await processSuggestionJob(
+        { db: db as never },
+        { rawEventId: id, teamId: TEAM_ID },
+        {
+          getEnv: env,
+          chatStructured: vi.fn().mockResolvedValue({
+            model: MODEL_ID,
+            object: {
+              bundles: [
+                {
+                  title: 'Analytics store decision changed',
+                  confidence: 'high',
+                  items: items.map((item) => ({
+                    ...item,
+                    grounding: [
+                      {
+                        field: 'status',
+                        rawEventId: id,
+                        quote,
+                        subject: item.subject,
+                        value: (item.proposedPayload as { status: string }).status,
+                      },
+                    ],
+                    subject: undefined,
+                  })),
+                },
+              ],
+            },
+          }),
+        },
+      );
+    };
+    const maintain = () =>
+      processSuggestionJob({ db: db as never }, { scope: 'record_maintenance', teamId: TEAM_ID });
+
+    it('automatically supersedes a decision a grounded reversal replaces', async () => {
+      const old = await seedDecision('Use Postgres for analytics');
+      const replacement = await seedDecision('Use ClickHouse for analytics');
+      await extract('We are dropping Postgres for analytics and switching to ClickHouse instead.', [
+        {
+          operation: 'update',
+          targetKind: 'object',
+          targetId: old.id,
+          title: 'Supersede Use Postgres for analytics',
+          subject: old.canonicalName,
+          proposedPayload: { status: 'superseded', supersededById: replacement.id },
+        },
+      ]);
+      await maintain();
+
+      const [applied] = await db.select().from(agentSuggestionItems);
+      expect(applied).toMatchObject({ status: 'accepted', resultId: old.id });
+      expect(applied?.metadata).toMatchObject({ approval_decision: 'automatic' });
+      expect(await decisionStatus(old.id)).toBe('superseded');
+      expect(await decisionStatus(replacement.id)).toBe('accepted');
+      const [edge] = await db.select().from(entityRelationships);
+      expect(edge?.kind).toBe('related');
+      expect([edge?.fromEntityId, edge?.toEntityId].sort()).toEqual(
+        [replacement.id, old.id].sort(),
+      );
+    });
+
+    it('leaves a hedged reversal for review', async () => {
+      const old = await seedDecision('Use Postgres for analytics');
+      const replacement = await seedDecision('Use ClickHouse for analytics');
+      await extract('Maybe we should drop Postgres for analytics and use ClickHouse instead.', [
+        {
+          operation: 'update',
+          targetKind: 'object',
+          targetId: old.id,
+          title: 'Supersede Use Postgres for analytics',
+          subject: old.canonicalName,
+          proposedPayload: { status: 'superseded', supersededById: replacement.id },
+        },
+      ]);
+      await maintain();
+
+      const items = await db.select().from(agentSuggestionItems);
+      expect(items.map((item) => item.status)).toEqual(['pending']);
+      expect(await decisionStatus(old.id)).toBe('accepted');
+    });
+
+    it('applies the new decision with the old one when a reviewer accepts the reversal', async () => {
+      const old = await seedDecision('Use Postgres for analytics');
+      await extract('We are dropping Postgres for analytics and switching to ClickHouse instead.', [
+        {
+          operation: 'create',
+          targetKind: 'object',
+          title: 'Use ClickHouse for analytics',
+          subject: 'Use ClickHouse for analytics',
+          proposedPayload: {
+            type: 'decision',
+            canonicalName: 'Use ClickHouse for analytics',
+            status: 'accepted',
+            localRef: 'clickhouse',
+          },
+        },
+        {
+          operation: 'update',
+          targetKind: 'object',
+          targetId: old.id,
+          title: 'Supersede Use Postgres for analytics',
+          subject: old.canonicalName,
+          proposedPayload: { status: 'superseded', supersededByRef: 'clickhouse' },
+        },
+      ]);
+      // The new decision's own status is not grounded, so nothing applies on its behalf.
+      await maintain();
+      expect(await decisionStatus(old.id)).toBe('accepted');
+
+      const scope = withTeam(db as never, TEAM_ID, OWNER_ID);
+      const update = (await db.select().from(agentSuggestionItems)).find(
+        (item) => item.operation === 'update',
+      );
+      expect(await scope.suggestions.acceptSuggestionItem(update?.id ?? '')).toBe(true);
+
+      expect(await decisionStatus(old.id)).toBe('superseded');
+      const [created] = await db
+        .select()
+        .from(entities)
+        .where(eq(entities.canonicalName, 'Use ClickHouse for analytics'));
+      expect(created?.status).toBe('accepted');
+      const [edge] = await db.select().from(entityRelationships);
+      expect([edge?.fromEntityId, edge?.toEntityId].sort()).toEqual([created?.id, old.id].sort());
+    });
+
+    it('keeps the old decision when its replacement was rejected', async () => {
+      const old = await seedDecision('Use Postgres for analytics');
+      await extract('We are dropping Postgres for analytics and switching to ClickHouse instead.', [
+        {
+          operation: 'create',
+          targetKind: 'object',
+          title: 'Use ClickHouse for analytics',
+          subject: 'Use ClickHouse for analytics',
+          proposedPayload: {
+            type: 'decision',
+            canonicalName: 'Use ClickHouse for analytics',
+            status: 'accepted',
+            localRef: 'clickhouse',
+          },
+        },
+        {
+          operation: 'update',
+          targetKind: 'object',
+          targetId: old.id,
+          title: 'Supersede Use Postgres for analytics',
+          subject: old.canonicalName,
+          proposedPayload: { status: 'superseded', supersededByRef: 'clickhouse' },
+        },
+      ]);
+      const scope = withTeam(db as never, TEAM_ID, OWNER_ID);
+      const items = await db.select().from(agentSuggestionItems);
+      const create = items.find((item) => item.operation === 'create');
+      const update = items.find((item) => item.operation === 'update');
+      expect(await scope.suggestions.rejectSuggestionItem(create?.id ?? '')).toBe(true);
+
+      await expect(scope.suggestions.acceptSuggestionItem(update?.id ?? '')).rejects.toThrow(
+        'Replacement decision was not accepted',
+      );
+      expect(await decisionStatus(old.id)).toBe('accepted');
+      expect(await db.select().from(entityRelationships)).toEqual([]);
+    });
   });
 
   it('audits a team meeting and automatically applies its two independent task reports', async () => {
