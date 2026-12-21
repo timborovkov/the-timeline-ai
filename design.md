@@ -265,8 +265,8 @@ Inline warnings and errors use a content-width label that wraps on small screens
 - Same-route navigations (query-string tabs, filters, sort, pagination and row
   selection) keep the current screen until the server responds, so they show
   pending feedback instead of a skeleton: the clicked link takes full text
-  color at once and pulses after 150ms, and the page's results region dims and
-  announces busy after the same delay. Row selection leaves the list undimmed.
+  color at once and pulses after 150ms, and the page's results region is marked busy
+  at once and dims after the same delay. Row selection leaves the list undimmed.
   Reduced motion keeps the dim and drops the pulse. Use `ParamLink`,
   `PendingRegion` and `useNavigationTransition` from `navigation-pending.tsx`.
 - Errors retain route context, explain the failure, and offer a specific retry.

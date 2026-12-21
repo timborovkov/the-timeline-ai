@@ -259,7 +259,13 @@ async function loadBillingShell(
     const role = await scope.requireMembership();
     const canManage = role === 'owner' || role === 'admin';
     // Shared with Home in the same request; recorded charges stay on Team and Usage.
-    const dash = await getRequestBillingSummary(scope.teamId, scope.userId, canManage);
+    const shared = await getRequestBillingSummary(scope.teamId, scope.userId, canManage);
+    // Home can start the shared read before the Free grant claim finishes. Only a restricted
+    // Free account can be that stale read, so the shell reads it again after the claim.
+    const dash =
+      shared.account.planId === 'free' && shared.account.billingState === 'restricted'
+        ? await scope.billing.getDashboardSummary({ canManageBilling: canManage })
+        : shared;
     return {
       sidebar: dash.sidebar,
       accountPlanId: dash.account.planId,

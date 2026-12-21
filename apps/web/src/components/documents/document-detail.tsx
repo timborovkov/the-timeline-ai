@@ -5,7 +5,6 @@ import {
   truncateFilenameMiddle,
 } from '@timeline/shared/documents/presentation';
 import { Download, EyeOff, FileText, History, Link2, Trash2 } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition } from 'react';
 import type { ReactNode } from 'react';
@@ -20,6 +19,7 @@ import { ChatViewContextBinder } from '@/components/chat/chat-view-context';
 import { DocumentPreview } from '@/components/documents/document-preview';
 import { EmptyState } from '@/components/empty-state';
 import { EvidenceLink } from '@/components/evidence-link';
+import { ParamLink } from '@/components/navigation-pending';
 import { PinButton } from '@/components/pins/pin-button';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { SectionHeading } from '@/components/section-heading';
@@ -354,9 +354,12 @@ export function DocumentDetail({
                       variant={activeVersion?.id === v.id ? 'default' : 'outline'}
                       asChild
                     >
-                      <Link href={`/app/documents/${document.id}?version=${String(v.version)}`}>
+                      <ParamLink
+                        href={`/app/documents/${document.id}?version=${String(v.version)}`}
+                        pendingRegion={false}
+                      >
                         Preview
-                      </Link>
+                      </ParamLink>
                     </Button>
                     <Button
                       size="sm"

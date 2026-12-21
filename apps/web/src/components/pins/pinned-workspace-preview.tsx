@@ -1,9 +1,9 @@
 'use client';
 
 import type { PinnedItem } from '@timeline/shared/pins';
+import Link from 'next/link';
 import { useState } from 'react';
 
-import { ParamLink } from '@/components/navigation-pending';
 import { PinnedItemRow } from '@/components/pins/pinned-item-row';
 import { SectionHeading } from '@/components/section-heading';
 
@@ -42,12 +42,12 @@ function PinnedWorkspacePreviewList({
     <section className="space-y-3" aria-label={heading}>
       <SectionHeading
         actions={
-          <ParamLink
+          <Link
             href="/app/work?view=pinned"
             className="text-sm text-fg-muted transition-colors hover:text-fg"
           >
             Manage
-          </ParamLink>
+          </Link>
         }
       >
         {heading}
