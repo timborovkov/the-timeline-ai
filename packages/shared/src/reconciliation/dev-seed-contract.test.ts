@@ -489,7 +489,9 @@ describe('reconciliation cutover contracts', () => {
       .sort();
 
     expect(approvalProjectionWriterFiles).toEqual([
-      'packages/shared/src/suggestions/index.ts',
+      'packages/shared/src/suggestions/create.ts',
+      'packages/shared/src/suggestions/dedupe.ts',
+      'packages/shared/src/suggestions/projection-repair.ts',
       'scripts/demo-corpus/insert.ts',
     ]);
   });
