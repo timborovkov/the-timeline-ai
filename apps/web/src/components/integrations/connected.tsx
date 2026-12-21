@@ -562,15 +562,46 @@ function IntegrationVisibilityForm({
   members: MemberOption[];
 }) {
   const [state, action, pending] = useActionState(setIntegrationVisibilityDefaultAction, {});
+  // A new saved default remounts the fields so the selection starts from it.
+  return (
+    <IntegrationVisibilityFields
+      key={`${integration.id}:${integration.visibilityDefault}:${(
+        integration.visibilityDefaultUserIds ?? []
+      ).join(',')}`}
+      integration={integration}
+      initialVisibility={integration.visibilityDefault}
+      members={members}
+      action={action}
+      pending={pending}
+      error={state.error}
+      saved={state.ok === true}
+    />
+  );
+}
+
+function IntegrationVisibilityFields({
+  integration,
+  initialVisibility,
+  members,
+  action,
+  pending,
+  error,
+  saved,
+}: {
+  integration: ConnectedRow;
+  initialVisibility: ConnectedRow['visibilityDefault'];
+  members: MemberOption[];
+  action: (formData: FormData) => void;
+  pending: boolean;
+  error: string | undefined;
+  saved: boolean;
+}) {
   const visibilityId = useId();
-  const formKey = `${integration.id}:${integration.visibilityDefault}:${(
-    integration.visibilityDefaultUserIds ?? []
-  ).join(',')}`;
-  const [selectedVisibility, setSelectedVisibility] = useState(integration.visibilityDefault);
+  const [selectedVisibility, setSelectedVisibility] = useState(initialVisibility);
 
   const selectedMemberIds = new Set(integration.visibilityDefaultUserIds ?? []);
   return (
-    <form key={formKey} action={action} className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+    <form action={action} className="mt-2 flex flex-wrap items-center gap-2 text-xs">
       <input type="hidden" name="id" value={integration.id} />
       <label htmlFor={visibilityId} className="font-medium text-fg">
         Default visibility for {nativeProviderLabel(integration.provider)}
@@ -609,8 +640,8 @@ function IntegrationVisibilityForm({
       </Button>
       <FormActionToast
         id={`integration-visibility:${integration.id}`}
-        error={state.error}
-        success={state.ok ? 'Default visibility saved' : undefined}
+        error={error}
+        success={saved ? 'Default visibility saved' : undefined}
       />
     </form>
   );
