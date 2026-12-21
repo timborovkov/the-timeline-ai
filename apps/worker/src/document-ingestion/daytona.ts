@@ -2,7 +2,7 @@ import { Daytona, type Sandbox } from '@daytonaio/sdk';
 import { childLogger, getEnv } from '@timeline/shared';
 
 import {
-  activateDocumentExtractSnapshotIfInactive,
+  ensureDocumentExtractSnapshotActive,
   isInactiveSnapshotError,
   resolveDocumentExtractSnapshotName,
 } from '#src/document-ingestion/document-extract-snapshot.js';
@@ -66,7 +66,7 @@ async function withSandbox<T>(fn: (sandbox: Sandbox) => Promise<T>): Promise<T> 
   } catch (err: unknown) {
     // A long-running worker can outlive the startup activation check.
     if (!isInactiveSnapshotError(err)) throw err;
-    await activateDocumentExtractSnapshotIfInactive(daytona, snapshot);
+    await ensureDocumentExtractSnapshotActive(daytona, snapshot);
     sandbox = await createSandbox();
   }
   try {
