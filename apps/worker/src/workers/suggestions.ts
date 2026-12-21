@@ -26,6 +26,7 @@ import {
 } from '#src/workers/suggestions/deps.js';
 import { processDocumentSuggestions } from '#src/workers/suggestions/document.js';
 import { runSuggestionExtraction } from '#src/workers/suggestions/extraction.js';
+import { eventSource } from '#src/workers/suggestions/sources/event.js';
 
 async function ingestWebhookProposalsDisabled(db: Db, row: RawEventRow): Promise<boolean> {
   if (row.source !== 'ingest_webhook') return false;
@@ -47,51 +48,93 @@ async function ingestWebhookProposalsDisabled(db: Db, row: RawEventRow): Promise
   return webhook.disabledAt !== null || !webhook.proposalGenerationEnabled;
 }
 
+/** A queued suggestion payload, classified once; queued job names and payloads are unchanged. */
+type SuggestionJob =
+  | { kind: 'raw_event'; data: queue.SuggestionRawEventJobData }
+  | { kind: 'conversation_review'; data: queue.SuggestionConversationReviewJobData }
+  | { kind: 'document'; data: queue.SuggestionDocumentJobData }
+  | { kind: 'object_cleanup'; data: queue.SuggestionObjectCleanupJobData }
+  | { kind: 'github_task_proposal'; data: queue.SuggestionGithubTaskProposalJobData }
+  | { kind: 'record_maintenance'; teamId: string };
+
+function suggestionJob(data: queue.SuggestionJobData): SuggestionJob {
+  if (!('scope' in data)) return { kind: 'raw_event', data };
+  switch (data.scope) {
+    case 'document':
+      return { kind: 'document', data };
+    case 'record_maintenance':
+      return { kind: 'record_maintenance', teamId: data.teamId };
+    case 'object_cleanup':
+      return { kind: 'object_cleanup', data };
+    case 'github_task_proposal':
+      return { kind: 'github_task_proposal', data };
+    default:
+      return { kind: 'conversation_review', data };
+  }
+}
+
 export async function processSuggestionJob(
   deps: SuggestionDeps,
   data: queue.SuggestionJobData,
   state: SuggestionJobState = {},
 ): Promise<{ delayed: true; retryAfterMs: number } | undefined> {
-  if ('scope' in data && data.scope === 'document') {
-    await processDocumentSuggestions(deps, data, state);
-    return;
+  const job = suggestionJob(data);
+  switch (job.kind) {
+    case 'document':
+      await processDocumentSuggestions(deps, job.data, state);
+      return;
+    case 'record_maintenance':
+      await applyWorkspaceRecordMaintenance(deps.db, job.teamId);
+      return;
+    case 'object_cleanup':
+      await processObjectCleanupJob(deps, job.data, state);
+      return;
+    case 'github_task_proposal': {
+      const slot = await deps.queue.takeIngestSlot({
+        integrationId: job.data.integrationId,
+        stage: 'github_task_proposal',
+      });
+      if (!slot.allowed) return { delayed: true, retryAfterMs: slot.retryAfterMs };
+      await integrations.proposeGithubTaskUpdatesForExternalObject({
+        systemScope: withTeam(deps.db, job.data.teamId, PSEUDO_USER, {
+          skipMembershipCheck: true,
+        }),
+        integrationId: job.data.integrationId,
+        db: deps.db,
+        teamId: job.data.teamId,
+        externalObjectId: job.data.externalObjectId,
+      });
+      await applyWorkspaceRecordMaintenance(
+        deps.db,
+        job.data.teamId,
+        undefined,
+        job.data.externalObjectId,
+      );
+      return;
+    }
+    case 'conversation_review': {
+      const env = deps.getEnv();
+      const modelId = suggestionModelId(deps.models, 'events');
+      if (!env.OPENROUTER_API_KEY) {
+        throw new UnrecoverableError('suggestions: OPENROUTER_API_KEY not configured');
+      }
+      await processConversationReviewJob(deps, job.data, state, modelId);
+      return;
+    }
+    case 'raw_event':
+      await processRawEventJob(deps, job.data, state);
+      return;
   }
-  if ('scope' in data && data.scope === 'record_maintenance') {
-    await applyWorkspaceRecordMaintenance(deps.db, data.teamId);
-    return;
-  }
-  if ('scope' in data && data.scope === 'object_cleanup') {
-    await processObjectCleanupJob(deps, data, state);
-    return;
-  }
-  if ('scope' in data && data.scope === 'github_task_proposal') {
-    const slot = await deps.queue.takeIngestSlot({
-      integrationId: data.integrationId,
-      stage: 'github_task_proposal',
-    });
-    if (!slot.allowed) return { delayed: true, retryAfterMs: slot.retryAfterMs };
-    await integrations.proposeGithubTaskUpdatesForExternalObject({
-      systemScope: withTeam(deps.db, data.teamId, PSEUDO_USER, { skipMembershipCheck: true }),
-      integrationId: data.integrationId,
-      db: deps.db,
-      teamId: data.teamId,
-      externalObjectId: data.externalObjectId,
-    });
-    await applyWorkspaceRecordMaintenance(deps.db, data.teamId, undefined, data.externalObjectId);
-    return;
-  }
+}
 
+async function processRawEventJob(
+  deps: SuggestionDeps,
+  data: queue.SuggestionRawEventJobData,
+  state: SuggestionJobState,
+): Promise<void> {
   const env = deps.getEnv();
   const modelId = suggestionModelId(deps.models, 'events');
   const modelVersion = makeModelVersion(modelId);
-
-  if ('scope' in data) {
-    if (!env.OPENROUTER_API_KEY) {
-      throw new UnrecoverableError('suggestions: OPENROUTER_API_KEY not configured');
-    }
-    await processConversationReviewJob(deps, data, state, modelId);
-    return;
-  }
 
   const { rawEventId, teamId } = data;
   if (typeof rawEventId !== 'string' || rawEventId.trim().length === 0) {
@@ -179,13 +222,11 @@ export async function processSuggestionJob(
   if (!env.OPENROUTER_API_KEY) {
     throw new UnrecoverableError('suggestions: OPENROUTER_API_KEY not configured');
   }
-  await runSuggestionExtraction(deps, {
-    anchor: row,
-    teamId,
-    modelVersion,
-    modelId,
+  await runSuggestionExtraction(
+    deps,
+    eventSource({ anchor: row, teamId, modelVersion, modelId }),
     state,
-  });
+  );
 }
 
 async function applyWorkspaceRecordMaintenance(

@@ -16,6 +16,7 @@ import {
   isConversationReviewCurrent,
   markReviewComplete,
 } from '#src/workers/suggestions/review-state.js';
+import { conversationSource } from '#src/workers/suggestions/sources/conversation.js';
 
 // Each page is up to a conversation window of emails and several model calls.
 // A long thread continues in a follow-up job from the review checkpoint, so one
@@ -135,26 +136,26 @@ export async function processEmailThreadPages(
       if (!(await isConversationReviewCurrent(deps.db, review.id, last.id, review.quietUntil)))
         return;
       try {
-        pageProposals = await runSuggestionExtraction(deps, {
-          anchor,
-          teamId: review.teamId,
-          modelVersion,
-          modelId,
+        pageProposals = await runSuggestionExtraction(
+          deps,
+          conversationSource(
+            { anchor, teamId: review.teamId, modelVersion, modelId },
+            {
+              reviewId: review.id,
+              key: review.conversationKey,
+              window,
+              linkedContext,
+              completeEmailIds,
+              reviewedLaterEmailIds,
+              emailChronologyLookahead: threadChronology.filter(
+                ({ id }) => !completeEmailIds.has(id) && !reviewedLaterEmailIds.has(id),
+              ),
+              reviewAnchorRawEventId: last.id,
+              reviewAnchorQuietUntil: review.quietUntil,
+            },
+          ),
           state,
-          conversation: {
-            reviewId: review.id,
-            key: review.conversationKey,
-            window,
-            linkedContext,
-            completeEmailIds,
-            reviewedLaterEmailIds,
-            emailChronologyLookahead: threadChronology.filter(
-              ({ id }) => !completeEmailIds.has(id) && !reviewedLaterEmailIds.has(id),
-            ),
-            reviewAnchorRawEventId: last.id,
-            reviewAnchorQuietUntil: review.quietUntil,
-          },
-        });
+        );
         break;
       } catch (error) {
         if (!(error instanceof RequiredEvidenceBudgetError) || pending.length === 1) throw error;

@@ -14,6 +14,7 @@ import {
   markReviewComplete,
   markReviewMissingAnchor,
 } from '#src/workers/suggestions/review-state.js';
+import { conversationSource } from '#src/workers/suggestions/sources/conversation.js';
 
 export async function scheduleConversationReview(
   deps: SuggestionDeps,
@@ -214,20 +215,20 @@ export async function processConversationReviewJob(
   });
   if (!(await isConversationReviewCurrent(deps.db, review.id, last.id))) return;
 
-  const proposalsCreated = await runSuggestionExtraction(deps, {
-    anchor,
-    teamId: review.teamId,
-    modelVersion,
-    modelId,
+  const proposalsCreated = await runSuggestionExtraction(
+    deps,
+    conversationSource(
+      { anchor, teamId: review.teamId, modelVersion, modelId },
+      {
+        reviewId: review.id,
+        key: review.conversationKey,
+        window,
+        linkedContext,
+        reviewAnchorRawEventId: last.id,
+      },
+    ),
     state,
-    conversation: {
-      reviewId: review.id,
-      key: review.conversationKey,
-      window,
-      linkedContext,
-      reviewAnchorRawEventId: last.id,
-    },
-  });
+  );
   await markReviewComplete(
     deps.db,
     review.id,

@@ -51,6 +51,7 @@ import {
   repairRelationshipCandidates,
   supportedRepairRelationships,
 } from '#src/workers/suggestions/repair-evidence.js';
+import { objectRepairSource } from '#src/workers/suggestions/sources/repair.js';
 
 function pickCleanupSurvivor(rows: CleanupObjectRow[]): CleanupObjectRow {
   const [survivor] = rows
@@ -755,14 +756,14 @@ async function createObjectCleanupSuggestionsForTeam(
         .limit(1);
       if (!anchor?.contentText || anchor.source === 'document' || anchor.source === 'integration')
         continue;
-      await runSuggestionExtraction(deps, {
-        anchor,
-        teamId,
-        modelId,
-        modelVersion: makeModelVersion(modelId),
+      await runSuggestionExtraction(
+        deps,
+        objectRepairSource(
+          { anchor, teamId, modelId, modelVersion: makeModelVersion(modelId) },
+          repairSubject.id,
+        ),
         state,
-        repairObjectId: repairSubject.id,
-      });
+      );
     }
   }
 

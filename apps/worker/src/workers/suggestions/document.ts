@@ -11,6 +11,7 @@ import {
 } from '#src/workers/suggestions/common.js';
 import type { SuggestionDeps, SuggestionJobState } from '#src/workers/suggestions/deps.js';
 import { runSuggestionExtraction } from '#src/workers/suggestions/extraction.js';
+import { documentChunkSource } from '#src/workers/suggestions/sources/document.js';
 
 export async function processDocumentSuggestions(
   deps: SuggestionDeps,
@@ -87,19 +88,24 @@ export async function processDocumentSuggestions(
         });
         return;
       }
-      await runSuggestionExtraction(deps, {
-        anchor: { ...source, contentText: chunk.text },
-        teamId: data.teamId,
-        modelId,
-        modelVersion: makeModelVersion(modelId),
-        state: { ...state, maintenanceLease: { id: run.id, token: lease } },
-        document: {
-          id: document.id,
-          versionId: version.id,
-          chunkId: chunk.id,
-          chunkIndex: chunk.chunkIndex,
-        },
-      });
+      await runSuggestionExtraction(
+        deps,
+        documentChunkSource(
+          {
+            anchor: { ...source, contentText: chunk.text },
+            teamId: data.teamId,
+            modelId,
+            modelVersion: makeModelVersion(modelId),
+          },
+          {
+            id: document.id,
+            versionId: version.id,
+            chunkId: chunk.id,
+            chunkIndex: chunk.chunkIndex,
+          },
+        ),
+        { ...state, maintenanceLease: { id: run.id, token: lease } },
+      );
       examined++;
       await checkpoint({ cursor: chunk.id, examined, status: 'running' });
     }
