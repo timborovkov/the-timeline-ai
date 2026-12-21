@@ -1674,6 +1674,48 @@ describe('suggestion scope', () => {
     ]);
   });
 
+  it('keeps a pending item that a later evidence pack revision does not mention', async () => {
+    await db.insert(rawEvents).values({
+      id: TEAM_RAW_EVENT_ID,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: 'Send the quote and book the venue.',
+      occurredAt: new Date('2026-05-27T10:00:00.000Z'),
+      visibility: 'team',
+    });
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const review = (fingerprint: string, names: string[]) =>
+      scope.suggestions.createOrMergeSuggestionBundle({
+        source: 'background' as const,
+        title: 'Acme renewal',
+        dedupeKey: 'conversation-title',
+        metadata: { evidence_pack_fingerprint: fingerprint },
+        evidence: [{ rawEventId: TEAM_RAW_EVENT_ID }],
+        items: names.map((name) => ({
+          operation: 'create' as const,
+          targetKind: 'task' as const,
+          title: name,
+          dedupeKey: `conversation-title:${fingerprint.slice(0, 1)}:${name}`,
+          proposedPayload: { canonicalName: name },
+          evidenceRawEventIds: [TEAM_RAW_EVENT_ID],
+        })),
+      });
+
+    await review('a'.repeat(64), ['Send the quote', 'Book the venue']);
+    await review('b'.repeat(64), ['Book the venue', 'Order the catering']);
+
+    const rows = await db
+      .select({ title: agentSuggestionItems.title, status: agentSuggestionItems.status })
+      .from(agentSuggestionItems);
+    expect(rows.map((row) => `${row.title}: ${row.status}`).sort()).toEqual([
+      'Book the venue: pending',
+      'Book the venue: superseded',
+      'Order the catering: pending',
+      'Send the quote: pending',
+    ]);
+  });
+
   it('keeps exactly one actionable revision when evidence revisions race', async () => {
     await db.insert(rawEvents).values({
       id: TEAM_RAW_EVENT_ID,

@@ -91,8 +91,13 @@ export async function persistProposals(
     )
       throw new Error('Pending communication amendment changed during inference');
   }
+  const titleUses = new Map<string, number>();
   for (const [bundleIndex, bundle] of bundles.entries()) {
     if (bundle.items.length === 0) continue;
+    // A key without items is only as distinct as its title, and the store returns the
+    // first bundle unchanged for a second one with the same key and pack.
+    const earlierUses = titleUses.get(bundle.title) ?? 0;
+    titleUses.set(bundle.title, earlierUses + 1);
     if (source.isCurrent && !(await source.isCurrent(db))) {
       return { proposalsCreated, current: false };
     }
@@ -102,6 +107,7 @@ export async function persistProposals(
       conversationKey: source.dedupe.conversationKey,
       title: bundle.title,
       items: source.dedupe.includeItems ? bundle.items : null,
+      ...(earlierUses > 0 && !source.dedupe.includeItems ? { titleUse: earlierUses } : {}),
     });
     const evidence = evidenceByBundle[bundleIndex] ?? [];
     const groundedEvidenceIds = new Set(

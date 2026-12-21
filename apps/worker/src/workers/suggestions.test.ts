@@ -11025,6 +11025,46 @@ describe('processSuggestionJob', () => {
     expect(pending?.proposedPayload).toMatchObject({ assigneeUserId: MEMBER_ID });
   });
 
+  it('stores both bundles when one conversation review repeats a title', async () => {
+    const rawEventId = crypto.randomUUID();
+    const reviewId = crypto.randomUUID();
+    await seedTelegramConversationReview(db as never, {
+      rawEventId,
+      reviewId,
+      chatId: '987',
+      text: 'Please prepare the Acme quote. Please book the Acme venue.',
+    });
+    const bundleFor = (name: string) => ({
+      title: 'Acme renewal',
+      confidence: 'high',
+      items: [
+        {
+          evidenceRawEventIds: [rawEventId],
+          operation: 'create',
+          targetKind: 'task',
+          title: name,
+          proposedPayload: { canonicalName: name },
+        },
+      ],
+    });
+    const chat = vi.fn().mockResolvedValue({
+      model: MODEL_ID,
+      object: { bundles: [bundleFor('Prepare the Acme quote'), bundleFor('Book the Acme venue')] },
+    });
+
+    await processSuggestionJob(
+      { db: db as never },
+      { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
+    );
+
+    const rows = await db.select().from(agentSuggestionItems);
+    expect(rows.map((row) => row.title).sort()).toEqual([
+      'Book the Acme venue',
+      'Prepare the Acme quote',
+    ]);
+  });
+
   it('supersedes a stale meeting move approval when the conversation moves it again', async () => {
     const firstId = '0b161366-b1e6-5556-8d35-ff22c9cb5bcf';
     const secondId = 'e1b232fb-a6a7-5394-80b6-f0cbb49b4b44';
