@@ -164,6 +164,7 @@ describe('chatStructured', () => {
       {
         schema: z.object({ headline: z.string(), tags: z.array(z.string()) }),
         prompt: 'summarize',
+        stage: 'test.call',
       },
       { model: makeMockModel('{"headline":"Shipped\\u0000 release","tags":["a\\u0000b"]}') },
     );
@@ -699,7 +700,7 @@ describe('chatStructured', () => {
     };
 
     const result = await chatStructured(
-      { schema: z.object({ headline: z.string() }), prompt: 'summarize' },
+      { schema: z.object({ headline: z.string() }), prompt: 'summarize', stage: 'test.call' },
       { fetch: fetchStub },
     );
 

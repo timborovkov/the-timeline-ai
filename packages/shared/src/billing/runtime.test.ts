@@ -2030,11 +2030,18 @@ describe('billing runtime', () => {
       TEAM_ID,
       'chat_structured',
       () =>
-        withAiMetering({ operationClass: 'chat_structured', operationId, model: 'chat-test' }, () =>
-          Promise.resolve({
-            value: { headline: 'Shipped\u0000 release' },
-            finish: { usage: { cost: 0.01 } },
-          }),
+        withAiMetering(
+          {
+            stage: 'test.call',
+            operationClass: 'chat_structured',
+            operationId,
+            model: 'chat-test',
+          },
+          () =>
+            Promise.resolve({
+              value: { headline: 'Shipped\u0000 release' },
+              finish: { usage: { cost: 0.01 } },
+            }),
         ),
       { operationId },
     );
