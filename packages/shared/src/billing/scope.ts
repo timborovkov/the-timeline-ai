@@ -723,6 +723,8 @@ export function createBillingScope(deps: BillingScopeDeps) {
             (commercial.planId === 'free' ? null : account.periodStartedAt) ??
             new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
           // Late settlements are selected by recording time, then attributed by usage time.
+          // Reservation metadata is large and only decides the currency of settlements that
+          // predate the presentation_currency stamp, so stamped rows skip the join.
           const settlements = canManageBilling
             ? await tx
                 .select({
@@ -743,6 +745,7 @@ export function createBillingScope(deps: BillingScopeDeps) {
                     eq(billingUsageReservations.id, billingUsageLedger.reservationId),
                     eq(billingUsageReservations.teamId, billingUsageLedger.teamId),
                     eq(billingUsageReservations.meterId, billingUsageLedger.meterId),
+                    sql`NOT (${billingUsageLedger.metadata} ? 'presentation_currency')`,
                   ),
                 )
                 .where(
