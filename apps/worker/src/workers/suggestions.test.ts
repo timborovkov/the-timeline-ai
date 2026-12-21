@@ -37,15 +37,19 @@ import {
 } from '#src/test/communication-audit.js';
 import { citeEvidencePackRows } from '#src/test/evidence-pack-citations.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
+import { usableRawEventIds } from '#src/workers/suggestions/common.js';
 import {
-  assembleSuggestionPrompt,
-  preserveDocumentPersonEmails,
   collapseRepeatedEventCreates,
   eventLocalCommitmentBundles,
   verifyEventLocalPlans,
-  processSuggestionJob as processRealSuggestionJob,
+} from '#src/workers/suggestions/event-local.js';
+import {
+  assembleSuggestionPrompt,
   SUGGESTION_PROMPT_MAX_INPUT_TOKENS,
-  usableRawEventIds,
+} from '#src/workers/suggestions/prompt.js';
+import {
+  preserveDocumentPersonEmails,
+  processSuggestionJob as processRealSuggestionJob,
 } from '#src/workers/suggestions.js';
 
 // Other worker tests exercise identity resolution and persistence with a controlled

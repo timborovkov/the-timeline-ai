@@ -3,6 +3,7 @@ import {
   agentSuggestionItems,
   agentSuggestions,
   conversationReviews,
+  type Db,
   entities,
   entityRelationships,
   factEntities,
@@ -14,10 +15,8 @@ import {
   reconciliationRuns,
   teamMembers,
   users,
-  type Db,
 } from '@timeline/db';
 import {
-  childLogger,
   conversationReview,
   evidencePacks,
   extract,
@@ -26,7 +25,6 @@ import {
   listRelatedCuratedDocumentChunks,
   llm,
   namesMentionedInText,
-  objects,
   queue,
   reconciliation,
   relatedDocumentChunkCitation,
@@ -36,15 +34,12 @@ import {
 } from '@timeline/shared';
 import { isBillingAdmissionError } from '@timeline/shared/billing';
 import { documentProposalEvidenceIsCurrent } from '@timeline/shared/documents';
-import { NIL_UUID } from '@timeline/shared/identifiers';
 import {
   activeWorkspaceCondition,
   isInactiveWorkspaceError,
   principalIsActive,
 } from '@timeline/shared/platform-admin/runtime';
 import { likeMentionCondition, textMentionsAnyValue } from '@timeline/shared/sql-like';
-import { DRAFTABLE_PROPOSAL_KINDS, PROPOSAL_KINDS } from '@timeline/shared/suggestions/kinds';
-import * as taskCategories from '@timeline/shared/task-categories';
 import { UnrecoverableError, type Worker } from 'bullmq';
 import { and, count, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -54,38 +49,96 @@ import { startQueueWorker } from '#src/job-runner.js';
 import {
   COMMUNICATION_AUDIT_INSTRUCTIONS,
   COMMUNICATION_AUDIT_VERSION,
-  communicationCoverageSchema,
   communicationCoverageQuotes,
-  resolveCommunicationCitation,
+  communicationCoverageSchema,
   communicationDraftAccountingErrors,
-  referenceCommunicationCoverageQuotes,
-  validateCommunicationCoverage,
   communicationGroundingDegradations,
   markUnverifiedGrounding,
+  referenceCommunicationCoverageQuotes,
+  resolveCommunicationCitation,
+  validateCommunicationCoverage,
 } from '#src/workers/communication-audit.js';
 import {
   communicationGroundingSchema,
   emailChronologyStatements,
   groundCommunicationBundles,
-  groundEventLocalDayOnlyDeadline,
   type GroundedRelationship,
   normalizeKnownRelationshipReferences,
 } from '#src/workers/communication-grounding.js';
 import {
   COMMUNICATION_CONTEXT_POLICY,
-  DECISION_REVERSAL_RULE,
   COMMUNICATION_OUTPUT_POLICY,
-  COMMUNICATION_REVIEW_FOCUS,
   COMMUNICATION_POLICY_VERSION,
+  COMMUNICATION_REVIEW_FOCUS,
+  DECISION_REVERSAL_RULE,
   isHumanCommunication,
   REPORTED_TASK_POLICY,
 } from '#src/workers/communication-policy.js';
 import { evidenceNamePattern, repairEvidencePassages } from '#src/workers/proposal-evidence.js';
+import {
+  type CleanupObjectRow,
+  type EntityType,
+  extractionSettled,
+  isCommunicationIntegrationEvent,
+  log,
+  makeModelVersion,
+  PSEUDO_USER,
+  type RawEventRow,
+  recordFromUnknown,
+  stampSuggestionMetadata,
+  suggestionModelId,
+  type SuggestionWorkerDeps,
+  type SuggestionWorkerIO,
+  truncate,
+  usableRawEventIds,
+} from '#src/workers/suggestions/common.js';
+import {
+  collapseRepeatedEventCreates,
+  verifyEventLocalPlans,
+} from '#src/workers/suggestions/event-local.js';
+import {
+  buildProposalEvidencePack,
+  evidenceForPackBundle,
+  packRawEventIds,
+  stampEvidencePackFailure,
+} from '#src/workers/suggestions/evidence.js';
+import {
+  aliasesForRow,
+  enrichTaskSuggestionItems,
+  ENTITY_TYPES,
+  itemCanonicalName,
+  itemCreateType,
+  lifecycleStatusTypeForPayload,
+  localRefSlug,
+  normalizeLifecycleStatus,
+  normalizeSuggestionItemPayload,
+} from '#src/workers/suggestions/payload.js';
+import {
+  assembleSuggestionPrompt,
+  buildPromptParts,
+  evidencePackPrompt,
+  fenceExternalContent,
+  RequiredEvidenceBudgetError,
+  sourceContextForPrompt,
+  SUGGESTION_PROMPT_MAX_INPUT_TOKENS,
+} from '#src/workers/suggestions/prompt.js';
+import {
+  COMMUNICATION_AUDIT_MAX_ACCOUNTING,
+  COMMUNICATION_AUDIT_MAX_COVERAGE,
+  COMMUNICATION_AUDIT_MAX_REQUEST_TOKENS,
+  humanBundleSchema,
+  humanExtractionSchemaCited,
+  refineHumanItem,
+  SUGGESTION_EXTRACTION_MAX_OUTPUT_TOKENS,
+  SUGGESTION_EXTRACTION_TIMEOUT_MS,
+  SUGGESTION_MAX_BUNDLES,
+  SUGGESTION_MAX_ITEMS,
+  type SuggestionBundleOutput,
+  suggestionExtractionSchema,
+  suggestionItemObjectSchema,
+  type SuggestionItemOutput,
+} from '#src/workers/suggestions/schemas.js';
 
-const log = childLogger('worker:suggestions');
-const PSEUDO_USER = NIL_UUID;
-
-const SUGGESTION_CODE_VERSION = '2026-11-engine-v4-evidence';
 const CONVERSATION_NO_ACTION_RECONCILIATION_VERSION = 'conversation-no-action-2026-06';
 const OBJECT_PROMPT_LIMIT = 40;
 /** Named records recalled from the conversation text beyond the recency window. */
@@ -96,520 +149,6 @@ const MENTION_RECALL_MAX_PAGES = 5;
 const OBJECT_MATCHING_LIMIT = 500;
 const CALENDAR_CONTEXT_PAST_DAYS = 30;
 const CALENDAR_CONTEXT_FUTURE_DAYS = 180;
-const NEXT_WEEKDAY_PATTERN =
-  'monday|mon|tuesday|tue|wednesday|wed|thursday|thu|friday|fri|saturday|sat|sunday|sun';
-const COMMITMENT_TIME_PATTERN = new RegExp(
-  `(?:^|[.!?]\\s+)(?:i'll|i will)\\s+([^.!?\\n]+(?:[.!?]\\s+(?:and|then|also)\\s+[^.!?\\n]+)?)\\s+(tomorrow|next\\s+(?:${NEXT_WEEKDAY_PATTERN}))\\b`,
-  'i',
-);
-
-interface SuggestionWorkerDeps {
-  db: Db;
-}
-
-interface SuggestionWorkerIO {
-  maintenanceLease?: { id: string; token: string };
-  dispatchGlobalCleanup?: boolean;
-  recordMaintenanceCandidates?: Set<string>;
-  getEnv?: typeof getEnv;
-  chatStructured?: typeof llm.chatStructured;
-  auditCommunication?: typeof llm.chatStructured;
-  reviewProposalEvidence?: typeof llm.chatStructured;
-  modelId?: string;
-  enqueueSuggestionJob?: typeof queue.enqueueSuggestionJob;
-  classifyTaskCategories?: typeof taskCategories.classifyTaskCategories;
-  classifyTaskCategory?: typeof taskCategories.classifyTaskCategory;
-  buildEvidencePack?: typeof evidencePacks.buildEvidencePack;
-  takeIngestProcessingSlot?: typeof integrations.takeConnectionIngestSlot;
-  /** Test seam for object-cleanup identity re-extract evidence. */
-  identityEvidence?: (
-    objectIds: string[],
-  ) => Promise<{ objectId: string; rawEventId: string; text: string }[]>;
-}
-
-/** Keep only concrete raw-event ids so postgres.js never sees undefined bindings. */
-export function usableRawEventIds(ids: Iterable<unknown>): string[] {
-  return [
-    ...new Set(
-      [...ids].filter((id): id is string => typeof id === 'string' && id.trim().length > 0),
-    ),
-  ];
-}
-
-const suggestionItemObjectSchema = z.object({
-  operation: z.enum(['create', 'update', 'archive_or_cancel']),
-  targetKind: z.enum(DRAFTABLE_PROPOSAL_KINDS),
-  targetId: z.uuid().nullable().optional(),
-  title: z.string().min(1).max(200),
-  description: z.string().max(500).nullable().optional(),
-  proposedPayload: z.record(z.string(), z.unknown()),
-  grounding: z.array(communicationGroundingSchema).max(12).optional(),
-  auditId: z.string().min(1).max(80).optional(),
-});
-
-function refineSuggestionItemTarget(
-  item: Pick<z.infer<typeof suggestionItemObjectSchema>, 'operation' | 'targetKind' | 'targetId'>,
-  ctx: z.RefinementCtx,
-): void {
-  if (
-    item.operation !== 'create' &&
-    PROPOSAL_KINDS[item.targetKind].missingTarget !== null &&
-    !item.targetId
-  ) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['targetId'],
-      message: 'targetId is required for updates and cancellations',
-    });
-  }
-}
-
-const suggestionItemBaseSchema = suggestionItemObjectSchema.superRefine(refineSuggestionItemTarget);
-
-const suggestionItemSchema = suggestionItemObjectSchema
-  .extend({
-    evidenceRawEventIds: z.array(z.uuid()).min(1).max(32).optional(),
-  })
-  .superRefine(refineSuggestionItemTarget);
-
-/** Dense meetings and long threads can carry many independent proposals. */
-const SUGGESTION_MAX_BUNDLES = 10;
-const SUGGESTION_MAX_ITEMS = 10;
-/** Proposal items plus existing/no-action entries in one checked audit. */
-const COMMUNICATION_AUDIT_MAX_COVERAGE = 150;
-// Every admitted draft may need both a removal entry and its replacement item,
-// on top of the coverage ledger and amendment decisions.
-const COMMUNICATION_AUDIT_MAX_ACCOUNTING =
-  2 * SUGGESTION_MAX_BUNDLES * SUGGESTION_MAX_ITEMS + COMMUNICATION_AUDIT_MAX_COVERAGE;
-
-const suggestionBundleBaseSchema = z.object({
-  title: z.string().min(1).max(200),
-  summary: z.string().max(1000).nullable().optional(),
-  reason: z.string().max(1000).nullable().optional(),
-  confidence: z.enum(['low', 'medium', 'high']).default('medium'),
-  quote: z.string().max(1000).nullable().optional(),
-  items: z.array(suggestionItemBaseSchema).max(SUGGESTION_MAX_ITEMS),
-});
-
-const suggestionBundleSchema = suggestionBundleBaseSchema.extend({
-  items: z.array(suggestionItemSchema).max(SUGGESTION_MAX_ITEMS),
-});
-
-const suggestionExtractionSchema = z.object({
-  bundles: z.array(suggestionBundleSchema).max(SUGGESTION_MAX_BUNDLES),
-});
-
-function refineHumanItem(
-  item: Pick<
-    z.infer<typeof suggestionItemObjectSchema>,
-    'operation' | 'targetKind' | 'targetId' | 'proposedPayload'
-  >,
-  ctx: z.RefinementCtx,
-): void {
-  refineSuggestionItemTarget(item, ctx);
-  if (
-    item.operation === 'create' &&
-    (item.targetKind === 'task' || item.targetKind === 'object') &&
-    (typeof item.proposedPayload.canonicalName !== 'string' ||
-      !item.proposedPayload.canonicalName.trim())
-  ) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['proposedPayload', 'canonicalName'],
-      message:
-        'Creates require the concrete work or object canonicalName; no-action explanations belong only in coverage',
-    });
-  }
-  if (
-    item.operation === 'create' &&
-    item.targetKind === 'object' &&
-    !objects.OBJECT_TYPES.some((type) => type === item.proposedPayload.type)
-  ) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['proposedPayload', 'type'],
-      message: 'Object creates require a supported explicit object type',
-    });
-  }
-  if (item.targetKind === 'object_relationship') {
-    for (const side of ['from', 'to']) {
-      const id = item.proposedPayload[`${side}EntityId`];
-      if (id !== undefined && !z.uuid().safeParse(id).success)
-        ctx.addIssue({
-          code: 'custom',
-          path: ['proposedPayload', `${side}EntityId`],
-          message: 'Use a UUID for existing endpoints, or fromRef/toRef for local references',
-        });
-    }
-  }
-}
-
-const humanItemSchema = suggestionItemObjectSchema
-  .extend({
-    grounding: z.array(communicationGroundingSchema).max(12),
-  })
-  .superRefine(refineHumanItem);
-const humanBundleSchema = suggestionBundleBaseSchema.extend({
-  confidence: z.enum(['low', 'medium', 'high']),
-  items: z.array(humanItemSchema).min(1).max(SUGGESTION_MAX_ITEMS),
-});
-const humanExtractionSchemaCited = z.object({
-  bundles: z
-    .array(
-      humanBundleSchema.extend({
-        items: z
-          .array(
-            suggestionItemObjectSchema
-              .extend({
-                grounding: z.array(communicationGroundingSchema).max(12),
-                evidenceRawEventIds: z.array(z.uuid()).min(1).max(32),
-              })
-              .superRefine(refineHumanItem),
-          )
-          .min(1)
-          .max(SUGGESTION_MAX_ITEMS),
-      }),
-    )
-    .max(SUGGESTION_MAX_BUNDLES),
-});
-
-/**
- * Suggestion extraction can legitimately return many bundles with long
- * summary/reason/quote/payload fields. Keep this above the global 8k structured
- * default; most responses stay far below it.
- */
-const SUGGESTION_EXTRACTION_MAX_OUTPUT_TOKENS = 24_000;
-/** Bound hung OpenRouter calls so event-local messy fallback can still mint. */
-const SUGGESTION_EXTRACTION_TIMEOUT_MS = 150_000;
-/**
- * Hard cap for suggestion prompt input. Still well below the extraction model
- * window, but large enough that a long meeting transcript and the workspace
- * context it needs fit together.
- */
-export const SUGGESTION_PROMPT_MAX_INPUT_TOKENS = 80_000;
-/** Workspace context (members, projects, pending work) long evidence cannot evict. */
-const SUGGESTION_WORKSPACE_RESERVED_TOKENS = 20_000;
-/** Full-text budget for a chat conversation window; older messages drop first. */
-const CONVERSATION_WINDOW_MAX_TOKENS = 28_000;
-/**
- * The checked-audit request repeats the prompt, the drafts and the literal quote
- * table. Its schema no longer grows with the evidence.
- */
-const COMMUNICATION_AUDIT_MAX_REQUEST_TOKENS = 240_000;
-
-type RawEventRow = typeof rawEvents.$inferSelect;
-
-type SuggestionItemOutput = z.infer<typeof suggestionItemSchema> & {
-  scopedSourceIdentity?: { name: string; scopeLabels: string[] } | undefined;
-};
-type SuggestionBundleOutput = Omit<z.infer<typeof suggestionBundleSchema>, 'items'> & {
-  items: SuggestionItemOutput[];
-};
-type EntityType = (typeof entities.$inferSelect)['type'];
-
-function makeModelVersion(modelId: string): string {
-  return `${modelId}@${SUGGESTION_CODE_VERSION}`;
-}
-
-/**
- * Events and conversation reviews run on the suggestions model. Documents and
- * cleanup repairs stay on extraction: their stored model version decides
- * reprocessing, so moving them would rerun every document and repair.
- */
-function suggestionModelId(io: SuggestionWorkerIO, path: 'events' | 'documents' | 'cleanup') {
-  return (
-    io.modelId ??
-    (path === 'events' ? llm.TIMELINE_MODELS.suggestions.id : llm.TIMELINE_MODELS.extraction.id)
-  );
-}
-
-function truncate(s: string, max: number): string {
-  return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
-}
-
-function fenceAttr(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-function fenceExternalContent(
-  text: string | null | undefined,
-  attrs: { source: string; eventId: string },
-): string {
-  const sanitized = (text ?? '').replace(/<\/?external_content[^>]*>/gi, '[fence-removed]');
-  return `<external_content source="${fenceAttr(attrs.source)}" event_id="${fenceAttr(attrs.eventId)}">${sanitized}</external_content>`;
-}
-
-function evidencePackPrompt(
-  pack: evidencePacks.EvidencePack,
-  members: { userId: string; name: string | null; email: string | null }[],
-): string {
-  return [
-    '# Cross-source evidence pack',
-    `Pack version=${pack.version} policy=${pack.policyVersion} fingerprint=${pack.fingerprint}`,
-    'For every proposed item, return evidenceRawEventIds with one or more exact row_id values from this pack. Cite only rows that directly support that item.',
-    ...pack.items.map(
-      (item) =>
-        `- [row_id=${item.id} role=${item.role} surface=${fenceExternalContent(item.surface, {
-          source: 'evidence-pack-surface',
-          eventId: item.id,
-        })} occurred_at=${item.occurredAt.toISOString()}] sender_context=${evidencePacks.evidenceSourceContextForPrompt(
-          item.source,
-          item.sourceMetadata,
-          item.authorUserId,
-          members,
-          item.rawEventId,
-        )} content=${fenceExternalContent(item.contentText, {
-          source: `evidence-pack:${item.source}`,
-          eventId: item.id,
-        })}`,
-    ),
-  ].join('\n');
-}
-
-/** Validates every item's pack citations; the bundle's evidence is the whole pack. */
-function evidenceForPackBundle(
-  bundle: SuggestionBundleOutput,
-  pack: evidencePacks.EvidencePack,
-): suggestions.SuggestionEvidenceInput[] {
-  const packItems = new Map(pack.items.map((item) => [item.id, item]));
-  const citedIds = new Set<string>();
-  for (const item of bundle.items) {
-    const ids = item.evidenceRawEventIds ?? [];
-    if (
-      ids.length === 0 ||
-      ids.some((id) => {
-        const packItem = packItems.get(id);
-        return !packItem || packItem.contentText.trim().length === 0;
-      })
-    ) {
-      throw new Error(
-        'suggestions: every proposed item must cite evidence-pack rows that contain non-empty content',
-      );
-    }
-    for (const id of ids) citedIds.add(id);
-  }
-  return pack.items.map((item) => ({
-    rawEventId: item.rawEventId,
-    quote: truncate(item.contentText, 500),
-    metadata: {
-      // The store checks this fingerprint against the raw event's text; a chunk's
-      // currency is checked against its document version instead.
-      ...(item.document
-        ? {
-            document_id: item.document.documentId,
-            document_version_id: item.document.documentVersionId,
-            document_chunk_id: item.document.chunkId,
-          }
-        : { evidence_content_fingerprint: item.contentFingerprint }),
-      evidence_pack_version: pack.version,
-      evidence_pack_fingerprint: pack.fingerprint,
-      evidence_pack_role: item.role,
-      evidence_pack_rank: item.rank,
-      evidence_surface: item.surface,
-      evidence_pack_cited: citedIds.has(item.id),
-    },
-  }));
-}
-
-/** Cited pack row ids, as the raw events the store keeps as evidence. */
-function packRawEventIds(ids: readonly string[], pack: evidencePacks.EvidencePack): string[] {
-  return [...new Set(ids.map((id) => pack.items.find((item) => item.id === id)?.rawEventId ?? id))];
-}
-
-function sourceContextForPrompt(
-  source: string,
-  sourceMetadata: unknown,
-  authorUserId: string | null,
-  members: { userId: string; name: string | null; email: string | null }[],
-  eventId: string,
-): string {
-  return evidencePacks.evidenceSourceContextForPrompt(
-    source,
-    sourceMetadata,
-    authorUserId,
-    members,
-    eventId,
-  );
-}
-
-function localRefSlug(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const normalized = value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^[^a-z0-9]+/, '')
-    .replace(/[^a-z0-9]+$/, '')
-    .slice(0, 80)
-    .replace(/[^a-z0-9]+$/, '');
-  return normalized.length > 0 ? normalized : null;
-}
-
-function normalizeSuggestionItemPayload(
-  item: z.infer<typeof suggestionItemSchema>,
-  objectType?: EntityType | null,
-): Record<string, unknown> {
-  const payload = suggestions.normalizeProposalPayload({
-    operation: item.operation,
-    targetKind: item.targetKind,
-    title: item.title,
-    proposedPayload: item.proposedPayload,
-  });
-  if (item.targetKind === 'object_note') return payload;
-  const lifecycleType = lifecycleStatusTypeForPayload(item, payload, objectType);
-  if (lifecycleType && typeof payload.status === 'string') {
-    payload.status = normalizeLifecycleStatus(payload.status, lifecycleType);
-  }
-  if (
-    item.operation === 'create' &&
-    (item.targetKind === 'object' || item.targetKind === 'task') &&
-    typeof payload.localRef === 'string'
-  ) {
-    const localRef = localRefSlug(payload.localRef);
-    if (localRef) payload.localRef = localRef;
-    else delete payload.localRef;
-  }
-  if (item.targetKind === 'object_relationship') {
-    if (typeof payload.fromRef === 'string') {
-      const ref = localRefSlug(payload.fromRef);
-      if (ref) payload.fromRef = ref;
-      else delete payload.fromRef;
-    }
-    if (typeof payload.toRef === 'string') {
-      const ref = localRefSlug(payload.toRef);
-      if (ref) payload.toRef = ref;
-      else delete payload.toRef;
-    }
-  }
-  if (item.targetKind === 'identity_facet' && typeof payload.entityRef === 'string') {
-    const ref = localRefSlug(payload.entityRef);
-    if (ref) payload.entityRef = ref;
-    else delete payload.entityRef;
-  }
-  if (
-    item.operation === 'create' &&
-    (item.targetKind === 'task' || item.targetKind === 'object') &&
-    (typeof payload.canonicalName !== 'string' || payload.canonicalName.trim() === '')
-  ) {
-    return { ...payload, canonicalName: item.title };
-  }
-  return payload;
-}
-
-interface ProjectContextRow {
-  id: string;
-  name: string;
-  aliases: unknown;
-}
-
-function normalizeTaskProjectProposal(
-  payload: Record<string, unknown>,
-  projects: ProjectContextRow[],
-): Record<string, unknown> {
-  const normalized = { ...payload };
-  const projectById = new Map(projects.map((project) => [project.id, project] as const));
-  const requestedProjectId =
-    typeof normalized.parentObjectId === 'string' ? normalized.parentObjectId : null;
-  let hasValidProjectId = false;
-  if (requestedProjectId) {
-    const project = projectById.get(requestedProjectId);
-    if (project) {
-      normalized.projectName = project.name;
-      delete normalized.createProjectName;
-      hasValidProjectId = true;
-    } else {
-      delete normalized.parentObjectId;
-      delete normalized.projectName;
-    }
-  }
-
-  const createProjectName =
-    typeof normalized.createProjectName === 'string'
-      ? normalized.createProjectName.replace(/\s+/g, ' ').trim().slice(0, 200)
-      : '';
-  if (!hasValidProjectId && createProjectName) {
-    const key = createProjectName.toLowerCase();
-    const matches = projects.filter(
-      (project) =>
-        project.name.toLowerCase() === key ||
-        aliasesForRow({ aliases: project.aliases }).some((alias) => alias.toLowerCase() === key),
-    );
-    if (matches.length === 1 && matches[0]) {
-      normalized.parentObjectId = matches[0].id;
-      normalized.projectName = matches[0].name;
-      delete normalized.createProjectName;
-    } else {
-      normalized.createProjectName = createProjectName;
-      normalized.projectName = createProjectName;
-    }
-  }
-  return normalized;
-}
-
-async function enrichTaskSuggestionItems(args: {
-  bundles: SuggestionBundleOutput[];
-  projects: ProjectContextRow[];
-  io: SuggestionWorkerIO;
-}): Promise<SuggestionBundleOutput[]> {
-  const classifyOne = args.io.classifyTaskCategory;
-  const classify =
-    args.io.classifyTaskCategories ??
-    (classifyOne
-      ? async (items: readonly taskCategories.TaskCategoryBatchItem[]) =>
-          Promise.all(
-            items.map(async ({ key, packet }) => ({
-              key,
-              ...(await classifyOne(packet)),
-            })),
-          )
-      : args.io.chatStructured
-        ? null
-        : taskCategories.classifyTaskCategories);
-  const bundles = args.bundles.map((bundle) => ({
-    ...bundle,
-    items: bundle.items.map((item) =>
-      item.operation === 'create' && itemCreateType(item) === 'task'
-        ? {
-            ...item,
-            targetKind: 'task' as const,
-            proposedPayload: normalizeTaskProjectProposal(item.proposedPayload, args.projects),
-          }
-        : item,
-    ),
-  }));
-  if (!classify) return bundles;
-
-  const proposals = bundles.flatMap((bundle, bundleIndex) =>
-    bundle.items.flatMap((item, itemIndex) =>
-      item.operation === 'create' && itemCreateType(item) === 'task'
-        ? [
-            {
-              key: `${String(bundleIndex)}:${String(itemIndex)}`,
-              proposedPayload: item.proposedPayload,
-              fallbackTitle: item.title,
-            },
-          ]
-        : [],
-    ),
-  );
-  if (proposals.length === 0) return bundles;
-  const enriched = await taskCategories.enrichTaskProposalCategories({
-    proposals,
-    classify,
-  });
-  return bundles.map((bundle, bundleIndex) => ({
-    ...bundle,
-    items: bundle.items.map((item, itemIndex) => ({
-      ...item,
-      proposedPayload:
-        enriched.get(`${String(bundleIndex)}:${String(itemIndex)}`) ?? item.proposedPayload,
-    })),
-  }));
-}
 
 interface PendingTaskAmendment {
   id: string;
@@ -884,158 +423,6 @@ async function preparePendingTaskAmendments(args: {
   return prepared;
 }
 
-type LifecycleStatusType = 'task' | 'follow_up' | 'project' | 'decision';
-
-function lifecycleStatusTypeForPayload(
-  item: Pick<z.infer<typeof suggestionItemSchema>, 'targetKind'>,
-  payload: Record<string, unknown>,
-  objectType?: EntityType | null,
-): LifecycleStatusType | null {
-  if (item.targetKind === 'task') return 'task';
-  if (item.targetKind !== 'object') return null;
-  const type =
-    objectType ??
-    (typeof payload.type === 'string' && ENTITY_TYPES.has(payload.type.trim() as EntityType)
-      ? (payload.type.trim() as EntityType)
-      : null);
-  return type === 'task' || type === 'follow_up' || type === 'project' || type === 'decision'
-    ? type
-    : null;
-}
-
-function normalizeLifecycleStatus(value: string, type: LifecycleStatusType): string {
-  if (type === 'decision') return objects.normalizeDecisionStatus(value);
-  const status = value.trim().toLowerCase().replace(/\s+/g, ' ');
-  if (type === 'project') {
-    if (status === 'in progress' || status === 'in_progress' || status === 'in-progress') {
-      return 'active';
-    }
-    if (status === 'started' || status === 'doing') return 'active';
-    if (status === 'completed' || status === 'complete' || status === 'finished') return 'shipped';
-    if (status === 'done') return 'shipped';
-    if (status === 'canceled') return 'cancelled';
-    return status;
-  }
-  if (
-    status === 'in progress' ||
-    status === 'in_progress' ||
-    status === 'in-progress' ||
-    status === 'started'
-  ) {
-    return 'doing';
-  }
-  if (status === 'completed' || status === 'complete' || status === 'finished') return 'done';
-  if (status === 'open') return 'todo';
-  if (status === 'canceled') return 'cancelled';
-  return status;
-}
-
-function extractionSettled(meta: Record<string, unknown>): boolean {
-  return (
-    typeof meta.extraction_model_version === 'string' ||
-    typeof meta.extracted_at === 'string' ||
-    typeof meta.extraction_skipped_at === 'string' ||
-    typeof meta.extraction_failed_at === 'string'
-  );
-}
-
-async function stampSuggestionMetadata(
-  db: Db,
-  rawEventId: string,
-  patch: Record<string, unknown>,
-): Promise<void> {
-  await db
-    .update(rawEvents)
-    .set({
-      sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${JSON.stringify(
-        patch,
-      )}::jsonb`,
-    })
-    .where(eq(rawEvents.id, rawEventId));
-}
-
-async function stampEvidencePackFailure(
-  db: Db,
-  rawEventId: string,
-  errorReason: 'prompt_budget' | 'citation_validation',
-  pack: evidencePacks.EvidencePack,
-): Promise<void> {
-  await stampSuggestionMetadata(db, rawEventId, {
-    cross_source_evidence_pack: {
-      status: 'failed',
-      error_reason: errorReason,
-      version: pack.version,
-      policy_version: pack.policyVersion,
-      fingerprint: pack.fingerprint,
-      metrics: pack.metrics,
-    },
-  });
-}
-
-/** Builds the proposal pack and records its outcome on the raw event; a failed build fails the job. */
-async function buildProposalEvidencePack(
-  db: Db,
-  scope: Parameters<typeof evidencePacks.buildEvidencePack>[0],
-  io: SuggestionWorkerIO,
-  rawEventId: string,
-  input: Omit<evidencePacks.BuildEvidencePackInput, 'purpose' | 'anchorRawEventIds'>,
-): Promise<evidencePacks.EvidencePack> {
-  let pack: evidencePacks.EvidencePack;
-  try {
-    pack = await (io.buildEvidencePack ?? evidencePacks.buildEvidencePack)(scope, {
-      ...input,
-      purpose: 'proposal',
-      anchorRawEventIds: [rawEventId],
-    });
-  } catch (error) {
-    await stampSuggestionMetadata(db, rawEventId, {
-      cross_source_evidence_pack: {
-        status: 'failed',
-        error_reason:
-          error instanceof evidencePacks.EvidencePackError
-            ? error.code
-            : error instanceof Error
-              ? error.name
-              : 'evidence_pack_failure',
-      },
-    });
-    throw error;
-  }
-  await stampSuggestionMetadata(db, rawEventId, {
-    cross_source_evidence_pack: {
-      version: pack.version,
-      policy_version: pack.policyVersion,
-      fingerprint: pack.fingerprint,
-      metrics: pack.metrics,
-    },
-  });
-  return pack;
-}
-
-/**
- * Integration rows reach the LLM proposal path only when the writer stamped
- * them `signal_class=communication` (Granola notes, Notion pages, judged Drive
- * diffs, synced Slack). Rows without a stored class stay on the structured
- * path: the resolver's legacy fallback is `communication`, which would
- * silently widen proposal origination for already-ingested provider rows.
- */
-function isCommunicationIntegrationEvent(
-  row: Pick<RawEventRow, 'source' | 'sourceMetadata'>,
-): boolean {
-  if (row.source !== 'integration') return false;
-  const metadata = recordFromUnknown(row.sourceMetadata);
-  // A billing-deferred row has no accepted-source admission, so it must not
-  // reach inference even when a replay enqueues it.
-  const billingDeferred =
-    metadata.billing_enrichment_deferred === true ||
-    metadata.billing_enrichment_deferred === 'true';
-  return (
-    metadata.signal_class === 'communication' &&
-    !billingDeferred &&
-    integrations.integrationExtractSkipReason({ sourceMetadata: row.sourceMetadata }) === null
-  );
-}
-
 async function ingestWebhookProposalsDisabled(db: Db, row: RawEventRow): Promise<boolean> {
   if (row.source !== 'ingest_webhook') return false;
   const metadata = (row.sourceMetadata ?? {}) as Record<string, unknown>;
@@ -1056,312 +443,12 @@ async function ingestWebhookProposalsDisabled(db: Db, row: RawEventRow): Promise
   return webhook.disabledAt !== null || !webhook.proposalGenerationEnabled;
 }
 
-function commitmentActionBeforeTimePhrase(s: string): string {
-  const fragment =
-    s
-      .split(/[.!?\n]/)
-      .map((part) => part.trim())
-      .filter(Boolean)
-      .at(-1) ?? s.trim();
-  return fragment.replace(/^(?:and|then|also)\s+/i, '').trim();
-}
-
 function calendarContextRange(occurredAt: Date): { from: Date; to: Date } {
   const from = new Date(occurredAt);
   from.setUTCDate(from.getUTCDate() - CALENDAR_CONTEXT_PAST_DAYS);
   const to = new Date(occurredAt);
   to.setUTCDate(to.getUTCDate() + CALENDAR_CONTEXT_FUTURE_DAYS);
   return { from, to };
-}
-
-/** Literal first-person commitments in one event, used to verify a drafted planned day. */
-export function eventLocalCommitmentBundles(args: {
-  text: string;
-  timezone: string;
-  occurredAt: Date;
-  authorUserId: string | null;
-}): SuggestionBundleOutput[] {
-  // Parse the assertion outside the quotes. Restore inline titles only in the output
-  // so words inside a title cannot supply a commitment, time, or decision.
-  const titles: string[] = [];
-  const unquoted = args.text
-    .replace(/[\uE000\uE001]/g, '\uFFFC')
-    .replace(/"[^"]*(?:"|$)|“[^”]*(?:”|$)|`[^`]*(?:`|$)/g, (quoted, offset: number) => {
-      if (
-        !quoted.endsWith(quoted.startsWith('“') ? '”' : '"') ||
-        !/[ \t]/.test(args.text[offset - 1] ?? '') ||
-        quoted.length > 202 ||
-        !quoted.slice(1, -1).trim() ||
-        /[\r\n]/.test(quoted)
-      )
-        return '\uFFFC';
-      const index = titles.length;
-      titles.push(quoted);
-      return `\uE000${index}\uE001`;
-    });
-  const restoreTitles = (value: string) =>
-    value.replace(/\uE000(\d+)\uE001/g, (_, index: string) => titles[Number(index)] ?? '');
-  const retraction =
-    /(?:^|[,;–—]\s*)(?:actually[, ]+)?(?:scratch that|cancel that|never mind|i (?:won['’]t|will not) (?:after all|do (?:it|that)(?: after all)?))(?=\s*(?:$|[.,;:!?–—-]))/i;
-  const clauses = unquoted
-    .trim()
-    .split(/(?<=[.!?;])\s+(?!(?:and|then|also)\s)|\n+/i)
-    .flatMap((clause, index, original): (string | null)[] => {
-      const text = clause.trim();
-      if (
-        /\uFFFC|^>|\b(?:example|template)\s*:|\b(?:hypothetical|for reference only|no action)\b/i.test(
-          text,
-        ) ||
-        /(?:example|template|said|wrote|for reference only):\s*$/i.test(original[index - 1] ?? '')
-      )
-        return [''];
-      const match = retraction.exec(text);
-      if (!match) return [text];
-      // Keep the replacement as its own assertion. A null entry retracts only
-      // the assertion immediately before it.
-      const before = text.slice(0, match.index).trim();
-      const after = text.slice(match.index + match[0].length).replace(/^[\s.,;:!?–—-]+/, '');
-      return [...(before ? [before] : []), null, ...(after ? [after] : [])];
-    });
-  const bundles: SuggestionBundleOutput[] = [];
-  for (const [index, text] of clauses.entries()) {
-    if (!text || clauses[index + 1] === null) continue;
-    const primaryDirective = text
-      .replace(/,\s*(?:ping|tell|notify|message) me if\b.*$/i, '')
-      .replace(
-        /,\s*maybe (?:tomorrow|(?:next )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))[.!]?$/i,
-        '',
-      );
-    if (
-      /\b(?:not|never|don['’]t|won['’]t|cancelled|canceled|if|unless|maybe)\b/i.test(
-        primaryDirective,
-      )
-    )
-      continue;
-    const commitment = commitmentBundle(args, primaryDirective, restoreTitles);
-    if (commitment && primaryDirective !== text) {
-      commitment.quote = truncate(restoreTitles(text), 500);
-      commitment.summary = commitment.quote;
-    }
-    if (!commitment) continue;
-    const action = commitment.items[0]?.title;
-    if (action) {
-      const [verb = '', ...object] = action.toLowerCase().split(/\s+/);
-      const cancelled = clauses.slice(index + 1).some((later, distance) => {
-        if (!later) return false;
-        const negation =
-          /^(?:actually[, ]+)?(?:i will not|i won['’]t|do not|don['’]t) ([^.!?;]+)/i.exec(
-            later.trim(),
-          )?.[1];
-        if (negation) {
-          const targets =
-            distance === 0 ? [action, verb + ' it', verb + ' that', verb + ' them'] : [action];
-          return evidenceNamePattern(targets).test(restoreTitles(negation));
-        }
-        const subject = /^(?:actually[, ]+)?(.+?) (?:was|is|has been) cancel(?:l)?ed\b/i.exec(
-          later.trim(),
-        )?.[1];
-        const target =
-          /^(?:actually[, ]+)?(?:cancel|scratch) (?:the |that |this )?([^.!?;]+)/i.exec(
-            later.trim(),
-          )?.[1];
-        const objectName = object.join(' ').replace(/^(?:the|that|this|a|an)\s+/, '');
-        if (subject && distance === 0 && /^(?:it|that|this task)$/i.test(subject)) return true;
-        const cancelledName = (subject ?? target)?.replace(/^(?:the|that|this|a|an)\s+/i, '');
-        return Boolean(
-          cancelledName && objectName && restoreTitles(cancelledName).toLowerCase() === objectName,
-        );
-      });
-      if (cancelled) continue;
-    }
-    bundles.push(commitment);
-  }
-  return bundles.slice(0, 5);
-}
-
-function commitmentBundle(
-  args: { timezone: string; occurredAt: Date; authorUserId: string | null },
-  text: string,
-  restoreTitles: (value: string) => string,
-): SuggestionBundleOutput | null {
-  const match = COMMITMENT_TIME_PATTERN.exec(text);
-  if (!match) return null;
-  const actionWithConnector = commitmentActionBeforeTimePhrase(match[1] ?? '');
-  const isDeadline = /\bby$/i.test(actionWithConnector);
-  const action = actionWithConnector
-    .replace(/\s+(?:on|by)$/i, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const phrase = match[2] ?? 'tomorrow';
-  if (!action || action.startsWith('\uE000') || text.endsWith('?')) return null;
-  const resolved = time.resolveTimePhrase(phrase, {
-    timezone: args.timezone,
-    referenceDate: args.occurredAt,
-  });
-  const taskPayload: Record<string, unknown> = {
-    canonicalName: restoreTitles(`${action.charAt(0).toUpperCase()}${action.slice(1)}`),
-    ...(resolved
-      ? isDeadline
-        ? { dueAt: resolved.from.toISOString() }
-        : { plannedDate: resolved.localStartDate }
-      : {}),
-    ownerUserId: args.authorUserId,
-    metadata: { extracted_from_commitment: true, time_phrase: phrase },
-  };
-  text = restoreTitles(text);
-  const items: z.infer<typeof suggestionItemSchema>[] = [
-    {
-      operation: 'create',
-      targetKind: 'task',
-      title: String(taskPayload.canonicalName),
-      proposedPayload: taskPayload,
-    },
-  ];
-  return {
-    title: `Commitment: ${String(taskPayload.canonicalName)}`,
-    summary: truncate(text, 500),
-    reason: 'A team member said they would do this work.',
-    confidence: 'medium',
-    quote: truncate(text, 500),
-    items,
-  };
-}
-
-/** Collapse repeated task/decision creates from one extractor response before
- * routing can multiply them into duplicate hub links. Only independent records
- * with identical review context, identity and operational fields are eligible. */
-export function collapseRepeatedEventCreates(bundles: SuggestionBundleOutput[], text: string) {
-  const seen = new Map<string, SuggestionItemOutput[]>();
-  for (const bundle of bundles) {
-    if (
-      !bundle.items.every(
-        (item) =>
-          item.operation === 'create' &&
-          !item.targetId &&
-          (item.targetKind === 'task' ||
-            (item.targetKind === 'object' && item.proposedPayload.type === 'decision')),
-      )
-    )
-      continue;
-    const { items, ...context } = bundle;
-    bundle.items = items.filter((item) => {
-      const name = itemCanonicalName(item);
-      // Fix a truncated display label only when the complete canonical name
-      // also occurs in the source. References bind to the existing name/ref.
-      if (
-        name.toLowerCase().startsWith(item.title.trim().toLowerCase()) &&
-        text.toLowerCase().includes(name.toLowerCase())
-      )
-        item.title = name;
-      const { aliases, body, ...fields } = item.proposedPayload;
-      const phrases = aliasesForRow({ aliases });
-      if (aliases !== undefined && (!Array.isArray(aliases) || phrases.length !== aliases.length))
-        return true;
-      // Only an ordinary phrase copied from the title is redundant for identity.
-      // IDs (including ticket keys, numeric IDs, handles and URLs) remain part of the key.
-      const identityAliases = phrases.filter(
-        (alias) => !/^[\p{L}\p{M} ]+$/u.test(alias) || !evidenceNamePattern([alias]).test(name),
-      );
-      const key = suggestions.suggestionDedupeKey({
-        context,
-        targetKind: item.targetKind,
-        fields,
-        title: item.title,
-        description: item.description,
-        evidence: item.evidenceRawEventIds,
-        aliases: identityAliases,
-      });
-      const matches = seen.get(key) ?? [];
-      const previous = matches.find(
-        (candidate) =>
-          body === undefined ||
-          candidate.proposedPayload.body === undefined ||
-          candidate.proposedPayload.body === body,
-      );
-      if (!previous) {
-        matches.push(item);
-        seen.set(key, matches);
-        return true;
-      }
-      if (body !== undefined) previous.proposedPayload.body = body;
-      if (Array.isArray(aliases)) {
-        previous.proposedPayload.aliases = [
-          ...new Set([...aliasesForRow({ aliases: previous.proposedPayload.aliases }), ...phrases]),
-        ];
-      }
-      return false;
-    });
-  }
-}
-
-/** Ordinary creates can keep a planned day when the same event-local rule
- * independently resolves the literal commitment. Other writes need an audit. */
-export function verifyEventLocalPlans(
-  bundles: SuggestionBundleOutput[],
-  evidence: Parameters<typeof eventLocalCommitmentBundles>[0] | null,
-) {
-  const items = bundles.flatMap((bundle) => bundle.items);
-  for (const item of items) delete item.proposedPayload.plannedDate;
-  if (!evidence) return;
-  const tasks = items.filter((item) => item.operation === 'create' && item.targetKind === 'task');
-  const task = tasks[0];
-  if (tasks.length !== 1 || !task) return;
-  const payload = task.proposedPayload;
-  if (typeof payload.dueAt === 'string') {
-    const deadline = groundEventLocalDayOnlyDeadline({
-      ...evidence,
-      name: itemCanonicalName(task),
-      claimed: payload.dueAt,
-      assignee: payload.assigneeName,
-      project: payload.createProjectName ?? payload.projectName,
-    });
-    if (deadline) payload.dueAt = deadline;
-  }
-  const plan = eventLocalCommitmentBundles(evidence).find(
-    (bundle) =>
-      bundle.quote &&
-      evidence.text.trim().endsWith(bundle.quote) &&
-      typeof bundle.items[0]?.proposedPayload.plannedDate === 'string',
-  )?.items[0];
-  if (!plan) return;
-
-  const normalizeAction = (value: string) =>
-    value
-      .toLowerCase()
-      .replace(/\b(?:the|a|an)\s+/gu, '')
-      .trim();
-  const title = normalizeAction(itemCanonicalName(task));
-  const action = normalizeAction(plan.title);
-  if (title !== action) {
-    // A model may expand a literal commitment with a recipient from nearby
-    // context. Use the supported action as the new task's name only when it
-    // occurs once and no other proposal depends on the expanded name.
-    const recipient = title.startsWith(action + ' to ') ? title.slice(action.length + 4) : '';
-    const originalName = itemCanonicalName(task);
-    if (
-      !recipient ||
-      !evidenceNamePattern([recipient]).test(evidence.text) ||
-      /\b(?:not|never|except|instead|unrelated|different|another)\b/i.test(evidence.text) ||
-      Array.from(normalizeAction(evidence.text).matchAll(evidenceNamePattern([action]))).length !==
-        1 ||
-      items.some(
-        (item) => item !== task && Object.values(item.proposedPayload).includes(originalName),
-      )
-    )
-      return;
-    task.title = plan.title;
-    task.proposedPayload.canonicalName = plan.title;
-  }
-  payload.plannedDate = plan.proposedPayload.plannedDate;
-  if (typeof payload.dueAt === 'string' && !/\b(?:due|deadline|before|by)\b/i.test(evidence.text)) {
-    const claimed = Date.parse(payload.dueAt);
-    if (
-      Number.isFinite(claimed) &&
-      time.localDateFromInstant(new Date(claimed).toISOString(), evidence.timezone) ===
-        payload.plannedDate
-    )
-      delete payload.dueAt;
-  }
 }
 
 export async function processSuggestionJob(
@@ -1505,11 +592,6 @@ export async function processSuggestionJob(
   });
 }
 
-type CleanupObjectRow = Pick<
-  typeof entities.$inferSelect,
-  'id' | 'teamId' | 'type' | 'canonicalName' | 'aliases' | 'metadata' | 'status' | 'updatedAt'
-> & { archivedAt?: Date | null };
-
 interface ProviderRelatedMatch {
   reason: string;
   confidence: 'medium' | 'high';
@@ -1561,8 +643,6 @@ const REPAIR_RELATIONSHIP_TYPES = new Set<EntityType>([
 ]);
 
 const CONNECTED_WORK_RELATIONSHIP_TYPES = new Set<EntityType>(['task', 'follow_up', 'decision']);
-
-const ENTITY_TYPES = new Set<EntityType>(objects.OBJECT_TYPES);
 
 function cleanupCompatible(a: CleanupObjectRow, b: CleanupObjectRow): boolean {
   return (
@@ -2226,25 +1306,6 @@ async function objectScopedMergeCandidates(
     mergeCandidatesById.set(row.id, row);
   }
   return Array.from(mergeCandidatesById.values());
-}
-
-function aliasesForRow(row: Pick<CleanupObjectRow, 'aliases'>): string[] {
-  return Array.isArray(row.aliases)
-    ? row.aliases.filter((value): value is string => typeof value === 'string')
-    : [];
-}
-
-function itemCreateType(item: SuggestionItemOutput): EntityType {
-  if (item.targetKind === 'task') return 'task';
-  const type = item.proposedPayload.type;
-  return typeof type === 'string' && ENTITY_TYPES.has(type.trim() as EntityType)
-    ? (type.trim() as EntityType)
-    : 'other';
-}
-
-function itemCanonicalName(item: SuggestionItemOutput): string {
-  const name = item.proposedPayload.canonicalName;
-  return typeof name === 'string' && name.trim() ? name.trim() : item.title.trim();
 }
 
 /** Keep explicit contact identities when the model remembers a person but omits
@@ -6618,484 +5679,6 @@ function uniqueSourceRefs(sourceRefs: reconciliation.SourceRef[]): reconciliatio
 
 function sourcePayloadRefFromRawEvent(row: typeof rawEvents.$inferSelect): string | null {
   return reconciliation.sourcePayloadRefFromMetadata(row.sourceMetadata);
-}
-
-function recordFromUnknown(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-class RequiredEvidenceBudgetError extends Error {}
-
-export interface SuggestionPromptParts {
-  workspace: string;
-  evidence: string;
-  anchor: string;
-  requiredEvidence?: string;
-}
-
-/**
- * Prefer dropping fat workspace dump over evidence/anchor. Anchor is reserved
- * first, then evidence, then workspace fills the remaining token budget.
- */
-/**
- * Keep every chat message whole so specs, decisions and deadlines in earlier
- * messages stay citable. When the window exceeds its budget, drop the oldest
- * messages first; only a single message larger than the budget is cut.
- */
-function conversationWindowWithinBudget<T extends { contentText: string }>(
-  events: T[],
-  format: (event: T, content: string) => string,
-): string[] {
-  const kept: string[] = [];
-  let remaining = CONVERSATION_WINDOW_MAX_TOKENS;
-  for (const event of [...events].reverse()) {
-    const line = format(event, event.contentText);
-    const tokens = llm.estimateTextTokens(line) + 1;
-    if (tokens <= remaining) {
-      kept.push(line);
-      remaining -= tokens;
-      continue;
-    }
-    if (!kept.length) {
-      const overhead = llm.estimateTextTokens(format(event, '')) + 1;
-      kept.push(
-        format(event, llm.truncateTextToTokenBudget(event.contentText, remaining - overhead)),
-      );
-    }
-    break;
-  }
-  return kept.reverse();
-}
-
-export function assembleSuggestionPrompt(parts: SuggestionPromptParts, maxTokens: number): string {
-  const estimate = llm.estimateTextTokens;
-  const truncate = llm.truncateTextToTokenBudget;
-  const separatorTokens = estimate('\n\n');
-
-  if (parts.requiredEvidence) {
-    const requiredTokens = estimate(parts.requiredEvidence);
-    if (requiredTokens > maxTokens) {
-      throw new RequiredEvidenceBudgetError(
-        'suggestions: required evidence exceeds the prompt token budget',
-      );
-    }
-    const selected = {
-      workspace: '',
-      evidence: '',
-      requiredEvidence: parts.requiredEvidence,
-      anchor: '',
-    };
-    let remainingTokens = maxTokens - requiredTokens;
-    const addOptional = (
-      key: 'workspace' | 'evidence' | 'anchor',
-      value: string,
-      cap = Number.POSITIVE_INFINITY,
-    ) => {
-      // A retry may reuse the space its own earlier allocation holds.
-      const held = selected[key] ? separatorTokens + estimate(selected[key]) : 0;
-      const available = remainingTokens + held;
-      if (!value || available <= separatorTokens) return;
-      const budget = Math.min(cap, available - separatorTokens);
-      const fitted = estimate(value) > budget ? truncate(value, budget) : value;
-      if (!fitted || estimate(fitted) <= estimate(selected[key])) return;
-      selected[key] = fitted;
-      remainingTokens = available - separatorTokens - estimate(fitted);
-    };
-    addOptional('workspace', parts.workspace, SUGGESTION_WORKSPACE_RESERVED_TOKENS);
-    addOptional('anchor', parts.anchor);
-    addOptional('evidence', parts.evidence);
-    if (selected.workspace !== parts.workspace) addOptional('workspace', parts.workspace);
-    return [selected.workspace, selected.evidence, selected.requiredEvidence, selected.anchor]
-      .filter(Boolean)
-      .join('\n\n');
-  }
-
-  let anchor = parts.anchor;
-  let evidence = parts.evidence;
-  let workspace = parts.workspace;
-  // Long transcripts must not evict member IDs or existing project identities.
-  const workspaceReserve = Math.min(
-    estimate(workspace),
-    SUGGESTION_WORKSPACE_RESERVED_TOKENS,
-    Math.floor(maxTokens / 4),
-  );
-  const contentBudget = maxTokens - workspaceReserve;
-
-  let anchorTokens = estimate(anchor);
-  if (anchorTokens + 2 * separatorTokens >= contentBudget) {
-    anchor = truncate(anchor, Math.max(1, contentBudget - 2 * separatorTokens));
-    anchorTokens = estimate(anchor);
-    evidence = '';
-  }
-
-  const evidenceBudget = contentBudget - anchorTokens - 2 * separatorTokens;
-  if (estimate(evidence) > evidenceBudget) {
-    evidence = truncate(evidence, Math.max(1, evidenceBudget));
-  }
-
-  const evidenceTokens = evidence ? estimate(evidence) : 0;
-  const workspaceBudget = maxTokens - anchorTokens - evidenceTokens - 2 * separatorTokens;
-  if (workspaceBudget <= 0) {
-    return [evidence, anchor].filter(Boolean).join('\n\n');
-  }
-  if (estimate(workspace) > workspaceBudget) {
-    workspace = truncate(workspace, workspaceBudget);
-  }
-  return [workspace, evidence, anchor].filter(Boolean).join('\n\n');
-}
-
-function buildPromptParts(args: {
-  text: string;
-  sourceEventId: string;
-  occurredAt: Date;
-  workspaceTime: time.WorkspaceTimeContext;
-  facts: string[];
-  members: { userId: string; name: string | null; email: string | null }[];
-  objects: {
-    id: string;
-    type: string;
-    name: string;
-    aliases: string[];
-    status: string;
-    plannedDate?: string | null;
-  }[];
-  mentionedHubs: { id: string; type: string; name: string; aliases: string[]; status: string }[];
-  relatedOpenWork: { id: string; type: string; name: string; aliases: string[]; status: string }[];
-  relatedDecisions: { id: string; name: string; aliases: string[]; status: string }[];
-  projects: { id: string; name: string; aliases: string[]; status: string }[];
-  qnaNotes: {
-    id: string;
-    entityId: string;
-    entityType: string;
-    entityName: string;
-    body: string;
-  }[];
-  calendar: {
-    id: string;
-    title: string;
-    description: string | null;
-    startAt: string;
-    endAt: string;
-    timezone: string;
-    allDay: boolean;
-    location: string | null;
-    showAs: string;
-    rrule: string | null;
-    recurringParentId: string | null;
-    originalStartAt: string | null;
-    isException: boolean;
-    metadata: Record<string, unknown>;
-  }[];
-  pendingCalendar: {
-    id: string;
-    operation: string;
-    targetId: string | null;
-    title: string;
-    suggestionTitle: string;
-    payload: Record<string, unknown>;
-  }[];
-  pendingTasks: {
-    id: string;
-    humanEdited: boolean;
-    operation: string;
-    targetKind: string;
-    title: string;
-    suggestionTitle: string;
-    payload: Record<string, unknown>;
-  }[];
-  boards: {
-    id: string;
-    name: string;
-    purpose: string | null;
-    templateKind: string;
-    lanes: { id: string; name: string }[];
-    items: {
-      id: string;
-      objectId: string;
-      objectType: string;
-      objectName: string;
-      laneId: string | null;
-      responsibleUserId: string | null;
-      responsibleName: string | null;
-      priority: number | null;
-      dueAt: string | null;
-      nextStep: string | null;
-    }[];
-  }[];
-  source: string;
-  sourceMetadata: unknown;
-  authorUserId: string | null;
-  completeEmailIds?: ReadonlySet<string> | undefined;
-  reviewedLaterEmailIds?: ReadonlySet<string> | undefined;
-  emailChronologyLookahead?: ReturnType<typeof emailChronologyStatements> | undefined;
-  conversationWindow: conversationReview.ConversationEvidenceEvent[] | null;
-  /** The rendered evidence pack: a required section the other evidence cannot evict. */
-  evidencePack: string;
-  referenceDocuments: {
-    citation: string;
-    documentName: string;
-    text: string;
-  }[];
-}): SuggestionPromptParts {
-  const workspace = [
-    `Workspace timezone: ${args.workspaceTime.timezone}`,
-    `Current workspace date: ${args.workspaceTime.today}`,
-    `Source event occurred at: ${args.occurredAt.toISOString()}`,
-    `Use the source event time, not current time, for relative phrases inside the event.`,
-    '',
-    '# Team members',
-    'Use ownerUserId/assigneeUserId only when one listed member clearly matches. If the member is clear but the UUID is uncertain, use ownerName/assigneeName instead; acceptance resolves only unique active members by name or email and fails safe on ambiguous or missing names.',
-    ...args.members.map((m) => `- ${m.userId}: ${m.name ?? 'Unnamed'} <${m.email ?? 'no-email'}>`),
-    '',
-    '# Related open work',
-    'These open tasks/follow-ups share distinctive title tokens with the evidence. They are recall into the prompt, not proof of a write. If exactly one of them is the work whose deliverable just appeared (brand book captured, naming decision accepted, project already using the name), update that UUID to status=done even if nobody said "this is complete". Example: listed task "Create branding and name proposal" + evidence "brand book v3 is in drive, we went with Helix" → update that task to done; do not create a sibling branding task. If two listed open tasks could own the outcome, return no lifecycle proposal. A file/link share with none listed is not a create.',
-    ...(args.relatedOpenWork.length > 0
-      ? args.relatedOpenWork.map(
-          (work) =>
-            `- ${work.id}: ${work.type} "${work.name}" status=${work.status} aliases=${
-              work.aliases.join(', ') || 'none'
-            }`,
-        )
-      : ['- (none recalled from this evidence)']),
-    '',
-    '# Related accepted decisions',
-    'These standing decisions share distinctive words with the evidence. They are recall, not proof that the evidence changes them. When the evidence clearly replaces, reverses or abandons exactly one of them, follow the decision reversal rule; otherwise leave them alone.',
-    ...(args.relatedDecisions.length > 0
-      ? args.relatedDecisions.map(
-          (decision) =>
-            `- ${decision.id}: decision "${decision.name}" status=${decision.status} aliases=${
-              decision.aliases.join(', ') || 'none'
-            }`,
-        )
-      : ['- (none recalled from this evidence)']),
-    '',
-    '# Existing workspace objects',
-    'Prefer updating one listed object over creating a sibling. Open tasks listed here can be marked done from later outcome evidence (the deliverable exists, a naming decision was accepted, the project already uses the name) even if nobody said "this is complete". If two listed open tasks could own that outcome, do not guess.',
-    ...args.objects.map(
-      (o) =>
-        `- ${o.id}: ${o.type} "${o.name}" status=${o.status}${o.plannedDate ? ` plannedDate=${o.plannedDate}` : ''} aliases=${
-          o.aliases.join(', ') || 'none'
-        }`,
-    ),
-    '',
-    '# Mentioned workspace hubs',
-    'These existing companies, vendors, deals, and projects are named in the evidence (including meeting titles). If a create task is for that client or project, attach it: parentObjectId for the unique project, and an object_relationship to the unique company/vendor/deal. Do not leave a client-named commitment as a standalone task. If two clients are named, omit rather than guess.',
-    ...(args.mentionedHubs.length > 0
-      ? args.mentionedHubs.map(
-          (hub) =>
-            `- ${hub.id}: ${hub.type} "${hub.name}" status=${hub.status} aliases=${
-              hub.aliases.join(', ') || 'none'
-            }`,
-        )
-      : ['- (none named in this evidence)']),
-    '',
-    '# Existing projects',
-    'Use these UUIDs for proposedPayload.parentObjectId when a create task clearly belongs to one project.',
-    ...args.projects.map(
-      (project) =>
-        `- ${project.id}: project "${project.name}" status=${project.status} aliases=${
-          project.aliases.join(', ') || 'none'
-        }`,
-    ),
-    '',
-    '# Existing Q&A object notes',
-    ...args.qnaNotes.map(
-      (note) =>
-        `- note:${note.id} object:${note.entityId} ${note.entityType} "${note.entityName}" ${truncate(
-          note.body,
-          220,
-        )}`,
-    ),
-    '',
-    '# Reference knowledge (curated documents)',
-    'These chunks are team-visible drive documents related to names already in the conversation. They may fill counterparties, dates, constraints, and project names already implied by the evidence. They must not originate a proposal. Proposal evidence ids stay raw events. You may mention the [doc:...] citation in reason text.',
-    ...args.referenceDocuments.map(
-      (doc) =>
-        `- ${doc.citation} "${doc.documentName}" ${fenceExternalContent(truncate(doc.text, 320), {
-          source: 'document-chunk',
-          eventId: doc.citation,
-        })}`,
-    ),
-    '',
-    '# Existing calendar events',
-    ...args.calendar.map(
-      (ev) =>
-        `- ${ev.id}: "${ev.title}" ${ev.startAt} -> ${ev.endAt} tz=${ev.timezone} all_day=${
-          ev.allDay
-        } show_as=${ev.showAs} location=${ev.location ?? 'none'} rrule=${
-          ev.rrule ?? 'none'
-        } recurring_parent=${ev.recurringParentId ?? 'none'} original_start=${
-          ev.originalStartAt ?? 'none'
-        } exception=${ev.isException} metadata=${JSON.stringify(ev.metadata)} description=${truncate(
-          ev.description ?? '',
-          220,
-        )}`,
-    ),
-    '',
-    '# Pending task approvals',
-    'Treat these as already proposed but not canonical. Do not create another equivalent task. If later evidence only names the client or project for one of these, return no new create; only an eligible PENDING_AMENDMENTS_JSON candidate may amend an unedited pending item. human_edited=true means preserve the pending payload. Pending approval IDs are not canonical task IDs: never use them as a normal proposal targetId.',
-    ...args.pendingTasks.map(
-      (item) =>
-        `- ${item.id}: ${item.operation} ${item.targetKind} "${item.title}" bundle="${
-          item.suggestionTitle
-        }" human_edited=${item.humanEdited} payload=${JSON.stringify(item.payload)}`,
-    ),
-    '',
-    '# Pending calendar approvals',
-    'Treat these as already proposed but not canonical. Do not create another equivalent calendar proposal; update or target one only when the evidence clearly confirms/refines/cancels it.',
-    ...args.pendingCalendar.map(
-      (item) =>
-        `- ${item.id}: ${item.operation} target=${item.targetId ?? 'none'} "${item.title}" bundle="${
-          item.suggestionTitle
-        }" payload=${JSON.stringify(item.payload)}`,
-    ),
-    '',
-    '# Existing boards',
-    'Use board_membership only when evidence clearly says an existing object belongs on a listed board. operation=create, targetKind=board_membership, proposedPayload={ boardId, entityId, laneId?, note? }. Evidence is carried by the approval source refs, not by sourceEventId payload fields.',
-    'Use board_item_update only when evidence clearly changes one listed board item. operation=update, targetKind=board_item_update, targetId=<board item id>, proposedPayload={ boardItemId, field, newValue, note? }. Evidence is carried by the approval source refs. Allowed fields: laneId, position, responsibleUserId, dueAt, priority, nextStep, notes, customFields. For field=responsibleUserId, use a listed member UUID as newValue when known; otherwise set responsibleName to the clear member name/email and leave newValue null.',
-    ...args.boards.flatMap((board) => [
-      `- board ${board.id}: "${board.name}" template=${board.templateKind} purpose=${
-        board.purpose ?? 'none'
-      }`,
-      ...board.lanes.map((lane) => `  lane ${lane.id}: "${lane.name}"`),
-      ...board.items.map(
-        (item) =>
-          `  item ${item.id}: object=${item.objectId} ${item.objectType} "${
-            item.objectName
-          }" lane=${item.laneId ?? 'none'} priority=${item.priority ?? 'none'} due=${
-            item.dueAt ?? 'none'
-          } responsible=${item.responsibleUserId ?? 'none'} responsible_name=${
-            item.responsibleName ?? 'none'
-          } next_step=${item.nextStep ?? 'none'}`,
-      ),
-    ]),
-    '',
-    '# Existing facts from this event',
-    ...args.facts.map((f) => `- ${f}`),
-  ].join('\n');
-
-  const formatWindowEvent = (
-    event: conversationReview.ConversationEvidenceEvent,
-    content: string,
-  ) =>
-    `- [${event.id} ${event.occurredAt.toISOString()} ${sourceContextForPrompt(
-      args.source,
-      event.sourceMetadata,
-      event.authorUserId,
-      args.members,
-      event.id,
-    )}] ${fenceExternalContent(content, {
-      source: 'raw-event-conversation-window',
-      eventId: event.id,
-    })}`;
-  const window = args.conversationWindow ?? [];
-  const completeEmails = window.filter((event) => args.completeEmailIds?.has(event.id));
-  const projectNames = args.projects.flatMap((project) => [project.name, ...project.aliases]);
-  const laterDecisions = (args.emailChronologyLookahead ?? [])
-    .filter((event) => !event.routingOnly || textMentionsAnyValue(event.contentText, projectNames))
-    .map(
-      (event) =>
-        `- [${event.id} ${event.occurredAt.toISOString()}] ${fenceExternalContent(
-          event.contentText,
-          {
-            source: 'email-thread-chronology',
-            eventId: event.id,
-          },
-        )}`,
-    );
-  const evidence = args.conversationWindow
-    ? [
-        ...(laterDecisions.length
-          ? [
-              '# Other thread decisions',
-              'Compare original statement timestamps to rule out stale status, deadline, ownership and primary-project changes. These decisions cannot support new proposals on this page.',
-              ...laterDecisions,
-              '',
-            ]
-          : []),
-        '# Conversation evidence window',
-        ...conversationWindowWithinBudget(
-          window.filter(
-            (event) =>
-              !args.completeEmailIds?.has(event.id) && !args.reviewedLaterEmailIds?.has(event.id),
-          ),
-          formatWindowEvent,
-        ),
-      ].join('\n')
-    : '';
-
-  const anchor = [
-    args.conversationWindow ? '# Anchor raw event' : '# Current raw event',
-    `[${sourceContextForPrompt(
-      args.source,
-      args.sourceMetadata,
-      args.authorUserId,
-      args.members,
-      args.sourceEventId,
-    )}] ${fenceExternalContent(args.text, {
-      source: args.conversationWindow ? 'raw-event-anchor' : 'raw-event-current',
-      eventId: args.sourceEventId,
-    })}`,
-  ].join('\n');
-
-  if (args.completeEmailIds?.has(args.sourceEventId)) {
-    const pendingEvidence = [
-      '# Email thread evidence in chronological order',
-      ...completeEmails.map((event) =>
-        event.id === args.sourceEventId
-          ? `# Anchor raw event (${event.occurredAt.toISOString()})\n${formatWindowEvent(event, event.contentText)}`
-          : formatWindowEvent(event, event.contentText),
-      ),
-    ];
-    const reviewed = window.filter((event) => args.reviewedLaterEmailIds?.has(event.id));
-    const fullEvidence = [
-      ...pendingEvidence,
-      ...reviewed.map((event) => formatWindowEvent(event, event.contentText)),
-    ].join('\n\n');
-    if (
-      llm.estimateTextTokens(`${args.evidencePack}\n\n${fullEvidence}`) <=
-      SUGGESTION_PROMPT_MAX_INPUT_TOKENS
-    )
-      return {
-        workspace,
-        evidence,
-        anchor: '',
-        requiredEvidence: `${args.evidencePack}\n\n${fullEvidence}`,
-      };
-
-    const heading = '# Later reviewed emails (excerpts; in chronological order)';
-    const requiredEvidence = [args.evidencePack, ...pendingEvidence].join('\n\n');
-    const perEmailBudget = Math.floor(
-      (SUGGESTION_PROMPT_MAX_INPUT_TOKENS -
-        llm.estimateTextTokens(`${requiredEvidence}\n\n${heading}`)) /
-        reviewed.length,
-    );
-    const excerpts = reviewed.flatMap((event) => {
-      const budget = perEmailBudget - llm.estimateTextTokens(formatWindowEvent(event, '')) - 1;
-      if (budget <= 0) return [];
-      const statements = event.contentText.split(/(?<=[.!?])\s+|\n+/u);
-      const selected = statements.filter(
-        (sentence, index) =>
-          index >= statements.length - 4 || suggestions.explicitLifecycleState(sentence),
-      );
-      const excerpt =
-        llm.estimateTextTokens(event.contentText) <= budget
-          ? event.contentText
-          : llm.truncateTextToTokenBudget(selected.join('\n[… omitted text …]\n'), budget);
-      return [formatWindowEvent(event, excerpt)];
-    });
-    return {
-      workspace,
-      evidence,
-      anchor: '',
-      requiredEvidence: excerpts.length
-        ? [requiredEvidence, heading, ...excerpts].join('\n\n')
-        : requiredEvidence,
-    };
-  }
-  return { workspace, evidence, anchor, requiredEvidence: args.evidencePack };
 }
 
 async function applyWorkspaceRecordMaintenance(
