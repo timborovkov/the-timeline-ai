@@ -204,6 +204,25 @@ describe('createTextEventAction', () => {
     expect(fakes.fakeDeleteCacheKey).toHaveBeenCalledWith(`onboarding:${TEAM_ID}:${USER_ID}`);
   });
 
+  it('drops the cached checklist only after the first-note step is written', async () => {
+    let finishMark: (completed: boolean) => void = () => undefined;
+    fakes.fakeSafeMarkOnboardingStep.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        finishMark = resolve;
+      }),
+    );
+
+    const pending = createTextEventAction({}, form({ text: 'First note' }));
+    await vi.waitFor(() => {
+      expect(fakes.fakeSafeMarkOnboardingStep).toHaveBeenCalled();
+    });
+    expect(fakes.fakeDeleteCacheKey).not.toHaveBeenCalled();
+
+    finishMark(true);
+    await expect(pending).resolves.toMatchObject({ ok: true });
+    expect(fakes.fakeDeleteCacheKey).toHaveBeenCalledWith(`onboarding:${TEAM_ID}:${USER_ID}`);
+  });
+
   it('returns ok with a durable warning when queue handoff fails after the row commits', async () => {
     fakes.fakeEnqueueExtractJob.mockRejectedValue(new Error('redis down'));
     fakes.fakeEnqueueEmbedJob.mockRejectedValue(new Error('redis down'));

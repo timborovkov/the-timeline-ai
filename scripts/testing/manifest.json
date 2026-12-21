@@ -1215,6 +1215,9 @@
   "apps/web/src/lib/auth.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/lib/bounded-concurrency.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/lib/board-add-item-candidates.test.ts": {
     "group": "unit"
   },
