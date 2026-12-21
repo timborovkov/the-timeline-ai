@@ -519,6 +519,31 @@ describe('materialized timeline moments', () => {
     expect(await db.select().from(timelineMomentRefreshQueue)).toEqual([]);
   });
 
+  it('queues no refresh for pipeline status stamps but still does for source metadata', async () => {
+    const [id] = await insert([telegram(minutes(0), 'hello')]);
+    if (!id) throw new Error('Missing event');
+    await drain();
+    const stamp = (patch: Record<string, unknown>) =>
+      db
+        .update(rawEvents)
+        .set({
+          sourceMetadata: sql`${rawEvents.sourceMetadata} || ${JSON.stringify(patch)}::jsonb`,
+        })
+        .where(eq(rawEvents.id, id));
+    await stamp({
+      billing_enrichment_checked_at: '2026-06-25T09:05:00.000Z',
+      extracted_at: '2026-06-25T09:05:00.000Z',
+      embedded_at: '2026-06-25T09:05:00.000Z',
+      suggestions_skipped_at: '2026-06-25T09:05:00.000Z',
+    });
+    expect(await db.select().from(timelineMomentRefreshQueue)).toEqual([]);
+    await stamp({ tg_sender_name: 'Grace' });
+    const queued = await db
+      .select({ rawEventId: timelineMomentRefreshQueue.rawEventId })
+      .from(timelineMomentRefreshQueue);
+    expect(queued).toEqual([{ rawEventId: id }]);
+  });
+
   it('hides stored headers while a reset is pending after an application rollback', async () => {
     await insert([telegram(minutes(0), 'launch plan'), telegram(minutes(1), 'ship Friday')]);
     await drain();
