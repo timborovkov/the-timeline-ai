@@ -16,6 +16,7 @@ import { resolveActiveTeam } from '@/lib/active-team';
 import { appMetadataForTeam } from '@/lib/app-metadata';
 import { readAppRegion } from '@/lib/app-region';
 import { auth, getRequestIdentity } from '@/lib/auth';
+import { getRequestBillingSummary, type RequestBillingSummary } from '@/lib/billing-summary';
 import { db } from '@/lib/db';
 import { retryOwnedTeamFreeGrantsAfterSignIn } from '@/lib/email-verification';
 import { firstRunGuideProps } from '@/lib/first-run-status';
@@ -226,8 +227,7 @@ async function loadInboxPreview(scope: ReturnType<typeof withTeam>) {
 }
 
 interface BillingShellState {
-  sidebar:
-    Awaited<ReturnType<ReturnType<typeof withTeam>['billing']['getDashboard']>>['sidebar'] | null;
+  sidebar: RequestBillingSummary['sidebar'] | null;
   accountPlanId: string;
   hasPolarSubscription: boolean;
   canManageBilling: boolean;
@@ -248,7 +248,8 @@ async function loadBillingShell(
   try {
     const role = await scope.requireMembership();
     const canManage = role === 'owner' || role === 'admin';
-    const dash = await scope.billing.getDashboard({ canManageBilling: canManage });
+    // Shared with Home in the same request; recorded charges stay on Team and Usage.
+    const dash = await getRequestBillingSummary(scope.teamId, scope.userId, canManage);
     return {
       sidebar: dash.sidebar,
       accountPlanId: dash.account.planId,

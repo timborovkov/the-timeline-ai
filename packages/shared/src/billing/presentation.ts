@@ -189,7 +189,7 @@ export function recordedChargesForPeriod(
   return total;
 }
 
-export function buildBillingPresentation(input: {
+export interface BillingPresentationInput {
   account: BillingOperatorAccount & {
     includedDiscountRemainingCents: number;
     periodStartedAt: Date | null;
@@ -201,22 +201,16 @@ export function buildBillingPresentation(input: {
   meteredSpendCents: number;
   activeMembers: number;
   shadowBilling: boolean;
-  settlements: PresentationSettlement[];
   now?: Date;
-}): BillingPresentation {
+}
+/** Everything but recorded charges, which alone need the period's settlement rows. */
+export type BillingPresentationSummary = Omit<BillingPresentation, 'charges'>;
+
+function presentationTerms(input: BillingPresentationInput) {
   const now = input.now ?? new Date();
   const terms = resolveTeamCommercialTerms(input.account, now);
   const comped = input.account.arrangement === 'comped';
-  const enterpriseContract = contractualEnterpriseAccount(input.account);
   const seatTerms = terms.planId === 'team' ? input.account.teamSeatTerms : null;
-  const capApplies =
-    Boolean(seatTerms) ||
-    localChargeSpendCapApplies({
-      shadowBilling: input.shadowBilling,
-      comped,
-      enterpriseContract,
-      entitlementsPlanId: terms.planId,
-    });
   const calendarPeriod = {
     start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString(),
     end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString(),
@@ -233,10 +227,26 @@ export function buildBillingPresentation(input: {
           end: input.account.periodEndsAt.toISOString(),
         }
       : null;
-  const period = terms.planId === 'free' ? calendarPeriod : subscriptionPeriod;
   const totalCredit = seatTerms?.includedUsageCents ?? terms.includedUsageDiscountCents;
   const balance = input.account.includedDiscountRemainingCents;
-  const validCredit = Boolean(subscriptionPeriod) && cents(balance) && balance <= totalCredit;
+  return {
+    terms,
+    comped,
+    seatTerms,
+    calendarPeriod,
+    subscriptionPeriod,
+    period: terms.planId === 'free' ? calendarPeriod : subscriptionPeriod,
+    totalCredit,
+    balance,
+    validCredit: Boolean(subscriptionPeriod) && cents(balance) && balance <= totalCredit,
+  };
+}
+
+/** Recorded charges for the current billing period, read from its settlement rows. */
+export function recordedBillingCharges(
+  input: BillingPresentationInput & { settlements: PresentationSettlement[] },
+): BillingPresentation['charges'] {
+  const { comped, seatTerms, period, totalCredit, balance, validCredit } = presentationTerms(input);
   let amounts = period ? recordedChargesForPeriod(input.settlements, period) : null;
   // A consumed balance without matching settlement evidence is incomplete history.
   if (
@@ -248,6 +258,35 @@ export function buildBillingPresentation(input: {
       totalCredit - balance
   )
     amounts = null;
+  return {
+    status: amounts ? 'available' : period ? 'unavailable' : 'updating',
+    period,
+    amounts,
+  };
+}
+
+export function buildBillingPresentationSummary(
+  input: BillingPresentationInput,
+): BillingPresentationSummary {
+  const {
+    terms,
+    comped,
+    seatTerms,
+    calendarPeriod,
+    subscriptionPeriod,
+    totalCredit,
+    balance,
+    validCredit,
+  } = presentationTerms(input);
+  const enterpriseContract = contractualEnterpriseAccount(input.account);
+  const capApplies =
+    Boolean(seatTerms) ||
+    localChargeSpendCapApplies({
+      shadowBilling: input.shadowBilling,
+      comped,
+      enterpriseContract,
+      entitlementsPlanId: terms.planId,
+    });
   return {
     planId: terms.planId,
     comped,
@@ -283,11 +322,6 @@ export function buildBillingPresentation(input: {
       usedCents: validCredit ? totalCredit - balance : null,
       remainingCents: validCredit ? balance : null,
     },
-    charges: {
-      status: amounts ? 'available' : period ? 'unavailable' : 'updating',
-      period,
-      amounts,
-    },
     recurringFeeCents: comped
       ? 0
       : seatTerms
@@ -320,4 +354,11 @@ export function buildBillingPresentation(input: {
           input.meteredSpendCents >= input.account.spendCapCents),
     },
   };
+}
+
+export function buildBillingPresentation(
+  input: BillingPresentationInput & { settlements: PresentationSettlement[] },
+): BillingPresentation {
+  const pinned = { ...input, now: input.now ?? new Date() };
+  return { ...buildBillingPresentationSummary(pinned), charges: recordedBillingCharges(pinned) };
 }
