@@ -59,8 +59,8 @@ export interface ChatStructuredInput<TSchema extends z.ZodType> {
   normalizeOutput?: (value: unknown) => unknown;
   prompt: string;
   instructions?: string;
-  /** Override the configured extraction model for this call. */
-  model?: string;
+  /** Model id for this call, from `TIMELINE_MODELS.<role>.id`. */
+  model: string;
   /**
    * Override the default completion-token reservation. Prefer batching bulk
    * prompts; raise this only when a single structured response legitimately
@@ -127,10 +127,6 @@ class JsonObjectFallbackParseError extends Error {
     if (usage?.providerMetadata !== undefined) this.providerMetadata = usage.providerMetadata;
     if (usage?.totalUsage !== undefined) this.totalUsage = usage.totalUsage;
   }
-}
-
-function resolveDefaultModelId(): string {
-  return TIMELINE_MODELS.extraction.id;
 }
 
 function resolveAgentModelId(): string {
@@ -494,7 +490,7 @@ export async function chatStructured<TSchema extends z.ZodType>(
   input: ChatStructuredInput<TSchema>,
   deps: ChatDeps = {},
 ): Promise<ChatStructuredResult<TSchema>> {
-  const modelId = input.model ?? resolveDefaultModelId();
+  const modelId = input.model;
   const maxOutputTokens = input.maxOutputTokens ?? DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS;
   return wrapAiFailure({ operation: 'llm.chatStructured', model: modelId }, async () => {
     return withAiMetering(

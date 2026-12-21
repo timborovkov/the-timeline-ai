@@ -5,6 +5,7 @@ import {
   buildTaskCategoryPacket,
   classifyTaskCategories,
   classifyTaskCategory,
+  TASK_CATEGORY_BATCH_LIMIT,
   taskCategoryInputHash,
   type TaskCategoryBatchItem,
   type TaskCategoryBatchPrediction,
@@ -111,8 +112,12 @@ export async function enrichTaskProposalCategories(input: {
       }),
     };
   });
-  const predictions = await (input.classify ?? classifyTaskCategories)(items);
-  const predictionByKey = new Map<string, (typeof predictions)[number]>();
+  const classify = input.classify ?? classifyTaskCategories;
+  const predictions: TaskCategoryBatchPrediction[] = [];
+  for (let start = 0; start < items.length; start += TASK_CATEGORY_BATCH_LIMIT) {
+    predictions.push(...(await classify(items.slice(start, start + TASK_CATEGORY_BATCH_LIMIT))));
+  }
+  const predictionByKey = new Map<string, TaskCategoryBatchPrediction>();
   for (const prediction of predictions) {
     if (predictionByKey.has(prediction.key)) {
       throw new Error('Task category classification returned a duplicate proposal key');

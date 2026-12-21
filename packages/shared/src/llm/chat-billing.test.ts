@@ -77,7 +77,16 @@ describe('structured billing operation ids', () => {
         TEAM_ID,
         'suggestions',
         () =>
-          chatStructured({ stage: 'test.call', schema, prompt, instructions: prompt }, { model }),
+          chatStructured(
+            {
+              stage: 'test.call',
+              model: TIMELINE_MODELS.extraction.id,
+              schema,
+              prompt,
+              instructions: prompt,
+            },
+            { model },
+          ),
         { operationId: 'suggestions:job-shared' },
       );
 
@@ -152,7 +161,12 @@ describe('structured billing operation ids', () => {
       'suggestions',
       () =>
         chatStructured(
-          { stage: 'suggestion.draft', schema: extractSchema, prompt: 'extract-stage' },
+          {
+            stage: 'suggestion.draft',
+            model: TIMELINE_MODELS.extraction.id,
+            schema: extractSchema,
+            prompt: 'extract-stage',
+          },
           { fetch: fetchStub },
         ),
       { operationId: 'suggestions:stage-fallback' },
@@ -232,6 +246,7 @@ describe('structured billing operation ids', () => {
           chatStructured(
             {
               stage: 'test.call',
+              model: TIMELINE_MODELS.extraction.id,
               schema: extractionResultSchema,
               prompt: 'Extract facts from: Heading out for lunch.',
               instructions: EXTRACTION_SYSTEM_PROMPT,

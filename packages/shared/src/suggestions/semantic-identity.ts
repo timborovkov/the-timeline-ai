@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { chatStructured } from '#src/llm/chat.js';
+import { TIMELINE_MODELS } from '#src/llm/models.js';
 import {
   identitiesConflict,
   type IdentityObject,
@@ -56,6 +57,7 @@ export async function resolveSemanticIdentity(
   });
   const result = await (io.chatStructured ?? chatStructured)({
     stage: 'suggestion.semantic_identity',
+    model: TIMELINE_MODELS.extraction.id,
     schema: verdictSchema,
     maxOutputTokens: 2000,
     instructions:

@@ -3,6 +3,7 @@ import { vi } from '@timeline/test-support';
 import { afterEach, it } from 'bun:test';
 
 import { resetEnvForTests } from '#src/env.js';
+import { classifyTaskCategories } from '#src/task-categories/classifier.js';
 import {
   enrichTaskProposalCategories,
   enrichTaskProposalCategory,
@@ -65,6 +66,35 @@ it('enriches multiple task proposals through one batch classifier call', async (
     taskCategoryMode: 'automatic',
     taskCategoryTaxonomyVersion: 'task-categories-v1',
   });
+});
+
+it('categorizes more task proposals than one classifier batch accepts', async () => {
+  const proposals = Array.from({ length: 30 }, (_, index) => ({
+    key: `task-${String(index)}`,
+    proposedPayload: { canonicalName: `Implement endpoint ${String(index)}` },
+    fallbackTitle: `Implement endpoint ${String(index)}`,
+  }));
+  const chatStructured = vi.fn();
+
+  const result = await enrichTaskProposalCategories({
+    proposals,
+    classify: (items) => {
+      chatStructured.mockResolvedValueOnce({
+        object: {
+          predictions: items.map(({ key }) => ({ key, category: 'engineering', confidence: 0.9 })),
+        },
+        model: 'batch-model',
+      });
+      return classifyTaskCategories(items, { chatStructured });
+    },
+    enabled: true,
+  });
+
+  expect(chatStructured).toHaveBeenCalledTimes(2);
+  expect(result.size).toBe(30);
+  for (const proposal of proposals) {
+    expect(result.get(proposal.key)).toMatchObject({ taskCategory: 'engineering' });
+  }
 });
 
 it('fails when a batch classifier omits a task proposal', async () => {

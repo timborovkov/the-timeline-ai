@@ -21,7 +21,7 @@ import {
   reconciliationEvidence,
   reconciliationOutputs,
 } from '@timeline/db';
-import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { rethrowBillingAdmission } from '#src/billing/errors.js';
@@ -33,12 +33,15 @@ import {
 } from '#src/documents/visibility.js';
 import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import { chatStructured } from '#src/llm/chat.js';
-import { TIMELINE_MODELS, truncateTextToTokenBudget } from '#src/llm/models.js';
+import { TIMELINE_MODELS, estimateTextTokens, truncateTextToTokenBudget } from '#src/llm/models.js';
 import * as queue from '#src/queue/queues.js';
 import type { TeamScopeCore } from '#src/team-scope-core.js';
 
 const OBJECT_SUMMARY_PROMPT_VERSION = 'object-summary-v1';
 const OBJECT_SUMMARY_AUTO_DELAY_MS = 2 * 60 * 1000;
+const OBJECT_SUMMARY_PROMPT_TOKEN_BUDGET = 24_000;
+// One oversized source (a long email body) must not crowd out every other source.
+const OBJECT_SUMMARY_SOURCE_TOKEN_BUDGET = 4_000;
 
 const sourceRefSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('field'), id: z.string().min(1) }),
@@ -691,32 +694,47 @@ async function buildObjectSummaryPacket(
   return { ...packet, inputFingerprint: fingerprint(packet) };
 }
 
-function promptForPacket(packet: ObjectSummaryPacket): string {
-  return truncateTextToTokenBudget(
-    JSON.stringify(
-      {
-        instructions: [
-          'Write a compact operational object summary.',
-          'Infer current state from newer confirmed sources; older tentative facts can be superseded.',
-          'If creation evidence is present, say what the source wrote, which system or repo, and when.',
-          'If curated document sources are present, use them for counterparties, contracts, constraints, and plans, and cite those document_chunk refs.',
-          'Do not invent names, dates, owners, recommendations, or source ids.',
-          'Use currentState for concrete source-backed dates, next steps, blockers, owners, or risks.',
-          'Use conflicts only when sources materially disagree and recency does not resolve it.',
-          'Every overview and item sourceRefs entry must use ids from sources.',
-        ],
-        object: packet.object,
-        sources: packet.sources,
-      },
+const OBJECT_SUMMARY_PROMPT_INSTRUCTIONS = [
+  'Write a compact operational object summary.',
+  'Infer current state from newer confirmed sources; older tentative facts can be superseded.',
+  'If creation evidence is present, say what the source wrote, which system or repo, and when.',
+  'If curated document sources are present, use them for counterparties, contracts, constraints, and plans, and cite those document_chunk refs.',
+  'Do not invent names, dates, owners, recommendations, or source ids.',
+  'Use currentState for concrete source-backed dates, next steps, blockers, owners, or risks.',
+  'Use conflicts only when sources materially disagree and recency does not resolve it.',
+  'Every overview and item sourceRefs entry must use ids from sources.',
+];
+
+/**
+ * Sources are assembled in priority order, so an over-budget prompt drops them
+ * from the end until the serialized JSON fits.
+ */
+function promptForPacket(packet: ObjectSummaryPacket): {
+  prompt: string;
+  sources: SummaryPacketSource[];
+} {
+  const sources = packet.sources.map((source) => ({
+    ...source,
+    text: truncateTextToTokenBudget(source.text, OBJECT_SUMMARY_SOURCE_TOKEN_BUDGET),
+  }));
+  for (;;) {
+    const prompt = JSON.stringify(
+      { instructions: OBJECT_SUMMARY_PROMPT_INSTRUCTIONS, object: packet.object, sources },
       null,
       2,
-    ),
-    24_000,
-  );
+    );
+    if (estimateTextTokens(prompt) <= OBJECT_SUMMARY_PROMPT_TOKEN_BUDGET || !sources.length) {
+      return { prompt, sources };
+    }
+    sources.pop();
+  }
 }
 
-function validateSummaryRefs(summary: GeneratedObjectSummary, packet: ObjectSummaryPacket): void {
-  const allowed = new Set(packet.sources.map((source) => sourceKey(source.ref)));
+function validateSummaryRefs(
+  summary: GeneratedObjectSummary,
+  sources: readonly SummaryPacketSource[],
+): void {
+  const allowed = new Set(sources.map((source) => sourceKey(source.ref)));
   const refs = allSummaryRefs(summary);
   for (const ref of refs) {
     if (!allowed.has(sourceKey(ref))) {
@@ -1071,6 +1089,46 @@ export async function invalidateObjectSummariesForRawEvent(
   return entityIds;
 }
 
+/**
+ * The stored summary was generated from this exact input with the current prompt
+ * and model. Failed runs overwrite the row's fingerprint, so compare against the
+ * latest ready run that wrote the stored text.
+ */
+async function currentSummaryMatches(
+  db: Db,
+  scope: TeamScopeCore,
+  entityId: string,
+  inputFingerprint: string,
+): Promise<boolean> {
+  const [summary] = await db
+    .select({ plainText: objectSummaries.plainText })
+    .from(objectSummaries)
+    .where(and(eq(objectSummaries.teamId, scope.teamId), eq(objectSummaries.entityId, entityId)))
+    .limit(1);
+  if (!summary?.plainText) return false;
+  const [run] = await db
+    .select({
+      inputFingerprint: objectSummaryRuns.inputFingerprint,
+      promptVersion: objectSummaryRuns.promptVersion,
+      model: objectSummaryRuns.model,
+    })
+    .from(objectSummaryRuns)
+    .where(
+      and(
+        eq(objectSummaryRuns.teamId, scope.teamId),
+        eq(objectSummaryRuns.entityId, entityId),
+        eq(objectSummaryRuns.status, 'ready'),
+      ),
+    )
+    .orderBy(desc(objectSummaryRuns.startedAt))
+    .limit(1);
+  return (
+    run?.inputFingerprint === inputFingerprint &&
+    run.promptVersion === OBJECT_SUMMARY_PROMPT_VERSION &&
+    run.model === TIMELINE_MODELS.summarization.id
+  );
+}
+
 export async function generateAndStoreObjectSummary(
   db: Db,
   scope: TeamScopeCore,
@@ -1111,17 +1169,46 @@ export async function generateAndStoreObjectSummary(
     return { status: 'skipped', reason: packet.cannotGenerateReason ?? 'not_enough_object_memory' };
   }
 
+  if (
+    opts.trigger !== 'manual' &&
+    (await currentSummaryMatches(db, scope, entityId, packet.inputFingerprint))
+  ) {
+    await db
+      .update(objectSummaryRuns)
+      .set({ status: 'skipped', errorCode: 'unchanged_input', finishedAt: new Date() })
+      .where(eq(objectSummaryRuns.id, runId ?? NIL_UUID));
+    // A change made after this run started keeps its stale mark and queued refresh.
+    await db
+      .update(objectSummaries)
+      .set({
+        status: 'ready',
+        staleAt: null,
+        lastAttemptedAt: new Date(),
+        lastErrorCode: null,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(objectSummaries.teamId, scope.teamId),
+          eq(objectSummaries.entityId, entityId),
+          or(isNull(objectSummaries.staleAt), lte(objectSummaries.staleAt, now)),
+        ),
+      );
+    return { status: 'skipped', reason: 'unchanged_input' };
+  }
+
   try {
     const structured = deps.chatStructured ?? chatStructured;
+    const { prompt, sources } = promptForPacket(packet);
     const result = await structured({
       stage: 'object.summary',
       schema: generatedObjectSummarySchema,
       model: TIMELINE_MODELS.summarization.id,
       instructions:
         'You generate concise, grounded object summaries for a team memory product. Return valid JSON only.',
-      prompt: promptForPacket(packet),
+      prompt,
     });
-    validateSummaryRefs(result.object, packet);
+    validateSummaryRefs(result.object, sources);
     const [currentSummary] = await db
       .select({ status: objectSummaries.status, staleAt: objectSummaries.staleAt })
       .from(objectSummaries)
@@ -1153,7 +1240,7 @@ export async function generateAndStoreObjectSummary(
     // only a field: unquoted source content may still influence generated prose.
     const refs = uniqueRefs([
       ...allSummaryRefs(result.object),
-      ...packet.sources
+      ...sources
         .map((source) => source.ref)
         .filter((ref) => ref.kind === 'document_chunk' || ref.kind === 'timeline_event'),
     ]);
