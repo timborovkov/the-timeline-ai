@@ -1441,14 +1441,11 @@ describe('TaskBoard', () => {
       'list',
     );
 
-    const groups = ['In progress', 'Open', 'Done'].map((status) =>
-      screen.getByRole('checkbox', { name: `Select all ${status} tasks` }),
-    );
-    for (const [index, group] of groups.slice(1).entries()) {
-      expect(
-        groups[index]!.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    }
+    const group = (status: string) =>
+      screen.getByRole('checkbox', { name: `Select all ${status} tasks` });
+    const following = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(group('In progress').compareDocumentPosition(group('Open')) & following).toBeTruthy();
+    expect(group('Open').compareDocumentPosition(group('Done')) & following).toBeTruthy();
   });
 
   it('bulk assigns selected tasks from list view', async () => {

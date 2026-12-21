@@ -42,6 +42,7 @@ import {
   updateObjectAction,
 } from '@/app/actions/objects';
 import { ChatViewContextBinder } from '@/components/chat/chat-view-context';
+import { BulkDateMenu, BulkFieldMenu } from '@/components/collections/bulk-field-menu';
 import { CollectionGroup } from '@/components/collections/collection-group';
 import { CollectionRow } from '@/components/collections/collection-row';
 import { CollectionStatus } from '@/components/collections/collection-status';
@@ -49,7 +50,6 @@ import { priorityTone, statusTone } from '@/components/collections/collection-st
 import { EditableMetadata } from '@/components/collections/editable-metadata';
 import { CollectionBound, InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { MetadataDueDateEditor } from '@/components/collections/metadata-date-editor';
-import { BulkDateMenu, BulkFieldMenu } from '@/components/collections/bulk-field-menu';
 import { SelectionBar } from '@/components/collections/selection-bar';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
@@ -67,12 +67,12 @@ import { taskViewHref, type TaskView } from '@/components/tasks/task-view';
 import { useAppDialog } from '@/components/ui/app-dialog';
 import { ItemActionGroup } from '@/components/ui/item-actions';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { countFailedBulkActions, runBulkActions } from '@/lib/bulk-actions';
 import { chatViewLabel } from '@/lib/chat-view';
 import { displayText } from '@/lib/display-dates';
 import { capitalizeLabel } from '@/lib/humanize';
 import { kanbanCollisionDetection } from '@/lib/kanban-collision';
 import { kanbanKeyboardCoordinates } from '@/lib/kanban-keyboard';
-import { countFailedBulkActions, runBulkActions } from '@/lib/bulk-actions';
 import { notifyAction, notifyError } from '@/lib/notify';
 import { objectDetailHref } from '@/lib/object-links';
 import { displayObjectTitle } from '@/lib/object-title';

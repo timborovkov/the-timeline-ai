@@ -7,13 +7,13 @@ import { useMemo, useState, useTransition } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 
 import type { BoardItemOptimisticPatch } from '@/components/boards/board-detail-client';
+import { BulkDateMenu, BulkFieldMenu } from '@/components/collections/bulk-field-menu';
 import { CollectionGroup } from '@/components/collections/collection-group';
 import { CollectionRow } from '@/components/collections/collection-row';
 import { CollectionStatus } from '@/components/collections/collection-status';
 import { priorityTone } from '@/components/collections/collection-status-tone';
 import { EditableMetadata } from '@/components/collections/editable-metadata';
 import { MetadataDueDateEditor } from '@/components/collections/metadata-date-editor';
-import { BulkDateMenu, BulkFieldMenu } from '@/components/collections/bulk-field-menu';
 import { SelectionBar } from '@/components/collections/selection-bar';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
