@@ -110,7 +110,7 @@ export function BulkDateMenu({
             setValue(event.currentTarget.value);
           }}
           aria-label={`${label} value`}
-          className="h-8 w-full rounded-sm border border-border bg-surface px-2 text-xs text-fg"
+          className="h-8 w-full rounded-sm border border-border bg-surface px-2 text-xs text-fg outline-none focus-visible:border-signal/60 focus-visible:ring-2 focus-visible:ring-signal/40"
         />
         <div className="flex justify-between gap-2">
           <button

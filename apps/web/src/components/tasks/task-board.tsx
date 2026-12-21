@@ -1817,7 +1817,9 @@ function TaskBulkToolbar({
                 ? 'A selected task’s status is controlled by an integration.'
                 : undefined
             }
-            options={columns.map((column) => ({ value: column, label: statusLabel(column) }))}
+            options={[...columns]
+              .sort((a, b) => listStatusRank(a) - listStatusRank(b))
+              .map((column) => ({ value: column, label: statusLabel(column) }))}
             onSelect={(status) => void applyBulk({ patch: { status } })}
           />
           <BulkFieldMenu
