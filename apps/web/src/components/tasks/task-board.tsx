@@ -1811,10 +1811,12 @@ function TaskBulkToolbar({
           <BulkFieldMenu
             label="Status"
             actionLabel="Set status"
-            disabled={pending || hasSyncedStatus}
-            {...(hasSyncedStatus && {
-              title: 'Status is controlled by an integration for a selected task',
-            })}
+            disabled={pending}
+            unavailableReason={
+              hasSyncedStatus
+                ? 'A selected task’s status is controlled by an integration.'
+                : undefined
+            }
             options={columns.map((column) => ({ value: column, label: statusLabel(column) }))}
             onSelect={(status) => void applyBulk({ patch: { status } })}
           />

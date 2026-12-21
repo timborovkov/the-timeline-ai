@@ -36,29 +36,33 @@ export function BulkFieldMenu({
   options,
   onSelect,
   disabled = false,
-  title,
+  unavailableReason,
 }: {
   label: string;
   actionLabel: string;
   options: readonly BulkFieldOption[];
   onSelect: (value: string) => void;
   disabled?: boolean;
-  title?: string;
+  /** Keeps the menu openable so the reason stays readable, with every option disabled. */
+  unavailableReason?: string | undefined;
 }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         disabled={disabled}
-        title={title}
         aria-label={actionLabel}
         className={triggerClassName}
       >
         <TriggerContent label={label} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-h-80 min-w-40 overflow-y-auto">
+        {unavailableReason ? (
+          <p className="max-w-56 px-2 py-1.5 text-xs text-fg-muted">{unavailableReason}</p>
+        ) : null}
         {options.map((option) => (
           <DropdownMenuItem
             key={option.value}
+            disabled={Boolean(unavailableReason)}
             onSelect={() => {
               onSelect(option.value);
             }}

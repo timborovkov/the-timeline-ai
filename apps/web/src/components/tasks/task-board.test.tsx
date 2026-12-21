@@ -1424,9 +1424,13 @@ describe('TaskBoard', () => {
     expect(screen.queryByRole('button', { name: 'Status for Send proposal' })).toBeNull();
     expect(screen.queryByText(/GitHub/i)).toBeNull();
     await user.click(screen.getByRole('checkbox', { name: 'Select Send proposal' }));
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Set status' }).disabled).toBe(
-      true,
-    );
+    await user.click(screen.getByRole('button', { name: 'Set status' }));
+    expect(
+      await screen.findByText('A selected task’s status is controlled by an integration.'),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('menuitem', { name: 'In progress' }).getAttribute('aria-disabled'),
+    ).toBe('true');
   });
 
   it('lists in-progress work above open and closed work', () => {
