@@ -19,7 +19,6 @@ import {
   objectIdentityFacets,
   objectNotes,
   rawEvents,
-  reconciliationEvidence,
   reconciliationOutputs,
   reconciliationProjectionOutbox,
   reconciliationRuns,
@@ -38,7 +37,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  lt,
   ne,
   or,
   sql,
@@ -88,13 +86,7 @@ import {
   OBJECT_TYPES,
 } from '#src/objects/types.js';
 import { decodeCursor } from '#src/pagination.js';
-import {
-  buildOutputDedupeKey,
-  reconciliationDedupeKey,
-  type SourceRef,
-  validateSourceRefs,
-} from '#src/reconciliation/core.js';
-import { sourcePayloadRefFromMetadata } from '#src/reconciliation/source-snapshot.js';
+import { buildOutputDedupeKey, reconciliationDedupeKey } from '#src/reconciliation/core.js';
 import { likePattern } from '#src/sql-like.js';
 import {
   calendarCreateResolution,
@@ -119,6 +111,19 @@ import {
   suggestionApplyFailureReason,
   TransactionalSuggestionApplyFailure,
 } from '#src/suggestions/errors.js';
+import {
+  evidenceContentFingerprint,
+  evidenceContentFingerprints,
+  itemEvidenceRawEventIds,
+  normalizedStringSet,
+  sourceRefMetadataForRawEvent,
+  sourceRefsFromUnknown,
+  type SourceRefValidationMetadata,
+  sourceRefValidationMetadata,
+  stringArrayFromUnknown,
+  suggestionEvidenceMetadata,
+  validateEvidenceVisible,
+} from '#src/suggestions/evidence.js';
 import {
   explicitArchiveInstruction,
   explicitArchiveRetraction,
@@ -187,10 +192,40 @@ import {
   suggestionVisibilityPredicate,
 } from '#src/suggestions/predicates.js';
 import {
+  buildApprovalProjectionContext,
+  mostRestrictiveProjectionVisibility,
+  projectionOutboxActionForStatus,
+  type ProjectionOutputRow,
+  RECONCILIATION_APPROVAL_PLANNER_VERSION,
+  RECONCILIATION_APPROVAL_POLICY_VERSION,
+  RECONCILIATION_APPROVAL_PROJECTION_VERSION,
+  reconciliationClusterIdsFromOutputRows,
+  recordApprovalProof,
+  suggestionItemStatusForProjectedOutputStatus,
+  suggestionStatusForSuppressedProjection,
+  type SuppressedProjectionOutputRow,
+  suppressedProjectionStatus,
+  type VisibilityEnvelope,
+  writeProjectedOutputStatusForItem,
+} from '#src/suggestions/projection.js';
+import {
   type SuggestionRejectionReason,
   suggestionRejectionReason,
 } from '#src/suggestions/rejection.js';
+import {
+  ACCEPTANCE_ATTEMPT_METADATA_KEY,
+  ACCEPTANCE_STARTED_AT_METADATA_KEY,
+  archiveRejectedSuggestionCreateResult,
+  recoverInterruptedTaskCreateAcceptances,
+  refreshBundleStatus,
+  supersedeItem,
+  supersedeObjectDependents,
+} from '#src/suggestions/resolution.js';
 import { ACTIONABLE_ITEM_STATUSES } from '#src/suggestions/status.js';
+import {
+  archiveOrphanedSuggestedProjects,
+  archiveSuggestedProjectAfterFailure,
+} from '#src/suggestions/suggested-projects.js';
 import {
   type ApprovalItemCounts,
   type AutomaticApproval,
@@ -200,16 +235,13 @@ import {
   groundedRelationshipSchema,
   type ItemStatus,
   type Operation,
-  type ProjectionOutputTerminalStatus,
   type RevisedSuggestionItem,
   type SuggestionBundle,
   type SuggestionEvidence,
   type SuggestionEvidenceChange,
   type SuggestionItem,
   type SuggestionListStatus,
-  type SuggestionStatus,
   type TargetKind,
-  type Visibility,
 } from '#src/suggestions/types.js';
 import { TASK_CATEGORY_TAXONOMY_VERSION, type TaskCategory } from '#src/task-categories/types.js';
 import {
@@ -217,7 +249,7 @@ import {
   emailSenderLabel,
   telegramHandle,
 } from '#src/timeline/sender-identity.js';
-import { intersectVisibilityEnvelopes, rawEventIsActive } from '#src/visibility.js';
+import { rawEventIsActive } from '#src/visibility.js';
 
 export { suggestionDedupeKey } from '#src/suggestions/dedupe-key.js';
 export {
@@ -265,13 +297,7 @@ export {
   stampUniqueWorkItemAliasesOntoBundles,
   uniqueWorkItemAliasesFromText,
 } from '#src/suggestions/work-item-aliases.js';
-const RECONCILIATION_APPROVAL_PROJECTION_VERSION = 'approval-projection-2026-06';
-const RECONCILIATION_APPROVAL_POLICY_VERSION = 'timeline-owned-approval-2026-06';
-const RECONCILIATION_APPROVAL_PLANNER_VERSION = 'legacy-suggestion-projection-2026-06';
-const INTERRUPTED_TASK_CREATE_ACCEPTANCE_MIN_AGE_MS = 5 * 60 * 1000;
 const ACCEPTANCE_HEARTBEAT_INTERVAL_MS = 30 * 1000;
-const ACCEPTANCE_ATTEMPT_METADATA_KEY = 'acceptance_attempt_id';
-const ACCEPTANCE_STARTED_AT_METADATA_KEY = 'acceptance_started_at';
 const REPAIRABLE_PROJECTION_OUTPUT_STATUSES = ['pending', 'approval_created', 'failed'] as const;
 const PROJECTABLE_OUTPUT_OPERATIONS: readonly Operation[] = [
   'create',
@@ -279,109 +305,6 @@ const PROJECTABLE_OUTPUT_OPERATIONS: readonly Operation[] = [
   'archive_or_cancel',
   'merge',
 ];
-
-interface VisibilityEnvelope {
-  visibility: Visibility;
-  visibilityOwnerUserId: string | null;
-  visibilityUserIds: string[] | null;
-}
-
-interface ApprovalProjectionContext {
-  sourceRefs: SourceRef[];
-  sourcePayloadRefs: string[];
-  visibility: VisibilityEnvelope;
-}
-
-interface ProjectionOutputRow {
-  id: string;
-  itemDedupeKey: string;
-  clusterId: string | null;
-}
-
-interface SuppressedProjectionOutputRow extends ProjectionOutputRow {
-  status: 'applied' | 'rejected' | 'superseded';
-}
-
-function reconciliationClusterIdsFromOutputRows(rows: { clusterId: string | null }[]): string[] {
-  return normalizedStringSet(
-    rows
-      .map((row) => row.clusterId)
-      .filter((value): value is string => typeof value === 'string' && value.length > 0),
-  );
-}
-
-type ProjectionOutboxAction =
-  'create_projection' | 'mark_applied' | 'mark_rejected' | 'mark_failed' | 'mark_superseded';
-
-interface SourceRefValidationMetadata {
-  ok: true;
-  source_ref_count: number;
-}
-
-function mostRestrictiveProjectionVisibility(envelopes: VisibilityEnvelope[]): VisibilityEnvelope {
-  return intersectVisibilityEnvelopes(envelopes, {
-    missingPrivateOwner: 'Approval projection has private evidence without a visible owner',
-    emptyAudience: 'Approval projection evidence has no common visible audience',
-  });
-}
-
-function reconciliationOutputIdsFromItem(item: typeof agentSuggestionItems.$inferSelect): string[] {
-  const metadata = recordFromUnknown(item.metadata);
-  const outputIds = Array.isArray(metadata.reconciliation_output_ids)
-    ? metadata.reconciliation_output_ids.filter(
-        (value): value is string => typeof value === 'string',
-      )
-    : [];
-  const ids = [metadata.reconciliation_output_id, ...outputIds];
-  return normalizedStringSet(ids.filter((value): value is string => typeof value === 'string'));
-}
-
-function recordApprovalProof(item: typeof agentSuggestionItems.$inferSelect) {
-  return { itemId: item.id, outputIds: reconciliationOutputIdsFromItem(item) };
-}
-
-function normalizedStringSet(values: readonly string[]): string[] {
-  return [...new Set(values)].sort();
-}
-
-function sourceRefsFromUnknown(value: unknown): SourceRef[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => {
-    const ref = recordFromUnknown(item);
-    const source = stringPayloadValue(ref, 'source');
-    if (!source) return [];
-    return [
-      {
-        source,
-        rawEventId: stringPayloadValue(ref, 'rawEventId'),
-        evidenceId: stringPayloadValue(ref, 'evidenceId'),
-        associationId: stringPayloadValue(ref, 'associationId'),
-        outputId: stringPayloadValue(ref, 'outputId'),
-        sourcePayloadRef: stringPayloadValue(ref, 'sourcePayloadRef'),
-      },
-    ];
-  });
-}
-
-function sourceRefMetadataForRawEvent(sourceRefs: SourceRef[], rawEventId: string) {
-  const ref = sourceRefs.find((candidate) => candidate.rawEventId === rawEventId);
-  if (!ref) return {};
-  return {
-    reconciliation_source_ref: ref,
-    ...(ref.sourcePayloadRef ? { reconciliation_source_payload_ref: ref.sourcePayloadRef } : {}),
-  };
-}
-
-function suggestionEvidenceMetadata(
-  metadata: Record<string, unknown> | undefined,
-  sourceRefs: SourceRef[],
-  rawEventId: string,
-): Record<string, unknown> {
-  return {
-    ...(metadata ?? {}),
-    ...sourceRefMetadataForRawEvent(sourceRefs, rawEventId),
-  };
-}
 
 const suggestionRevisionSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -421,47 +344,6 @@ function proposalRevisionSnapshotMatches(
     (current.description ?? null) === (snapshot.description ?? null) &&
     stableStringify(current.proposedPayload) === stableStringify(snapshot.proposedPayload)
   );
-}
-
-function stringArrayFromUnknown(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string')
-    : [];
-}
-
-function itemEvidenceRawEventIds(metadata: unknown): string[] {
-  return [
-    ...new Set(
-      stringArrayFromUnknown(recordFromUnknown(metadata).evidence_raw_event_ids).filter((id) =>
-        UUID_RE.test(id),
-      ),
-    ),
-  ];
-}
-
-function evidenceContentFingerprints(metadata: unknown): Record<string, string> {
-  const value = recordFromUnknown(metadata).evidence_content_fingerprints;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, string] => UUID_RE.test(entry[0]) && typeof entry[1] === 'string',
-    ),
-  );
-}
-
-function evidenceContentFingerprint(row: { contentText: string | null; occurredAt: Date }): string {
-  return suggestionDedupeKey({
-    contentText: row.contentText?.trim() ?? null,
-    occurredAt: row.occurredAt.toISOString(),
-  });
-}
-
-function sourceRefValidationMetadata(sourceRefs: SourceRef[]): SourceRefValidationMetadata {
-  const validation = validateSourceRefs(sourceRefs);
-  if (!validation.ok) {
-    throw new Error(`Invalid suggestion source refs: ${validation.errors.join('; ')}`);
-  }
-  return { ok: true, source_ref_count: sourceRefs.length };
 }
 
 function toBundle(
@@ -675,214 +557,6 @@ async function validateRevisedSuggestionItem(
   }
 }
 
-function canonicalProjectionEvidenceRefs<
-  T extends {
-    rawEventId: string;
-    sourcePayloadRef: string | null;
-    evidenceId: string | null;
-  },
->(rows: T[]): T[] {
-  const bestByRawEventId = new Map<string, T>();
-  for (const row of rows) {
-    const existing = bestByRawEventId.get(row.rawEventId);
-    if (!existing || compareProjectionEvidenceRef(row, existing) < 0) {
-      bestByRawEventId.set(row.rawEventId, row);
-    }
-  }
-  return [...bestByRawEventId.values()].sort((a, b) => a.rawEventId.localeCompare(b.rawEventId));
-}
-
-function compareProjectionEvidenceRef(
-  left: { sourcePayloadRef: string | null; evidenceId: string | null },
-  right: { sourcePayloadRef: string | null; evidenceId: string | null },
-): number {
-  const leftHasPayload = left.sourcePayloadRef ? 0 : 1;
-  const rightHasPayload = right.sourcePayloadRef ? 0 : 1;
-  if (leftHasPayload !== rightHasPayload) return leftHasPayload - rightHasPayload;
-  const payloadCompare = (left.sourcePayloadRef ?? '').localeCompare(right.sourcePayloadRef ?? '');
-  if (payloadCompare !== 0) return payloadCompare;
-  return (left.evidenceId ?? '').localeCompare(right.evidenceId ?? '');
-}
-
-async function buildApprovalProjectionContext(
-  ctx: SuggestionContext,
-  input: {
-    source: CreateSuggestionInput['source'];
-    dedupeKey: string;
-    visibility: Visibility;
-    visibilityOwnerUserId: string | null;
-    visibilityUserIds?: string[] | null;
-    evidenceIds: string[];
-  },
-): Promise<ApprovalProjectionContext> {
-  const evidenceRows =
-    input.evidenceIds.length === 0
-      ? []
-      : await ctx.db
-          .select({
-            rawEventId: rawEvents.id,
-            source: rawEvents.source,
-            authorUserId: rawEvents.authorUserId,
-            visibility: rawEvents.visibility,
-            visibilityOwnerUserId: rawEvents.visibilityOwnerUserId,
-            visibilityUserIds: rawEvents.visibilityUserIds,
-            sourceMetadata: rawEvents.sourceMetadata,
-            evidenceId: reconciliationEvidence.id,
-            sourcePayloadRef: reconciliationEvidence.sourcePayloadRef,
-          })
-          .from(rawEvents)
-          .leftJoin(
-            reconciliationEvidence,
-            and(
-              eq(reconciliationEvidence.teamId, ctx.teamId),
-              eq(reconciliationEvidence.rawEventId, rawEvents.id),
-            ),
-          )
-          .where(and(eq(rawEvents.teamId, ctx.teamId), inArray(rawEvents.id, input.evidenceIds)));
-  const evidenceRefs = canonicalProjectionEvidenceRefs(evidenceRows);
-
-  const projectionVisibility = mostRestrictiveProjectionVisibility([
-    {
-      visibility: input.visibility,
-      visibilityOwnerUserId: input.visibilityOwnerUserId,
-      visibilityUserIds: input.visibilityUserIds ?? null,
-    },
-    ...evidenceRefs.map((row) => ({
-      visibility: row.visibility,
-      visibilityOwnerUserId:
-        row.visibilityOwnerUserId ?? (row.visibility === 'private' ? row.authorUserId : null),
-      visibilityUserIds: row.visibilityUserIds,
-    })),
-  ]);
-  const sourceRefs: SourceRef[] =
-    evidenceRefs.length > 0
-      ? evidenceRefs.map((row) => ({
-          source: row.source,
-          rawEventId: row.rawEventId,
-          sourcePayloadRef: sourcePayloadRefFromMetadata(row.sourceMetadata),
-        }))
-      : [
-          {
-            source: input.source,
-            sourcePayloadRef: `projection-request:${ctx.teamId}:${input.dedupeKey}`,
-          },
-        ];
-  sourceRefValidationMetadata(sourceRefs);
-
-  return {
-    sourceRefs,
-    sourcePayloadRefs: [
-      ...new Set(
-        evidenceRefs
-          .map((row) => row.sourcePayloadRef ?? sourcePayloadRefFromMetadata(row.sourceMetadata))
-          .filter((value): value is string => Boolean(value)),
-      ),
-    ],
-    visibility: projectionVisibility,
-  };
-}
-
-async function writeProjectedOutputStatusForItem(
-  ctx: SuggestionContext,
-  tx: DbOrTx,
-  item: typeof agentSuggestionItems.$inferSelect,
-  status: ProjectionOutputTerminalStatus,
-  extraPayload: Record<string, unknown> = {},
-  suggestionItemStatus = suggestionItemStatusForProjectedOutputStatus(status),
-): Promise<void> {
-  const outputIds = reconciliationOutputIdsFromItem(item);
-  if (outputIds.length === 0) return;
-  const action = projectionOutboxActionForStatus(status);
-  const patch =
-    Object.keys(extraPayload).length > 0
-      ? {
-          status,
-          payload: sql`${reconciliationOutputs.payload} || ${JSON.stringify(extraPayload)}::jsonb`,
-          updatedAt: new Date(),
-        }
-      : { status, updatedAt: new Date() };
-  const updatedOutputs = await tx
-    .update(reconciliationOutputs)
-    .set(patch)
-    .where(
-      and(
-        eq(reconciliationOutputs.teamId, ctx.teamId),
-        inArray(reconciliationOutputs.id, outputIds),
-      ),
-    )
-    .returning({ id: reconciliationOutputs.id });
-  if (updatedOutputs.length === 0) return;
-
-  const now = new Date();
-  await tx
-    .insert(reconciliationProjectionOutbox)
-    .values(
-      updatedOutputs.map((output) => ({
-        teamId: ctx.teamId,
-        outputId: output.id,
-        suggestionId: item.suggestionId,
-        suggestionItemId: item.id,
-        action,
-        status: 'processed' as const,
-        payload: {
-          projection: 'agent_suggestions',
-          projection_status: status,
-          suggestion_item_status: suggestionItemStatus,
-          ...extraPayload,
-        },
-        dedupeKey: reconciliationDedupeKey('approval-projection-outbox', {
-          teamId: ctx.teamId,
-          outputId: output.id,
-          suggestionId: item.suggestionId,
-          suggestionItemId: item.id,
-          action,
-          status,
-          payload: extraPayload,
-        }),
-        processedAt: now,
-        updatedAt: now,
-      })),
-    )
-    .onConflictDoNothing();
-}
-
-function projectionOutboxActionForStatus(
-  status: ProjectionOutputTerminalStatus,
-): ProjectionOutboxAction {
-  if (status === 'applied') return 'mark_applied';
-  if (status === 'rejected') return 'mark_rejected';
-  if (status === 'failed') return 'mark_failed';
-  return 'mark_superseded';
-}
-
-function suggestionItemStatusForProjectedOutputStatus(
-  status: ProjectionOutputTerminalStatus,
-): ItemStatus {
-  return status === 'applied' ? 'accepted' : status;
-}
-
-function suppressedProjectionStatus(
-  status: typeof reconciliationOutputs.$inferSelect.status,
-): SuppressedProjectionOutputRow['status'] | null {
-  if (status === 'applied' || status === 'rejected' || status === 'superseded') return status;
-  return null;
-}
-
-function suggestionStatusForSuppressedProjection(
-  outputs: SuppressedProjectionOutputRow[],
-): SuggestionStatus {
-  const itemStatuses = outputs.map((output) =>
-    suggestionItemStatusForProjectedOutputStatus(output.status),
-  );
-  const accepted = itemStatuses.filter((status) => status === 'accepted').length;
-  const rejected = itemStatuses.filter((status) => status === 'rejected').length;
-  const superseded = itemStatuses.filter((status) => status === 'superseded').length;
-  if (accepted > 0 && rejected === 0 && superseded === 0) return 'accepted';
-  if (rejected > 0 && accepted === 0 && superseded === 0) return 'rejected';
-  if (superseded > 0 && accepted === 0 && rejected === 0) return 'superseded';
-  return 'partially_resolved';
-}
-
 async function loadBundle(ctx: SuggestionContext, id: string): Promise<SuggestionBundle | null> {
   await ctx.ensureMember();
   await recoverInterruptedTaskCreateAcceptances(ctx);
@@ -1068,44 +742,6 @@ function preserveProposalTargetPayload(
   return preserved;
 }
 
-async function refreshBundleStatus(
-  ctx: SuggestionContext,
-  suggestionId: string,
-  resolvedByUserId?: string | null,
-  client: DbOrTx = ctx.db,
-) {
-  const items = await client
-    .select({ status: agentSuggestionItems.status })
-    .from(agentSuggestionItems)
-    .where(eq(agentSuggestionItems.suggestionId, suggestionId));
-  const actionable = items.filter((i) => ACTIONABLE_ITEM_STATUSES.includes(i.status)).length;
-  const accepted = items.filter((i) => i.status === 'accepted').length;
-  const rejected = items.filter((i) => i.status === 'rejected').length;
-  const superseded = items.filter((i) => i.status === 'superseded').length;
-  const status: SuggestionStatus =
-    actionable > 0
-      ? accepted > 0 || rejected > 0 || superseded > 0
-        ? 'partially_resolved'
-        : 'pending'
-      : superseded > 0 && accepted === 0 && rejected === 0
-        ? 'superseded'
-        : accepted > 0 && rejected === 0 && superseded === 0
-          ? 'accepted'
-          : rejected > 0 && accepted === 0 && superseded === 0
-            ? 'rejected'
-            : 'partially_resolved';
-  await client
-    .update(agentSuggestions)
-    .set({
-      status,
-      updatedAt: new Date(),
-      ...(actionable === 0
-        ? { resolvedAt: new Date(), resolvedByUserId: resolvedByUserId ?? null }
-        : { resolvedAt: null, resolvedByUserId: null }),
-    })
-    .where(eq(agentSuggestions.id, suggestionId));
-}
-
 function activeAcceptanceAttempt(itemId: string, attemptId: string) {
   return and(
     eq(agentSuggestionItems.id, itemId),
@@ -1132,120 +768,6 @@ function startAcceptanceHeartbeat(
   return () => {
     clearInterval(timer);
   };
-}
-
-async function archiveRejectedSuggestionCreateResult(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-  client: DbOrTx = ctx.db,
-  postCommitEffects?: (() => void)[],
-): Promise<void> {
-  if (item.operation !== 'create' || (item.targetKind !== 'task' && item.targetKind !== 'object')) {
-    return;
-  }
-  const effects = postCommitEffects ?? [];
-  const runsOwnPostCommitEffects = postCommitEffects === undefined;
-  await client.transaction(async (tx) => {
-    const projectIds = await suggestedProjectCandidateIds(ctx, item, tx, true);
-    await ctx.objects.archiveSuggestionCreatedObjectIfUnadopted(
-      item.id,
-      { kind: 'agent', userId: null },
-      { transactionClient: tx, postCommitEffects: effects },
-    );
-    await archiveSuggestedProjectCandidates(ctx, item, projectIds, tx, effects);
-  });
-  if (runsOwnPostCommitEffects) {
-    for (const effect of effects) effect();
-  }
-}
-
-async function recoverInterruptedTaskCreateAcceptances(ctx: SuggestionContext): Promise<void> {
-  const cutoff = new Date(Date.now() - INTERRUPTED_TASK_CREATE_ACCEPTANCE_MIN_AGE_MS);
-  await ctx.db.transaction(async (tx) => {
-    const recoveredItems = await tx
-      .update(agentSuggestionItems)
-      .set({
-        status: 'failed',
-        failureReason:
-          'Acceptance was interrupted before the task was finalized. Retry to finish it.',
-        resolvedAt: null,
-        resolvedByUserId: null,
-        metadata: sql`${agentSuggestionItems.metadata} - ${ACCEPTANCE_ATTEMPT_METADATA_KEY} - ${ACCEPTANCE_STARTED_AT_METADATA_KEY}`,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(agentSuggestionItems.teamId, ctx.teamId),
-          eq(agentSuggestionItems.status, 'accepted'),
-          or(
-            eq(agentSuggestionItems.targetKind, 'task'),
-            and(
-              eq(agentSuggestionItems.targetKind, 'object'),
-              sql`btrim(${agentSuggestionItems.proposedPayload} ->> 'type') = 'task'`,
-            ),
-          ),
-          eq(agentSuggestionItems.operation, 'create'),
-          isNull(agentSuggestionItems.resultId),
-          lt(agentSuggestionItems.updatedAt, cutoff),
-        ),
-      )
-      .returning();
-    if (recoveredItems.length === 0) return;
-
-    for (const item of recoveredItems) {
-      await writeProjectedOutputStatusForItem(ctx, tx, item, 'failed', {
-        projection_failure_reason: item.failureReason,
-      });
-    }
-    for (const suggestionId of new Set(recoveredItems.map((item) => item.suggestionId))) {
-      await refreshBundleStatus(ctx, suggestionId, undefined, tx);
-    }
-  });
-}
-
-async function supersedeItem(
-  ctx: SuggestionContext,
-  itemId: string,
-  supersededByItemId: string | null,
-  reason: string,
-): Promise<boolean> {
-  const row = await ctx.db.transaction(async (tx) => {
-    const [updated] = await tx
-      .update(agentSuggestionItems)
-      .set({
-        status: 'superseded',
-        supersededByItemId,
-        supersededReason: reason,
-        resolvedAt: new Date(),
-        resolvedByUserId: null,
-        updatedAt: new Date(),
-        failureReason: null,
-      })
-      .where(
-        and(
-          eq(agentSuggestionItems.id, itemId),
-          inArray(agentSuggestionItems.status, ACTIONABLE_ITEM_STATUSES),
-        ),
-      )
-      .returning();
-    if (!updated) return null;
-    await writeProjectedOutputStatusForItem(
-      ctx,
-      tx,
-      updated,
-      'superseded',
-      {
-        projection_superseded_reason: reason,
-        superseded_by_item_id: supersededByItemId,
-      },
-      'superseded',
-    );
-    return updated;
-  });
-  if (!row) return false;
-  await supersedeObjectDependents(ctx, row);
-  await refreshBundleStatus(ctx, row.suggestionId);
-  return true;
 }
 
 function isOlderPendingItem(
@@ -2854,31 +2376,6 @@ async function notifySuggestion(
     .onConflictDoNothing();
 }
 
-async function validateEvidenceVisible(
-  ctx: SuggestionContext,
-  rawEventIds: string[],
-): Promise<void> {
-  // Fail closed with a clear error before postgres.js rejects undefined bindings.
-  if (rawEventIds.some((id) => typeof id !== 'string' || id.trim().length === 0)) {
-    throw new Error('Suggestion evidence must reference a raw event id');
-  }
-  const ids = Array.from(new Set(rawEventIds));
-  if (ids.length === 0) return;
-  const rows = await ctx.db
-    .select({ id: rawEvents.id })
-    .from(rawEvents)
-    .where(
-      and(
-        inArray(rawEvents.id, ids),
-        rawEventVisibilityPredicate(ctx.teamId, ctx.userId),
-        rawEventIsActive(),
-      ),
-    );
-  if (rows.length !== ids.length) {
-    throw new Error('Suggestion evidence must reference visible events in this team');
-  }
-}
-
 async function existingResultForItem(
   ctx: SuggestionContext,
   item: typeof agentSuggestionItems.$inferSelect,
@@ -3556,74 +3053,6 @@ async function ensureLegacySuggestedTaskRelationship(
   });
 }
 
-async function archiveSuggestedProjectAfterFailure(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-  project: { id: string; createdForSuggestion: boolean } | null,
-): Promise<void> {
-  if (!project?.createdForSuggestion) return;
-  await ctx.objects.archiveSuggestedProjectIfUnused(project.id, item.id, {
-    kind: 'agent',
-    userId: null,
-  });
-}
-
-async function archiveOrphanedSuggestedProjects(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-  client: DbOrTx = ctx.db,
-  postCommitEffects?: (() => void)[],
-): Promise<void> {
-  const projectIds = await suggestedProjectCandidateIds(ctx, item, client);
-  await archiveSuggestedProjectCandidates(ctx, item, projectIds, client, postCommitEffects);
-}
-
-async function suggestedProjectCandidateIds(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-  client: DbOrTx,
-  lock = false,
-): Promise<string[]> {
-  const query = client
-    .select({ id: entities.id })
-    .from(entities)
-    .where(
-      and(
-        eq(entities.teamId, ctx.teamId),
-        eq(entities.type, 'project'),
-        isNull(entities.archivedAt),
-        isNull(entities.mergedIntoId),
-        sql`${entities.metadata} ->> 'agent_suggestion_project_for_item_id' = ${item.id}`,
-      ),
-    )
-    .orderBy(asc(entities.id));
-  const candidates = lock ? await query.for('update') : await query;
-  return candidates.map((candidate) => candidate.id);
-}
-
-async function archiveSuggestedProjectCandidates(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-  projectIds: string[],
-  client: DbOrTx,
-  postCommitEffects?: (() => void)[],
-): Promise<void> {
-  for (const projectId of projectIds) {
-    await ctx.objects.archiveSuggestedProjectIfUnused(
-      projectId,
-      item.id,
-      {
-        kind: 'agent',
-        userId: null,
-      },
-      {
-        transactionClient: client,
-        ...(postCommitEffects ? { postCommitEffects } : {}),
-      },
-    );
-  }
-}
-
 async function applyProposedTaskCategory(
   ctx: SuggestionContext,
   taskId: string,
@@ -3858,53 +3287,6 @@ async function resolveRelationshipEndpointSibling(
     notAcceptable: 'Relationship endpoint sibling object is not actionable',
     acceptFailed: 'Relationship endpoint sibling object could not be accepted',
   });
-}
-
-async function supersedeObjectDependents(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-): Promise<void> {
-  const payload =
-    item.proposedPayload &&
-    typeof item.proposedPayload === 'object' &&
-    !Array.isArray(item.proposedPayload)
-      ? (item.proposedPayload as Record<string, unknown>)
-      : {};
-  const ref = typeof payload.localRef === 'string' ? payload.localRef : null;
-  const normalizedRef = normalizedLocalRef(ref);
-  if (!normalizedRef || (item.targetKind !== 'object' && item.targetKind !== 'task')) return;
-  const dependents = await ctx.db
-    .select({ id: agentSuggestionItems.id, targetKind: agentSuggestionItems.targetKind })
-    .from(agentSuggestionItems)
-    .where(
-      and(
-        eq(agentSuggestionItems.suggestionId, item.suggestionId),
-        inArray(agentSuggestionItems.status, ACTIONABLE_ITEM_STATUSES),
-        or(
-          and(
-            eq(agentSuggestionItems.targetKind, 'object_relationship'),
-            or(
-              sql`lower(${agentSuggestionItems.proposedPayload} ->> 'fromRef') = ${normalizedRef}`,
-              sql`lower(${agentSuggestionItems.proposedPayload} ->> 'toRef') = ${normalizedRef}`,
-            ),
-          ),
-          and(
-            eq(agentSuggestionItems.targetKind, 'identity_facet'),
-            sql`lower(${agentSuggestionItems.proposedPayload} ->> 'entityRef') = ${normalizedRef}`,
-          ),
-        ),
-      ),
-    );
-  for (const dependent of dependents) {
-    await supersedeItem(
-      ctx,
-      dependent.id,
-      null,
-      dependent.targetKind === 'object_relationship'
-        ? `Relationship endpoint "${ref}" was rejected or superseded.`
-        : `Referenced object "${ref}" was rejected or superseded.`,
-    );
-  }
 }
 
 type KindApplier = (
