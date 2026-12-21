@@ -1,7 +1,6 @@
 'use client';
 
 import { Pencil } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition } from 'react';
 
 import { reviseSuggestionItemAction } from '@/app/actions/suggestions';
@@ -38,7 +37,6 @@ export function SuggestionChangeDialog({
     proposedPayload: Record<string, unknown>;
   }) => void;
 }) {
-  const router = useRouter();
   const feedbackId = useId();
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -77,7 +75,6 @@ export function SuggestionChangeDialog({
       setOpen(false);
       setFeedback('');
       setError(null);
-      router.refresh();
     });
   }
 

@@ -822,6 +822,9 @@ export function ApprovalsClient({
       signatures: serverItemSignatures,
     });
     startTransition(async () => {
+      // Suggestion actions revalidate on success, so the action response already
+      // re-renders the queue. Only a failure needs a separate resync.
+      let resync = true;
       try {
         const result = await notifyAction({
           id: messages.id,
@@ -830,6 +833,7 @@ export function ApprovalsClient({
           error: messages.error ?? 'Couldn’t finish this action',
           run: action,
         });
+        resync = Boolean(result.error);
         if (result.error) {
           const optimisticIds = new Set(optimisticItemIds);
           const failedItemIds =
@@ -851,7 +855,7 @@ export function ApprovalsClient({
       } finally {
         for (const id of optimisticItemIds) inFlightItemIdsRef.current?.delete(id);
         clearBusy(optimisticItemIds);
-        router.refresh();
+        if (resync) router.refresh();
       }
     });
   }
