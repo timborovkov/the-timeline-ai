@@ -239,6 +239,7 @@ export const WORKSPACE_OPERATOR_POLICY = {
   'objects.getChatSession': read,
   'objects.appendChatMessages': write,
   'objects.chatTurnRevision': read,
+  'objects.latestChatMemorySummary': read,
   'objects.persistChatTurn': write,
   'objects.claimChatApprovals': write,
   'objects.startChatApprovalStep': write,

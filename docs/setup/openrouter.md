@@ -192,7 +192,7 @@ capture. Embeddings are deferred until configuration and re-embedding.
 
 `/app/chat` provides streaming agent answers over indexed evidence. Every claim cites the raw event via inline `[ev:<uuid>]` chips. The chat endpoint requires both `OPENROUTER_API_KEY` (for the model) and `QDRANT_URL` (the agent's `search_timeline` tool); without either, `/api/chat` returns 503 `chat_unconfigured` and the UI surfaces a real error instead of looping the agent against a broken backend.
 
-Chat context is compressed before model calls when the estimated prompt reaches 80% of the agent model context window. Background LLM jobs use the same catalog-backed budget policy to trim extraction, suggestion, and meeting-finalize prompts before calling OpenRouter. The thresholds live beside the model catalog in `DEFAULT_CHAT_MEMORY` and `DEFAULT_LLM_CONTEXT`.
+Web chat history is summarized once it passes a fixed token budget, independent of the agent model's context window; the summary is saved on the session's assistant turn and reused on later turns while it still covers the start of the transcript. Background LLM jobs use the same catalog-backed budget policy to trim extraction, suggestion, and meeting-finalize prompts before calling OpenRouter. The thresholds live beside the model catalog in `DEFAULT_CHAT_MEMORY` and `DEFAULT_LLM_CONTEXT`.
 
 After embedding verification works end-to-end (events embedded, search bar returns hits), open `/app/chat` and run the three brief queries:
 
