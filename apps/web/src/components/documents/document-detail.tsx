@@ -274,7 +274,7 @@ export function DocumentDetail({
             </h1>
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-muted">
               <span>{fileLabel}</span>
-              {activeVersion?.byteSize != null ? (
+              {activeVersion && activeVersion.byteSize !== null ? (
                 <>
                   <span aria-hidden="true" className="text-fg-dim">
                     ·
@@ -557,11 +557,13 @@ function VersionList({
             <Link
               href={`/app/documents/${documentId}?version=${String(v.version)}`}
               aria-current={isActive ? 'true' : undefined}
-              aria-label={`Preview ${label}`}
               className="flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-sm py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
             >
               <span className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-mono font-medium text-fg">{label}</span>
+                <span className="font-mono font-medium text-fg">
+                  <span className="sr-only">Preview </span>
+                  {label}
+                </span>
                 {isCurrent ? <span className="text-xs text-fg-muted">Current</span> : null}
                 {v.processingStatus !== 'embedded' ? (
                   <CollectionStatus

@@ -20,7 +20,7 @@ await vi.mock(
   import.meta.resolve('next/navigation'),
   async () => ({
     ...(await import('next/navigation')),
-    useRouter: () => ({ refresh: vi.fn() }),
+    useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
   }),
   () => import('next/navigation'),
 );

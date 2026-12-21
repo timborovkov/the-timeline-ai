@@ -33,9 +33,11 @@ import {
   type ChangeEvent,
   type Dispatch,
   type DragEvent,
+  type MouseEventHandler,
   type ReactNode,
   type RefObject,
   type SetStateAction,
+  Fragment,
   useEffect,
   useId,
   useState,
@@ -1032,11 +1034,32 @@ function DocumentDropZone({
   );
 }
 
-function rowLinkProps(
-  href: string | null,
-  activateLabel: string,
-): { href: string; activateLabel: string } | { href?: never; activateLabel?: undefined } {
-  return href ? { href, activateLabel } : {};
+type RowLinkProps =
+  | { href: string; activateLabel: string; onNavigate: MouseEventHandler<HTMLAnchorElement> }
+  | { href?: never; activateLabel?: undefined; onNavigate?: undefined };
+
+/** Rows navigate client-side so uploads still in flight on this page are not cancelled. */
+function useRowLink(): (href: string | null, activateLabel: string) => RowLinkProps {
+  const router = useRouter();
+  return (href, activateLabel) =>
+    href
+      ? {
+          href,
+          activateLabel,
+          onNavigate: (event) => {
+            if (
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            )
+              return;
+            event.preventDefault();
+            router.push(href);
+          },
+        }
+      : {};
 }
 
 function EmptyDocumentDrive({
@@ -1070,6 +1093,7 @@ function FolderList({
   onDeleteFolder: (id: string) => Promise<void>;
 }) {
   const region = useRegionalFormat();
+  const rowLink = useRowLink();
   if (folders.length === 0) return null;
   return (
     <CollectionGroup title="Folders" count={folders.length}>
@@ -1077,13 +1101,13 @@ function FolderList({
         {folders.map((f) => (
           <li key={f.id}>
             <CollectionRow
-              {...rowLinkProps(
+              {...rowLink(
                 f.optimistic ? null : `/app/documents?folder=${f.id}`,
                 `Open folder ${f.name}`,
               )}
             >
               <CollectionRow.Leading>
-                <span className="grid size-8 place-items-center rounded-sm bg-surface-2 text-fg-muted">
+                <span className="mt-1 grid size-8 place-items-center rounded-sm bg-surface-2 text-fg-muted">
                   <FolderIcon aria-hidden="true" className="size-4" />
                 </span>
               </CollectionRow.Leading>
@@ -1091,17 +1115,22 @@ function FolderList({
                 <span className={f.optimistic ? 'opacity-70' : undefined}>{f.name}</span>
               </CollectionRow.Title>
               <CollectionRow.Metadata>
-                <span className="inline-flex items-center gap-2 text-xs text-fg-dim">
-                  {f.visibility !== 'team' ? (
-                    <span className="inline-flex items-center gap-1 text-fg-muted">
-                      <Lock aria-hidden="true" className="size-3" />
-                      {statusLabel(f.visibility)}
-                    </span>
-                  ) : null}
-                  <time dateTime={f.updatedAt} className="font-mono">
-                    {formatDisplayDate(f.updatedAt, region)}
-                  </time>
-                </span>
+                <MetaList
+                  items={[
+                    f.visibility === 'team' ? null : (
+                      <span
+                        key="visibility"
+                        className="inline-flex items-center gap-1 text-fg-muted"
+                      >
+                        <Lock aria-hidden="true" className="size-3" />
+                        {statusLabel(f.visibility)}
+                      </span>
+                    ),
+                    <time key="date" dateTime={f.updatedAt} className="font-mono">
+                      {formatDisplayDate(f.updatedAt, region)}
+                    </time>,
+                  ]}
+                />
               </CollectionRow.Metadata>
               <CollectionRow.Actions>
                 <ItemActionGroup label={`Actions for ${f.name}`}>
@@ -1161,6 +1190,7 @@ function DocumentList({
 
 function DocumentListItem({ document }: { document: DocumentItem }) {
   const region = useRegionalFormat();
+  const rowLink = useRowLink();
   const {
     fileKind,
     title,
@@ -1178,10 +1208,10 @@ function DocumentListItem({ document }: { document: DocumentItem }) {
   return (
     <div style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 64px' }}>
       <CollectionRow
-        {...rowLinkProps(optimistic ? null : `/app/documents/${document.id}`, `Open ${title}`)}
+        {...rowLink(optimistic ? null : `/app/documents/${document.id}`, `Open ${title}`)}
       >
         <CollectionRow.Leading>
-          <span className="grid size-8 place-items-center rounded-sm bg-surface-2 text-fg-muted">
+          <span className="mt-1 grid size-8 place-items-center rounded-sm bg-surface-2 text-fg-muted">
             <Icon aria-hidden="true" className="size-4" />
           </span>
         </CollectionRow.Leading>
@@ -1199,41 +1229,56 @@ function DocumentListItem({ document }: { document: DocumentItem }) {
           </CollectionRow.Subtitle>
         ) : null}
         <CollectionRow.Metadata>
-          <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-dim">
-            <span>{fileKind.label}</span>
-            {size ? <span className="font-mono">{size}</span> : null}
-            <span className="font-mono">{optimistic ? 'Uploading now' : updatedAt}</span>
-            {document.provenance.source !== 'manual' ? (
-              sourceEventId ? (
+          <MetaList
+            items={[
+              <span key="kind">{fileKind.label}</span>,
+              size ? (
+                <span key="size" className="font-mono">
+                  {size}
+                </span>
+              ) : null,
+              <span key="date" className="font-mono">
+                {optimistic ? 'Uploading now' : updatedAt}
+              </span>,
+              document.provenance.source === 'manual' ? null : sourceEventId ? (
                 <EvidenceLink
+                  key="source"
                   eventId={sourceEventId}
                   previewText={summary}
                   source={document.provenance.source}
                   occurredAt={document.provenance.occurredAt}
-                  className="inline-flex h-6 items-center gap-1 rounded-sm border-0 bg-transparent px-1 text-xs text-fg-muted hover:bg-surface-2 hover:text-fg"
+                  className="-mx-1 inline-flex h-6 items-center gap-1 rounded-sm border-0 bg-transparent px-1 text-xs text-fg-muted hover:bg-surface-2 hover:text-fg"
                 >
                   <source.icon aria-hidden="true" className="size-3" />
                   {source.shortLabel}
                 </EvidenceLink>
               ) : (
-                <span className="inline-flex items-center gap-1 text-fg-muted">
+                <span key="source" className="inline-flex items-center gap-1 text-fg-muted">
                   <source.icon aria-hidden="true" className="size-3" />
                   {source.shortLabel}
                 </span>
-              )
-            ) : null}
-            {document.visibility !== 'team' ? (
-              <span className="inline-flex items-center gap-1 text-fg-muted">
-                <Lock aria-hidden="true" className="size-3" />
-                {statusLabel(document.visibility)}
-              </span>
-            ) : null}
-            <ProcessingStatus status={status} />
-          </span>
+              ),
+              document.visibility === 'team' ? null : (
+                <span key="visibility" className="inline-flex items-center gap-1 text-fg-muted">
+                  <Lock aria-hidden="true" className="size-3" />
+                  {statusLabel(document.visibility)}
+                </span>
+              ),
+              status && status !== 'embedded' ? (
+                <ProcessingStatus key="status" status={status} />
+              ) : null,
+            ]}
+          />
         </CollectionRow.Metadata>
         <CollectionRow.Actions>
           <ItemActionGroup label={`Actions for ${title}`}>
-            {optimistic ? null : <DocumentRowMenu document={document} title={title} />}
+            {optimistic ? null : (
+              <DocumentRowMenu
+                key={`${document.id}:${String(document.pinned)}`}
+                document={document}
+                title={title}
+              />
+            )}
           </ItemActionGroup>
         </CollectionRow.Actions>
       </CollectionRow>
@@ -1275,6 +1320,21 @@ function DocumentRowMenu({ document, title }: { document: DocumentItem; title: s
           onOptimisticPinnedChange={setPinned}
         />
       </ItemOverflowMenu>
+    </span>
+  );
+}
+
+/** Row metadata with quiet dot separators between the items that exist. */
+function MetaList({ items }: { items: ReactNode[] }) {
+  const present = items.filter(Boolean);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-fg-dim">
+      {present.map((item, index) => (
+        <Fragment key={index}>
+          {index > 0 ? <span aria-hidden="true">·</span> : null}
+          {item}
+        </Fragment>
+      ))}
     </span>
   );
 }

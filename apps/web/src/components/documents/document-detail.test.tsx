@@ -226,7 +226,7 @@ describe('DocumentDetail', () => {
       '/app/documents/doc-1?version=2',
       '/app/documents/doc-1?version=1',
     ]);
-    expect(screen.getByRole('link', { name: 'Preview v1' }).getAttribute('aria-current')).toBe(
+    expect(screen.getByRole('link', { name: /^Preview v1\b/ }).getAttribute('aria-current')).toBe(
       'true',
     );
 
