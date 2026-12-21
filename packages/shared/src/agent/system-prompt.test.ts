@@ -11,7 +11,7 @@ describe('buildSystemPrompt', () => {
       presentation: 'external_chat',
     });
 
-    expect(AGENT_PROMPT_VERSION).toBe('agent-v22-2026-11');
+    expect(AGENT_PROMPT_VERSION).toBe('agent-v23-2026-12');
     expect(prompt).toContain("the event's sender is the speaker");
     expect(prompt).toContain('For a forwarded email, the original forwarded sender is the speaker');
     expect(prompt).toContain('A mention/tag identifies an addressee, not the speaker.');
@@ -29,7 +29,7 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toContain('about 120 words');
   });
 
-  it('gives web chat rich source-linked presentation instructions', () => {
+  it('gives web chat concise source-linked presentation instructions', () => {
     const prompt = buildSystemPrompt({
       teamName: 'CedarAI',
       userName: 'Taylor',
@@ -38,7 +38,7 @@ describe('buildSystemPrompt', () => {
     });
 
     expect(prompt).toContain('PRESENTATION FOR WEB CHAT');
-    expect(prompt).toContain('complete, source-linked answer');
+    expect(prompt).toContain('Be concise by default');
     expect(prompt).not.toContain('about 120 words');
   });
 });
