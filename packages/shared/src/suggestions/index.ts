@@ -5,9 +5,6 @@ import {
   agentSuggestionEvidence,
   agentSuggestionItems,
   agentSuggestions,
-  boardItemChanges,
-  boardItems,
-  boards as boardsTable,
   calendarEvents,
   documentChunks,
   documents,
@@ -17,7 +14,6 @@ import {
   notifications,
   objectChanges,
   objectIdentityFacets,
-  objectNotes,
   rawEvents,
   reconciliationOutputs,
   reconciliationProjectionOutbox,
@@ -38,20 +34,12 @@ import {
   reconcileArtifactEvidence,
 } from '#src/artifacts/index.js';
 import { isBillingAdmissionError } from '#src/billing/errors.js';
-import { assertBoardObjectType } from '#src/boards/qualification-policy.js';
-import { boardQualificationFacts } from '#src/boards/qualification.js';
 import type { UpdateCalendarEventInput } from '#src/calendar/index.js';
-import {
-  calendarEventMutationLockKey,
-  calendarEventMutationTargetId,
-  type CalendarRecurrenceEditMode,
-} from '#src/calendar/locking.js';
 import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import {
   verifyCompletedGithubTaskCreate,
   verifyNativeTrackerCompletion,
 } from '#src/integrations/github-task-proposals.js';
-import { notionDateIsCurrent } from '#src/integrations/notion-project-dates.js';
 import { chatStructured as defaultChatStructured } from '#src/llm/chat.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
@@ -97,7 +85,6 @@ import {
 } from '#src/suggestions/errors.js';
 import {
   evidenceContentFingerprint,
-  evidenceContentFingerprints,
   itemEvidenceRawEventIds,
   normalizedStringSet,
   sourceRefMetadataForRawEvent,
@@ -113,7 +100,6 @@ import {
   explicitArchiveRetraction,
 } from '#src/suggestions/hub-context.js';
 import { identitiesConflict, identityMatchReason } from '#src/suggestions/identity-resolution.js';
-import { boardItemUpdatePayload, boardMembershipPayload } from '#src/suggestions/kinds/board.js';
 import { calendarUpdatePayload } from '#src/suggestions/kinds/calendar.js';
 import { uuid } from '#src/suggestions/kinds/fields.js';
 import {
@@ -126,8 +112,7 @@ import {
   type ProposalTargetKind,
 } from '#src/suggestions/kinds/index.js';
 import {
-  identityFacetPayload,
-  objectNotePayload,
+  type objectNotePayload,
   objectRelationshipPayload,
 } from '#src/suggestions/kinds/memory.js';
 import {
@@ -141,6 +126,11 @@ import {
   normalizeSuggestionSourceEventPayload,
   objectTypeFromValue,
 } from '#src/suggestions/lifecycle-payload.js';
+import {
+  lockAcceptanceMutationTarget,
+  lockAcceptanceProject,
+  lockRelationshipEntities,
+} from '#src/suggestions/locks.js';
 import {
   normalizeSuggestionItemForStorage,
   objectTypeForTarget,
@@ -192,10 +182,12 @@ import {
   listSuggestions,
   loadBundle,
 } from '#src/suggestions/read.js';
+import { rejectSuggestionItem } from '#src/suggestions/reject.js';
 import {
-  type SuggestionRejectionReason,
-  suggestionRejectionReason,
-} from '#src/suggestions/rejection.js';
+  acceptedRelationshipEndpoint,
+  findRelationshipEndpointsByName,
+  uniqueActiveObjectByName,
+} from '#src/suggestions/relationship-endpoints.js';
 import {
   ACCEPTANCE_ATTEMPT_METADATA_KEY,
   ACCEPTANCE_STARTED_AT_METADATA_KEY,
@@ -205,6 +197,12 @@ import {
   supersedeItem,
   supersedeObjectDependents,
 } from '#src/suggestions/resolution.js';
+import {
+  reconcileStaleActionableItemsBestEffort,
+  reconcileStaleSuggestionItem,
+  staleActionableItemReason,
+  staleObjectTargetReason,
+} from '#src/suggestions/stale.js';
 import { ACTIONABLE_ITEM_STATUSES } from '#src/suggestions/status.js';
 import {
   archiveOrphanedSuggestedProjects,
@@ -862,853 +860,6 @@ async function reconcileAcceptedItemBestEffort(
       },
       'post_accept_reconciliation_failed',
     );
-  }
-}
-
-async function staleObjectTargetReason(
-  ctx: SuggestionContext,
-  entityId: string | null,
-): Promise<string | null> {
-  if (!entityId || !UUID_RE.test(entityId)) return null;
-  const [row] = await ctx.db
-    .select({
-      id: entities.id,
-      teamId: entities.teamId,
-      mergedIntoId: entities.mergedIntoId,
-      archivedAt: entities.archivedAt,
-    })
-    .from(entities)
-    .where(eq(entities.id, entityId))
-    .limit(1);
-  if (!row) return null;
-  if (row.teamId !== ctx.teamId) return null;
-  if (row.mergedIntoId) return 'The target object was merged into another object.';
-  if (row.archivedAt) return 'The target object was archived.';
-  return null;
-}
-
-async function staleCalendarTargetReason(
-  ctx: SuggestionContext,
-  calendarEventId: string | null,
-): Promise<string | null> {
-  if (!calendarEventId || !UUID_RE.test(calendarEventId)) return null;
-  const [row] = await ctx.db
-    .select({
-      id: calendarEvents.id,
-      teamId: calendarEvents.teamId,
-      deletedAt: calendarEvents.deletedAt,
-      source: calendarEvents.source,
-    })
-    .from(calendarEvents)
-    .where(eq(calendarEvents.id, calendarEventId))
-    .limit(1);
-  if (!row) return null;
-  if (row.teamId !== ctx.teamId) return null;
-  if (row.deletedAt) return 'The target calendar event was deleted.';
-  if (row.source !== 'internal') {
-    return 'Imported calendar events are read-only. Change them in the source calendar instead.';
-  }
-  return null;
-}
-
-async function staleObjectNoteTargetReason(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-  payload: z.infer<typeof objectNotePayload>,
-): Promise<string | null> {
-  if (item.operation === 'create') {
-    return staleObjectTargetReason(ctx, payload.entityId ?? item.targetId);
-  }
-  const noteId = item.targetId ?? payload.noteId ?? null;
-  if (!noteId || !UUID_RE.test(noteId)) return null;
-  const [row] = await ctx.db
-    .select({
-      teamId: objectNotes.teamId,
-      entityId: objectNotes.entityId,
-      deletedAt: objectNotes.deletedAt,
-    })
-    .from(objectNotes)
-    .where(eq(objectNotes.id, noteId))
-    .limit(1);
-  if (!row) return null;
-  if (row.teamId !== ctx.teamId) return null;
-  if (row.deletedAt) return 'The target object note was deleted.';
-  return staleObjectTargetReason(ctx, row.entityId);
-}
-
-async function staleObjectMergeTargetReason(
-  ctx: SuggestionContext,
-  objectIds: string[],
-): Promise<string | null> {
-  const resolvedObjectIds = await resolveCurrentObjectIds(ctx, objectIds);
-  if (resolvedObjectIds.length < 2) {
-    return 'Objects in this merge suggestion were already merged or removed.';
-  }
-  for (const objectId of resolvedObjectIds) {
-    const reason = await staleObjectTargetReason(ctx, objectId);
-    if (reason) return reason;
-  }
-  return null;
-}
-
-async function lockCalendarAcceptanceTargets(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-  evidenceRawEventIds: string[],
-): Promise<void> {
-  if (ctx.acceptance.kind !== 'transaction') return;
-
-  const targetIsCalendar =
-    item.targetKind === 'calendar_event' && item.targetId !== null && UUID_RE.test(item.targetId);
-  const targetHasDueDateMirrors =
-    item.operation !== 'create' &&
-    (item.targetKind === 'object' || item.targetKind === 'task') &&
-    item.targetId !== null &&
-    UUID_RE.test(item.targetId);
-  const calendarEventIds = new Set<string>();
-  if (targetIsCalendar && item.targetId) calendarEventIds.add(item.targetId);
-
-  if (targetHasDueDateMirrors && item.targetId) {
-    const dueDateMirrors = await ctx.db
-      .select({ id: calendarEvents.id })
-      .from(calendarEvents)
-      .where(
-        and(
-          eq(calendarEvents.teamId, ctx.teamId),
-          sql`${calendarEvents.metadata} ->> 'kind' = 'due_date'`,
-          sql`${calendarEvents.metadata} ->> 'source' IN ('object', 'board_item')`,
-          sql`${calendarEvents.metadata} ->> 'entity_id' = ${item.targetId}`,
-        ),
-      );
-    for (const mirror of dueDateMirrors) calendarEventIds.add(mirror.id);
-  }
-
-  if (evidenceRawEventIds.length > 0) {
-    const calendarEvidence = await ctx.db
-      .select({ sourceMetadata: rawEvents.sourceMetadata })
-      .from(rawEvents)
-      .where(
-        and(
-          eq(rawEvents.teamId, ctx.teamId),
-          eq(rawEvents.source, 'calendar'),
-          inArray(rawEvents.id, evidenceRawEventIds),
-        ),
-      );
-    for (const evidence of calendarEvidence) {
-      const calendarEventId = recordFromUnknown(evidence.sourceMetadata).calendar_event_id;
-      if (typeof calendarEventId === 'string' && UUID_RE.test(calendarEventId)) {
-        calendarEventIds.add(calendarEventId);
-      }
-    }
-  }
-
-  if (calendarEventIds.size === 0) return;
-  const calendarRows = await ctx.db
-    .select({ id: calendarEvents.id, recurringParentId: calendarEvents.recurringParentId })
-    .from(calendarEvents)
-    .where(
-      and(eq(calendarEvents.teamId, ctx.teamId), inArray(calendarEvents.id, [...calendarEventIds])),
-    );
-  const calendarRowsById = new Map(calendarRows.map((row) => [row.id, row]));
-  const mutationTargetIds = new Set<string>();
-
-  if (targetIsCalendar && item.targetId) {
-    const target = calendarRowsById.get(item.targetId);
-    const requestedMode = recordFromUnknown(item.proposedPayload).recurrenceEditMode;
-    const recurrenceEditMode: CalendarRecurrenceEditMode | undefined =
-      requestedMode === 'single' ||
-      requestedMode === 'series' ||
-      requestedMode === 'this_and_future'
-        ? requestedMode
-        : undefined;
-    mutationTargetIds.add(
-      calendarEventMutationTargetId(
-        item.targetId,
-        target?.recurringParentId ?? null,
-        recurrenceEditMode,
-      ),
-    );
-  }
-
-  for (const calendarEventId of calendarEventIds) {
-    const row = calendarRowsById.get(calendarEventId);
-    mutationTargetIds.add(calendarEventId);
-    if (row?.recurringParentId) mutationTargetIds.add(row.recurringParentId);
-  }
-
-  const mutationLockKeys = [...mutationTargetIds]
-    .map((targetId) => calendarEventMutationLockKey(ctx.teamId, targetId))
-    .sort();
-  for (const mutationLockKey of mutationLockKeys) {
-    await ctx.db.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtextextended(${mutationLockKey}, 0))`,
-    );
-  }
-}
-
-async function lockAcceptanceProject(
-  ctx: SuggestionContext,
-  projectId: unknown,
-  client: DbOrTx = ctx.db,
-): Promise<void> {
-  if (typeof projectId !== 'string' || !UUID_RE.test(projectId)) return;
-  // Project mutations and relationship creation lock project before linked tasks.
-  await client
-    .select({ id: entities.id })
-    .from(entities)
-    .where(
-      and(
-        eq(entities.id, projectId),
-        eq(entities.teamId, ctx.teamId),
-        eq(entities.type, 'project'),
-      ),
-    )
-    .for('update');
-}
-
-function lockRelationshipEntities(ctx: SuggestionContext, ids: string[]) {
-  return ctx.db
-    .select({ id: entities.id, type: entities.type, name: entities.canonicalName })
-    .from(entities)
-    .where(
-      and(
-        eq(entities.teamId, ctx.teamId),
-        inArray(entities.id, ids),
-        isNull(entities.archivedAt),
-        isNull(entities.mergedIntoId),
-      ),
-    )
-    .orderBy(
-      sql`CASE WHEN ${entities.type} = 'project' THEN 0 WHEN ${entities.type} = 'task' THEN 1 WHEN ${entities.type} = 'company' THEN 2 WHEN ${entities.type} = 'person' THEN 3 ELSE 4 END`,
-      asc(entities.id),
-    )
-    .for('update');
-}
-
-async function lockAcceptanceMutationTarget(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-): Promise<void> {
-  if (ctx.acceptance.kind !== 'transaction') return;
-
-  if (item.targetKind === 'object' || item.targetKind === 'task') {
-    const payload = recordFromUnknown(item.proposedPayload);
-    await lockAcceptanceProject(ctx, payload.parentObjectId);
-    if (
-      !ctx.recordMaintenanceWorker &&
-      item.operation === 'create' &&
-      (item.targetKind === 'task' || payload.type === 'task') &&
-      typeof payload.createProjectName === 'string'
-    ) {
-      const name = payload.createProjectName.trim().toLowerCase();
-      await ctx.db
-        .select({ id: entities.id })
-        .from(entities)
-        .where(
-          and(
-            eq(entities.teamId, ctx.teamId),
-            eq(entities.type, 'project'),
-            isNull(entities.mergedIntoId),
-            or(
-              sql`lower(${entities.canonicalName}) = ${name}`,
-              sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(${entities.aliases}) AS alias(value)
-                  WHERE lower(alias.value) = ${name})`,
-            ),
-          ),
-        )
-        .orderBy(asc(entities.id))
-        .for('update');
-    }
-  }
-
-  if (item.targetKind === 'object_relationship' && !ctx.recordMaintenanceWorker) {
-    const parsed = objectRelationshipPayload.safeParse(item.proposedPayload);
-    if (!parsed.success) return;
-    const { fromEntityId, fromRef, fromName, toEntityId, toRef, toName } = parsed.data;
-    const existingEndpoint = async (id?: string, ref?: string, name?: string) => {
-      if (id || ref) return acceptedRelationshipEndpoint(ctx, item.suggestionId, id, ref);
-      if (!name) return undefined;
-      const rows = await findRelationshipEndpointsByName(ctx, name.trim().toLowerCase());
-      return rows.length === 1 ? rows[0]?.id : undefined;
-    };
-    const ends = [
-      await existingEndpoint(fromEntityId, fromRef, fromName),
-      await existingEndpoint(toEntityId, toRef, toName),
-    ].filter((id): id is string => Boolean(id));
-    if (ends.length) await lockRelationshipEntities(ctx, ends);
-    return;
-  }
-
-  if (
-    item.operation !== 'create' &&
-    (item.targetKind === 'object' || item.targetKind === 'task') &&
-    item.targetId &&
-    UUID_RE.test(item.targetId)
-  ) {
-    await ctx.db
-      .select({ id: entities.id })
-      .from(entities)
-      .where(and(eq(entities.id, item.targetId), eq(entities.teamId, ctx.teamId)))
-      .for('update');
-    return;
-  }
-
-  if (item.targetKind === 'object_merge') {
-    const parsed = objectMergePayload.safeParse(item.proposedPayload);
-    if (!parsed.success) return;
-    await ctx.db
-      .select({ id: entities.id })
-      .from(entities)
-      .where(and(eq(entities.teamId, ctx.teamId), inArray(entities.id, parsed.data.objectIds)))
-      .orderBy(asc(entities.id))
-      .for('update');
-    return;
-  }
-
-  if (item.targetKind === 'board_membership') {
-    // Settings lock board before lanes/items; manual edits lock items first.
-    // A busy target must abort this approval for retry rather than form a lock cycle.
-    const parsed = boardMembershipPayload.safeParse(item.proposedPayload);
-    if (!parsed.success) return;
-    if (item.operation === 'archive_or_cancel' && parsed.data.boardItemId) {
-      await ctx.db
-        .select({ id: boardItems.id })
-        .from(boardItems)
-        .where(and(eq(boardItems.id, parsed.data.boardItemId), eq(boardItems.teamId, ctx.teamId)))
-        .for('update', { noWait: true });
-    }
-    await ctx.db
-      .select({ id: entities.id })
-      .from(entities)
-      .where(and(eq(entities.id, parsed.data.entityId), eq(entities.teamId, ctx.teamId)))
-      .for('update', { noWait: true });
-    await ctx.db
-      .select({ id: boardsTable.id })
-      .from(boardsTable)
-      .where(and(eq(boardsTable.id, parsed.data.boardId), eq(boardsTable.teamId, ctx.teamId)))
-      .for('update', { noWait: true });
-    return;
-  }
-
-  if (item.targetKind === 'board_item_update') {
-    const parsed = boardItemUpdatePayload.safeParse(item.proposedPayload);
-    if (!parsed.success) return;
-    const [target] = await ctx.db
-      .select({ id: boardItems.id, boardId: boardItems.boardId })
-      .from(boardItems)
-      .where(and(eq(boardItems.id, parsed.data.boardItemId), eq(boardItems.teamId, ctx.teamId)))
-      .for('update');
-    if (!target) return;
-    await ctx.db
-      .select({ id: boardsTable.id })
-      .from(boardsTable)
-      .where(and(eq(boardsTable.id, target.boardId), eq(boardsTable.teamId, ctx.teamId)))
-      .for('update');
-  }
-}
-
-async function hasOnlyReplayedRecordEvidence(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-) {
-  if (
-    item.operation !== 'update' ||
-    !item.targetId ||
-    (item.targetKind !== 'task' && item.targetKind !== 'object')
-  )
-    return false;
-  const metadata = recordFromUnknown(item.metadata);
-  if (Object.hasOwn(metadata, 'proposal_edited_by_user_id')) return false;
-  const claims: Record<string, unknown> = {
-    ...recordFromUnknown(metadata.task_field_evidence),
-    plannedDate: metadata.planned_date_evidence,
-  };
-  const payload = recordFromUnknown(item.proposedPayload);
-  const fields = Object.keys(payload);
-  if (!fields.some((field) => recordFromUnknown(claims[field]).assertedAt)) return false;
-  await lockAcceptanceMutationTarget(ctx, item);
-  const [target] = await ctx.db
-    .select({
-      canonicalName: entities.canonicalName,
-      plannedDateRevisionAt: entities.plannedDateRevisionAt,
-      plannedDateEvidenceId: entities.plannedDateEvidenceId,
-      revisions: entities.recordFieldRevisions,
-    })
-    .from(entities)
-    .where(and(eq(entities.teamId, ctx.teamId), eq(entities.id, item.targetId)))
-    .limit(1);
-  if (!target) return false;
-  const revisions = await readRecordFieldProvenance(
-    ctx.db,
-    ctx.teamId,
-    item.targetId,
-    target.revisions,
-  );
-  const evidenceFields = fields.filter(
-    (field) =>
-      field !== 'canonicalName' ||
-      Object.hasOwn(claims, field) ||
-      payload.canonicalName !== target.canonicalName,
-  );
-  return (
-    evidenceFields.length > 0 &&
-    evidenceFields.every((field) => {
-      const claim = recordFromUnknown(claims[field]);
-      const targetRevision =
-        field === 'plannedDate'
-          ? {
-              assertedAt: target.plannedDateRevisionAt?.toISOString(),
-              rawEventId: target.plannedDateEvidenceId,
-            }
-          : revisions[field];
-      return (
-        targetRevision?.assertedAt &&
-        typeof claim.assertedAt === 'string' &&
-        claim.value === payload[field] &&
-        (Date.parse(claim.assertedAt) <= Date.parse(targetRevision.assertedAt) ||
-          claim.rawEventId === targetRevision.rawEventId)
-      );
-    })
-  );
-}
-
-async function staleActionableItemReason(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-): Promise<string | null> {
-  if (item.status !== 'pending' && item.status !== 'failed') return null;
-  if (await hasOnlyReplayedRecordEvidence(ctx, item))
-    return 'Newer record field changes superseded this evidence.';
-  const [parentSuggestion] = await ctx.db
-    .select({
-      metadata: agentSuggestions.metadata,
-      visibility: agentSuggestions.visibility,
-      visibilityOwnerUserId: agentSuggestions.visibilityOwnerUserId,
-      visibilityUserIds: agentSuggestions.visibilityUserIds,
-    })
-    .from(agentSuggestions)
-    .where(and(eq(agentSuggestions.id, item.suggestionId), eq(agentSuggestions.teamId, ctx.teamId)))
-    .limit(1);
-  const documentMeta = recordFromUnknown(parentSuggestion?.metadata);
-  if (
-    documentMeta.kind === 'notion_launch_date' &&
-    !(await notionDateIsCurrent(ctx.db, ctx.teamId, item.targetId, documentMeta))
-  )
-    return 'The linked Notion launch date is no longer current.';
-  if (typeof documentMeta.document_version_id === 'string') {
-    const [current] = await ctx.db
-      .select({ id: documents.id })
-      .from(documents)
-      .innerJoin(documentChunks, eq(documentChunks.documentId, documents.id))
-      .where(
-        and(
-          eq(documents.teamId, ctx.teamId),
-          eq(documents.id, String(documentMeta.document_id)),
-          eq(documents.currentVersionId, documentMeta.document_version_id),
-          eq(documentChunks.id, String(documentMeta.document_chunk_id)),
-          eq(documentChunks.documentVersionId, documentMeta.document_version_id),
-          eq(documents.visibility, 'team'),
-          isNull(documents.deletedAt),
-        ),
-      )
-      .limit(1)
-      .for('share');
-    if (!current) return 'Document evidence is no longer current or accessible';
-  }
-  if (
-    parentSuggestion &&
-    typeof recordFromUnknown(parentSuggestion.metadata).evidence_pack_fingerprint === 'string'
-  ) {
-    const storedPackEvidence = await ctx.db
-      .select({
-        rawEventId: agentSuggestionEvidence.rawEventId,
-        metadata: agentSuggestionEvidence.metadata,
-      })
-      .from(agentSuggestionEvidence)
-      .where(
-        and(
-          eq(agentSuggestionEvidence.suggestionId, item.suggestionId),
-          eq(agentSuggestionEvidence.teamId, ctx.teamId),
-        ),
-      );
-    const storedPackEvidenceIds = storedPackEvidence.map((evidence) => evidence.rawEventId);
-    await lockAcceptanceMutationTarget(ctx, item);
-    await lockCalendarAcceptanceTargets(ctx, item, storedPackEvidenceIds);
-    const packEvidenceQuery = ctx.db
-      .select({
-        id: rawEvents.id,
-        contentText: rawEvents.contentText,
-        occurredAt: rawEvents.occurredAt,
-        authorUserId: rawEvents.authorUserId,
-        visibility: rawEvents.visibility,
-        visibilityOwnerUserId: rawEvents.visibilityOwnerUserId,
-        visibilityUserIds: rawEvents.visibilityUserIds,
-      })
-      .from(rawEvents)
-      .where(
-        and(
-          inArray(rawEvents.id, storedPackEvidenceIds),
-          rawEventVisibilityPredicate(ctx.teamId, ctx.userId),
-          rawEventIsActive(),
-        ),
-      )
-      .orderBy(asc(rawEvents.id));
-    const visiblePackEvidence =
-      storedPackEvidenceIds.length === 0
-        ? []
-        : ctx.acceptance.kind === 'transaction'
-          ? await packEvidenceQuery.for('update')
-          : await packEvidenceQuery;
-    if (
-      storedPackEvidenceIds.length === 0 ||
-      visiblePackEvidence.length !== storedPackEvidenceIds.length
-    ) {
-      return 'Required source evidence is no longer available to approve.';
-    }
-    if (
-      visiblePackEvidence.some(
-        (event) =>
-          !rawEventSupportsAudience(event, {
-            visibility: parentSuggestion.visibility,
-            visibilityOwnerUserId: parentSuggestion.visibilityOwnerUserId,
-            visibilityUserIds: parentSuggestion.visibilityUserIds,
-          }),
-      )
-    ) {
-      return 'Required source evidence no longer supports this approval audience.';
-    }
-    const expectedFingerprints = new Map(
-      storedPackEvidence.flatMap((evidence) => {
-        const fingerprint = recordFromUnknown(evidence.metadata).evidence_content_fingerprint;
-        return typeof fingerprint === 'string'
-          ? ([[evidence.rawEventId, fingerprint]] as const)
-          : [];
-      }),
-    );
-    if (
-      visiblePackEvidence.some(
-        (event) =>
-          expectedFingerprints.get(event.id) &&
-          expectedFingerprints.get(event.id) !== evidenceContentFingerprint(event),
-      )
-    ) {
-      return 'Required source evidence changed after this suggestion was created.';
-    }
-  }
-  const requiredEvidenceIds = itemEvidenceRawEventIds(item.metadata);
-  if (requiredEvidenceIds.length > 0) {
-    const expectedFingerprints = evidenceContentFingerprints(item.metadata);
-    await lockAcceptanceMutationTarget(ctx, item);
-    await lockCalendarAcceptanceTargets(ctx, item, requiredEvidenceIds);
-    const evidenceQuery = ctx.db
-      .select({
-        id: rawEvents.id,
-        contentText: rawEvents.contentText,
-        occurredAt: rawEvents.occurredAt,
-        authorUserId: rawEvents.authorUserId,
-        visibility: rawEvents.visibility,
-        visibilityOwnerUserId: rawEvents.visibilityOwnerUserId,
-        visibilityUserIds: rawEvents.visibilityUserIds,
-      })
-      .from(rawEvents)
-      .where(
-        and(
-          inArray(rawEvents.id, requiredEvidenceIds),
-          rawEventVisibilityPredicate(ctx.teamId, ctx.userId),
-          rawEventIsActive(),
-        ),
-      )
-      .orderBy(asc(rawEvents.id));
-    const visibleEvidence =
-      ctx.acceptance.kind === 'transaction'
-        ? await evidenceQuery.for('update')
-        : await evidenceQuery;
-    if (visibleEvidence.length !== requiredEvidenceIds.length) {
-      return 'Required source evidence is no longer available to approve.';
-    }
-    if (
-      parentSuggestion &&
-      visibleEvidence.some((event) => !rawEventSupportsAudience(event, parentSuggestion))
-    ) {
-      return 'Required source evidence no longer supports this approval audience.';
-    }
-    if (
-      visibleEvidence.some(
-        (event) =>
-          expectedFingerprints[event.id] &&
-          expectedFingerprints[event.id] !== evidenceContentFingerprint(event),
-      )
-    ) {
-      return 'Required source evidence changed after this suggestion was created.';
-    }
-  }
-  const missingTargetReason = missingRequiredTargetReason(item);
-  if (missingTargetReason) return missingTargetReason;
-  return STALE_TARGET_BY_KIND[item.targetKind](ctx, item);
-}
-
-type StaleTargetCheck = (
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-) => Promise<string | null>;
-
-function proposedPayloadRecord(
-  item: typeof agentSuggestionItems.$inferSelect,
-): Record<string, unknown> {
-  return item.proposedPayload &&
-    typeof item.proposedPayload === 'object' &&
-    !Array.isArray(item.proposedPayload)
-    ? (item.proposedPayload as Record<string, unknown>)
-    : {};
-}
-
-async function staleObjectProposalReason(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-): Promise<string | null> {
-  if (item.operation === 'create') return null;
-  return staleObjectTargetReason(ctx, item.targetId);
-}
-
-async function staleCalendarProposalReason(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-): Promise<string | null> {
-  if (item.operation === 'create') return null;
-  return staleCalendarTargetReason(ctx, item.targetId);
-}
-
-async function staleBoardMembershipProposalReason(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-): Promise<string | null> {
-  const payload = proposedPayloadRecord(item);
-  const parsed = boardMembershipPayload.safeParse(payload);
-  if (!parsed.success) return 'Invalid board membership proposal.';
-  const value = parsed.data;
-  await lockAcceptanceMutationTarget(ctx, item);
-  const [board] = await ctx.db
-    .select()
-    .from(boardsTable)
-    .where(
-      and(
-        eq(boardsTable.teamId, ctx.teamId),
-        eq(boardsTable.id, value.boardId),
-        isNull(boardsTable.archivedAt),
-      ),
-    );
-  if (!board || (!board.isShared && board.createdBy !== ctx.userId))
-    return 'Board is no longer available.';
-  const facts = await boardQualificationFacts(
-    ctx.db,
-    ctx.teamId,
-    value.entityId,
-    Boolean(value.qualification) && ctx.acceptance.kind === 'transaction',
-  );
-  if (!facts) return 'Object is no longer active.';
-  const [membership] = await ctx.db
-    .select()
-    .from(boardItems)
-    .where(
-      and(
-        eq(boardItems.teamId, ctx.teamId),
-        eq(boardItems.boardId, value.boardId),
-        eq(boardItems.entityId, value.entityId),
-        isNull(boardItems.archivedAt),
-      ),
-    );
-  if (item.operation === 'create') {
-    try {
-      assertBoardObjectType(board, facts.object.type);
-    } catch {
-      return 'This object type is no longer allowed on this board.';
-    }
-    if (membership) return 'Object is already on this board.';
-  } else if (item.operation === 'archive_or_cancel') {
-    if (
-      !membership ||
-      membership.id !== value.boardItemId ||
-      membership.updatedAt.toISOString() !== value.expectedUpdatedAt
-    )
-      return 'Board membership changed; review a fresh suggestion.';
-  } else return 'Unsupported board membership operation.';
-  if (value.qualification) {
-    if (
-      !board.qualificationEnabled ||
-      board.qualificationRevision !== value.qualification.revision ||
-      facts.hash !== value.qualification.factsHash
-    )
-      return 'Board criteria or object facts changed; a new evaluation is required.';
-    const [manual] = await ctx.db
-      .select({ id: boardItemChanges.id })
-      .from(boardItemChanges)
-      .where(
-        and(
-          eq(boardItemChanges.teamId, ctx.teamId),
-          eq(boardItemChanges.boardId, value.boardId),
-          eq(boardItemChanges.entityId, value.entityId),
-          eq(boardItemChanges.actorKind, 'user'),
-          eq(boardItemChanges.status, 'applied'),
-          gt(boardItemChanges.changedAt, new Date(value.qualification.requestedAt)),
-          inArray(boardItemChanges.field, ['__add__', '__remove__']),
-        ),
-      )
-      .limit(1);
-    if (manual) return 'A newer manual membership decision takes precedence.';
-  }
-  return null;
-}
-
-async function staleIdentityFacetProposalReason(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-): Promise<string | null> {
-  const payload = proposedPayloadRecord(item);
-  const parsed = identityFacetPayload.safeParse(payload);
-  if (!parsed.success) return null;
-  if (parsed.data.entityId) return staleObjectTargetReason(ctx, parsed.data.entityId);
-  if (parsed.data.entityRef) {
-    // Preflight must not auto-accept a pending sibling; only validate an
-    // already accepted reference, just as an explicit entityId is validated.
-    const siblings = await ctx.db
-      .select({ resultId: agentSuggestionItems.resultId })
-      .from(agentSuggestionItems)
-      .where(
-        and(
-          eq(agentSuggestionItems.teamId, ctx.teamId),
-          eq(agentSuggestionItems.suggestionId, item.suggestionId),
-          eq(agentSuggestionItems.operation, 'create'),
-          inArray(agentSuggestionItems.targetKind, ['object', 'task']),
-          eq(agentSuggestionItems.status, 'accepted'),
-          sql`lower(${agentSuggestionItems.proposedPayload}->>'localRef') = ${normalizedLocalRef(parsed.data.entityRef)}`,
-        ),
-      )
-      .limit(2);
-    if (siblings.length === 1 && siblings[0]?.resultId)
-      return staleObjectTargetReason(ctx, siblings[0].resultId);
-  }
-  return null;
-}
-
-async function staleObjectNoteProposalReason(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-): Promise<string | null> {
-  const payload = proposedPayloadRecord(item);
-  const parsed = objectNotePayload.safeParse(payload);
-  if (!parsed.success) return null;
-  return staleObjectNoteTargetReason(ctx, item, parsed.data);
-}
-
-async function staleObjectRelationshipProposalReason(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-): Promise<string | null> {
-  const payload = proposedPayloadRecord(item);
-  const parsed = objectRelationshipPayload.safeParse(payload);
-  if (!parsed.success) return null;
-  for (const entityId of [parsed.data.fromEntityId, parsed.data.toEntityId]) {
-    const reason = await staleObjectTargetReason(ctx, entityId ?? null);
-    if (reason) return reason;
-  }
-  return null;
-}
-
-async function staleObjectMergeProposalReason(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-): Promise<string | null> {
-  const payload = proposedPayloadRecord(item);
-  const parsed = objectMergePayload.safeParse(payload);
-  if (!parsed.success) return null;
-  return staleObjectMergeTargetReason(ctx, parsed.data.objectIds);
-}
-
-const STALE_TARGET_BY_KIND = {
-  task: staleObjectProposalReason,
-  object: staleObjectProposalReason,
-  calendar_event: staleCalendarProposalReason,
-  object_note: staleObjectNoteProposalReason,
-  board_membership: staleBoardMembershipProposalReason,
-  board_item_update: () => Promise.resolve(null),
-  object_relationship: staleObjectRelationshipProposalReason,
-  identity_facet: staleIdentityFacetProposalReason,
-  object_merge: staleObjectMergeProposalReason,
-} satisfies Record<ProposalTargetKind, StaleTargetCheck>;
-
-async function reconcileStaleActionableItems(
-  ctx: SuggestionContext,
-  input: { suggestionId: string },
-): Promise<number> {
-  const candidateRows = await ctx.db
-    .select({ item: agentSuggestionItems, suggestion: agentSuggestions })
-    .from(agentSuggestionItems)
-    .innerJoin(agentSuggestions, eq(agentSuggestions.id, agentSuggestionItems.suggestionId))
-    .where(
-      and(
-        eq(agentSuggestionItems.teamId, ctx.teamId),
-        eq(agentSuggestionItems.suggestionId, input.suggestionId),
-        eq(agentSuggestionItems.status, 'failed'),
-        inArray(agentSuggestions.status, ['pending', 'partially_resolved']),
-      ),
-    );
-
-  let superseded = 0;
-  for (const candidate of candidateRows) {
-    const reason = await staleActionableItemReason(ctx, candidate.item);
-    if (!reason) continue;
-    if (await supersedeItem(ctx, candidate.item.id, null, reason)) superseded += 1;
-  }
-  return superseded;
-}
-
-async function reconcileStaleSuggestionItem(
-  ctx: SuggestionContext,
-  itemId: string,
-): Promise<boolean> {
-  await ctx.ensureMember();
-  const rows = await ctx.db
-    .select({ item: agentSuggestionItems, suggestion: agentSuggestions })
-    .from(agentSuggestionItems)
-    .innerJoin(agentSuggestions, eq(agentSuggestions.id, agentSuggestionItems.suggestionId))
-    .where(
-      and(
-        eq(agentSuggestionItems.id, itemId),
-        suggestionVisibilityPredicate(ctx.teamId, ctx.userId),
-        inArray(agentSuggestionItems.status, ACTIONABLE_ITEM_STATUSES),
-      ),
-    )
-    .limit(1);
-  const row = rows[0];
-  if (!row) return false;
-  const reason = await staleActionableItemReason(ctx, row.item);
-  if (!reason) return false;
-  return supersedeItem(ctx, row.item.id, null, reason);
-}
-
-async function reconcileStaleActionableItemsBestEffort(
-  ctx: SuggestionContext,
-  context: {
-    suggestionItemId?: string;
-    suggestionId: string;
-    op: string;
-  },
-): Promise<number> {
-  try {
-    return await reconcileStaleActionableItems(ctx, { suggestionId: context.suggestionId });
-  } catch (err) {
-    log.error(
-      {
-        err,
-        teamId: ctx.teamId,
-        userId: ctx.userId,
-        suggestionItemId: context.suggestionItemId,
-        suggestionId: context.suggestionId,
-        op: context.op,
-      },
-      'stale_suggestion_reconciliation_failed',
-    );
-    return 0;
   }
 }
 
@@ -2840,28 +1991,6 @@ async function resolveRelationshipPayload(
   };
 }
 
-function findRelationshipEndpointsByName(ctx: SuggestionContext, normalized: string) {
-  return ctx.db
-    .select({ id: entities.id })
-    .from(entities)
-    .where(
-      and(
-        eq(entities.teamId, ctx.teamId),
-        isNull(entities.mergedIntoId),
-        isNull(entities.archivedAt),
-        or(
-          sql`lower(${entities.canonicalName}) = ${normalized}`,
-          sql`EXISTS (
-              SELECT 1
-              FROM jsonb_array_elements_text(${entities.aliases}) AS alias(value)
-              WHERE lower(alias.value) = ${normalized}
-            )`,
-        ),
-      ),
-    )
-    .limit(2);
-}
-
 async function resolveRelationshipEndpointName(
   ctx: SuggestionContext,
   name: string,
@@ -3648,23 +2777,6 @@ async function setRecordMaintenancePolicy(
   return policy;
 }
 
-async function uniqueActiveObjectByName(ctx: SuggestionContext, name: string) {
-  await ctx.ensureMember();
-  const rows = await ctx.db
-    .select({ id: entities.id, name: entities.canonicalName, type: entities.type })
-    .from(entities)
-    .where(
-      and(
-        eq(entities.teamId, ctx.teamId),
-        isNull(entities.archivedAt),
-        isNull(entities.mergedIntoId),
-        sql`lower(${entities.canonicalName}) = lower(${name.trim()})`,
-      ),
-    )
-    .limit(2);
-  return rows.length === 1 ? (rows[0] ?? null) : null;
-}
-
 function exactMergeTrackerKey(row: typeof entities.$inferSelect) {
   const metadata = recordFromUnknown(row.metadata);
   const candidate = metadata.url ?? metadata.external_url;
@@ -3692,34 +2804,6 @@ function exactMergeTrackerKey(row: typeof entities.$inferSelect) {
     return null;
   }
   return null;
-}
-
-async function acceptedRelationshipEndpoint(
-  ctx: SuggestionContext,
-  suggestionId: string,
-  id?: string,
-  ref?: string,
-) {
-  if (id) return id;
-  const localRef = normalizedLocalRef(ref);
-  if (!localRef) return undefined;
-  const siblings = await ctx.db
-    .select({ id: agentSuggestionItems.resultId })
-    .from(agentSuggestionItems)
-    .where(
-      and(
-        eq(agentSuggestionItems.teamId, ctx.teamId),
-        eq(agentSuggestionItems.suggestionId, suggestionId),
-        eq(agentSuggestionItems.operation, 'create'),
-        eq(agentSuggestionItems.status, 'accepted'),
-        isNotNull(agentSuggestionItems.resolvedAt),
-        isNotNull(agentSuggestionItems.resultId),
-        inArray(agentSuggestionItems.targetKind, ['object', 'task']),
-        sql`lower(${agentSuggestionItems.proposedPayload}->>'localRef') = ${localRef}`,
-      ),
-    )
-    .limit(2);
-  return siblings.length === 1 ? siblings[0]?.id : undefined;
 }
 
 async function approvedRelationship(
@@ -6263,72 +5347,6 @@ async function createOrMergeSuggestionBundle(
   if (!loaded) throw new Error('Suggestion was not visible after creation');
   if (result.changed) await reconcileSuggestionArtifactsBestEffort(ctx, loaded);
   return loaded;
-}
-
-async function rejectSuggestionItem(
-  ctx: SuggestionContext,
-  itemId: string,
-  reason?: SuggestionRejectionReason,
-): Promise<boolean> {
-  await ctx.ensureMember();
-  const rejectionReason = suggestionRejectionReason.optional().parse(reason);
-  await recoverInterruptedTaskCreateAcceptances(ctx);
-  const rows = await ctx.db
-    .select({ item: agentSuggestionItems, suggestion: agentSuggestions })
-    .from(agentSuggestionItems)
-    .innerJoin(agentSuggestions, eq(agentSuggestions.id, agentSuggestionItems.suggestionId))
-    .where(
-      and(
-        eq(agentSuggestionItems.id, itemId),
-        suggestionVisibilityPredicate(ctx.teamId, ctx.userId),
-        isNull(agentSuggestionItems.resolvedAt),
-      ),
-    )
-    .limit(1);
-  const row = rows[0];
-  if (!row) return false;
-  const postCommitEffects: (() => void)[] = [];
-  const rejected = await ctx.db.transaction(async (tx) => {
-    const [updated] = await tx
-      .update(agentSuggestionItems)
-      .set({
-        status: 'rejected',
-        ...(rejectionReason
-          ? {
-              metadata: sql`coalesce(${agentSuggestionItems.metadata}, '{}'::jsonb) || ${JSON.stringify(
-                {
-                  rejection_reason: rejectionReason,
-                },
-              )}::jsonb`,
-            }
-          : {}),
-        resolvedAt: new Date(),
-        resolvedByUserId: ctx.userId,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(agentSuggestionItems.id, itemId),
-          isNull(agentSuggestionItems.resolvedAt),
-          inArray(agentSuggestionItems.status, ['pending', 'failed']),
-        ),
-      )
-      .returning({ id: agentSuggestionItems.id });
-    if (!updated) return null;
-    await archiveRejectedSuggestionCreateResult(ctx, row.item, tx, postCommitEffects);
-    await writeProjectedOutputStatusForItem(ctx, tx, row.item, 'rejected');
-    return updated;
-  });
-  if (!rejected) return false;
-  for (const effect of postCommitEffects) effect();
-  await supersedeObjectDependents(ctx, row.item);
-  await refreshBundleStatus(ctx, row.suggestion.id, ctx.userId);
-  await reconcileStaleActionableItemsBestEffort(ctx, {
-    suggestionItemId: itemId,
-    suggestionId: row.suggestion.id,
-    op: 'reject',
-  });
-  return true;
 }
 
 async function acceptAll(
