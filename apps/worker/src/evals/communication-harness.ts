@@ -604,6 +604,7 @@ export async function createCommunicationHarness() {
             targetKind: item.targetKind,
             targetId: item.targetId,
             title: item.title,
+            description: item.description,
             proposedPayload: item.proposedPayload,
             evidenceIds: bundle.evidence
               .map((e) => e.rawEventId)
@@ -640,13 +641,20 @@ export async function createCommunicationHarness() {
       const outputText = JSON.stringify(
         row.messages.some((message) => message.private)
           ? bundles
-          : actions.map(({ proposedPayload: { description, ...work }, ...action }) => ({
-              ...action,
-              proposedPayload: {
-                ...work,
+          : actions.map(
+              ({
+                description,
+                proposedPayload: { description: payloadDescription, ...work },
+                ...action
+              }) => ({
+                ...action,
                 description: scannedDescription(description, row.prohibitedText ?? []),
-              },
-            })),
+                proposedPayload: {
+                  ...work,
+                  description: scannedDescription(payloadDescription, row.prohibitedText ?? []),
+                },
+              }),
+            ),
       ).toLowerCase();
       if (row.prohibitedText?.some((value) => outputText.includes(value.toLowerCase())))
         unauthorizedDisclosure = true;
