@@ -115,6 +115,7 @@ export const WORKSPACE_OPERATOR_POLICY = {
   'documents.listCapturedFilesPage': read,
   'documents.listExtractionCorrections': read,
   'documents.getDeferredVisionVersion': read,
+  'documents.listVersionsMissingSummary': maintenanceRead,
   'documents.requestExtractionCorrection': write,
   'documents.confirmExtractionCorrectionIndex': write,
   'documents.applyExtractionCorrection': write,

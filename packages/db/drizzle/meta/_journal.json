@@ -1063,7 +1063,14 @@
       "idx": 151,
       "version": "7",
       "when": 1796083200010,
-      "tag": "0144_raw_events_created_provider_indexes",
+      "tag": "0144_document_version_summaries",
+      "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1796083200011,
+      "tag": "0145_raw_events_created_provider_indexes",
       "breakpoints": true
     }
   ]

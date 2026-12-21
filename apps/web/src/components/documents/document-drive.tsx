@@ -7,25 +7,36 @@ import {
   truncateFilenameMiddle,
 } from '@timeline/shared/documents/presentation';
 import {
-  Clock3,
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  CircleX,
   FileText,
   Folder as FolderIcon,
+  FolderOpen,
   FolderPlus,
   HardDrive,
   Image as ImageIcon,
   Link2,
+  Loader2,
+  Lock,
   MessageCircle,
+  Sparkles,
+  Trash2,
   Upload,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   type ChangeEvent,
   type Dispatch,
   type DragEvent,
+  type MouseEventHandler,
   type ReactNode,
   type RefObject,
   type SetStateAction,
+  Fragment,
   useEffect,
   useId,
   useState,
@@ -44,16 +55,23 @@ import {
 } from '@/app/actions/documents';
 import { CollectionGroup } from '@/components/collections/collection-group';
 import { CollectionRow } from '@/components/collections/collection-row';
+import { CollectionStatus } from '@/components/collections/collection-status';
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { VirtualList } from '@/components/collections/virtual-list';
+import { DocumentSearch } from '@/components/documents/document-search';
+import { DocumentsViewNav } from '@/components/documents/documents-view-nav';
 import { EmptyState } from '@/components/empty-state';
 import { EvidenceLink } from '@/components/evidence-link';
-import { IntentLink, ParamLink, PendingRegion } from '@/components/navigation-pending';
-import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
+import { ParamLink, PendingRegion } from '@/components/navigation-pending';
+import { PageHeader } from '@/components/page-header';
+import { PinnedGlyph } from '@/components/pins/pin-glyph';
+import { PinMenuItem } from '@/components/pins/pin-menu-item';
 import { useAppDialog } from '@/components/ui/app-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ItemActionGroup } from '@/components/ui/item-actions';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { ItemActionGroup, ItemOverflowMenu } from '@/components/ui/item-actions';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import { useDocumentListQuery } from '@/hooks/use-paginated-queries';
 import { formatDisplayDate } from '@/lib/display-dates';
@@ -61,6 +79,8 @@ import type { DocumentListPage } from '@/lib/document-list';
 import { notifyAction } from '@/lib/notify';
 import { queryKeys } from '@/lib/query-keys';
 import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format';
+import { statusLabel } from '@/lib/status-labels';
+import { cn } from '@/lib/utils';
 
 interface FolderItem {
   id: string;
@@ -465,8 +485,7 @@ export function DocumentDrive({
   });
 
   function onFileChange(e: ChangeEvent<HTMLInputElement>): void {
-    const file = e.target.files?.[0];
-    if (file) void driveActions.handleUploadFile(file);
+    for (const file of Array.from(e.target.files ?? [])) void driveActions.handleUploadFile(file);
     e.target.value = '';
   }
 
@@ -636,53 +655,55 @@ function DocumentDriveChrome({
   onDeleteFolder: (id: string) => Promise<void>;
 }) {
   return (
-    <div className="space-y-6">
-      <DocumentDriveHeader
-        breadcrumbs={breadcrumbs}
-        pending={pending}
-        uploadButtonLabel={uploadButtonLabel}
-        uploadDisabled={uploadDisabled}
-        fileInputRef={fileInputRef}
-        onNewFolder={onNewFolder}
-        onFileChange={onFileChange}
-      />
-      <UploadStatusList uploads={uploads} />
-      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 border-y border-border py-3">
-        <label className="flex min-h-11 max-w-[55ch] items-center gap-2 text-sm text-fg-muted">
-          <input
-            type="checkbox"
-            checked={suggestObjects}
-            onChange={(event) => {
-              onSuggestObjectsChange(event.target.checked);
-            }}
+    <div className="space-y-4">
+      <PageHeader
+        variant="collection"
+        title="Documents"
+        subtitle="Browse files, folders, and captured knowledge."
+        trailing={
+          <DocumentDriveActions
+            pending={pending}
+            uploadButtonLabel={uploadButtonLabel}
+            uploadDisabled={uploadDisabled}
+            fileInputRef={fileInputRef}
+            onNewFolder={onNewFolder}
+            onFileChange={onFileChange}
           />
-          Suggest objects and relationships from new uploads for approval
-        </label>
-        <NewItemVisibilityPicker
-          visibility={visibility}
-          visibilityUserIds={visibilityUserIds}
-          members={members}
-          onVisibilityChange={onVisibilityChange}
-          onVisibilityUserIdsChange={onVisibilityUserIdsChange}
-        />
-      </div>
-      <PendingRegion>
-        <DocumentDropZone
-          folders={folders}
-          documents={documents}
-          query={query}
-          fileInputRef={fileInputRef}
-          onDrop={onDrop}
-          onDeleteFolder={onDeleteFolder}
-        />
-      </PendingRegion>
+        }
+      />
+      <DocumentsViewNav active="library" />
+      <DocumentSearch
+        actions={
+          <UploadSettings
+            suggestObjects={suggestObjects}
+            onSuggestObjectsChange={onSuggestObjectsChange}
+            visibility={visibility}
+            visibilityUserIds={visibilityUserIds}
+            members={members}
+            onVisibilityChange={onVisibilityChange}
+            onVisibilityUserIdsChange={onVisibilityUserIdsChange}
+          />
+        }
+      >
+        <Breadcrumbs breadcrumbs={breadcrumbs} />
+        <UploadStatusList uploads={uploads} />
+        <PendingRegion>
+          <DocumentDropZone
+            folders={folders}
+            documents={documents}
+            query={query}
+            fileInputRef={fileInputRef}
+            onDrop={onDrop}
+            onDeleteFolder={onDeleteFolder}
+          />
+        </PendingRegion>
+      </DocumentSearch>
       {dialogNode}
     </div>
   );
 }
 
-function DocumentDriveHeader({
-  breadcrumbs,
+function DocumentDriveActions({
   pending,
   uploadButtonLabel,
   uploadDisabled,
@@ -690,7 +711,6 @@ function DocumentDriveHeader({
   onNewFolder,
   onFileChange,
 }: {
-  breadcrumbs: Crumb[];
   pending: boolean;
   uploadButtonLabel: string;
   uploadDisabled: boolean;
@@ -699,61 +719,70 @@ function DocumentDriveHeader({
   onFileChange: (e: ChangeEvent<HTMLInputElement>) => void;
 }) {
   return (
-    <header className="flex flex-wrap items-center justify-between gap-4">
-      <Breadcrumbs breadcrumbs={breadcrumbs} />
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button variant="outline" size="sm" asChild>
-          <Link href="/app/documents/captured">
-            <FileText className="mr-2 size-4" />
-            Captured
-          </Link>
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            void onNewFolder();
-          }}
-          disabled={pending}
-        >
-          <FolderPlus className="mr-2 size-4" />
-          New folder
-        </Button>
-        <Button size="sm" onClick={() => fileInputRef.current?.click()} disabled={uploadDisabled}>
-          <Upload className="mr-2 size-4" />
-          {uploadButtonLabel}
-        </Button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          className="hidden"
-          onChange={onFileChange}
-          aria-label="Upload document"
-        />
-      </div>
-    </header>
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          void onNewFolder();
+        }}
+        disabled={pending}
+      >
+        <FolderPlus aria-hidden="true" className="size-4" />
+        New folder
+      </Button>
+      <Button size="sm" onClick={() => fileInputRef.current?.click()} disabled={uploadDisabled}>
+        <Upload aria-hidden="true" className="size-4" />
+        {uploadButtonLabel}
+      </Button>
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={onFileChange}
+        aria-label="Upload document"
+      />
+    </div>
   );
 }
 
+/** Folder trail. The root view needs none: the page title already names it. */
 function Breadcrumbs({ breadcrumbs }: { breadcrumbs: Crumb[] }) {
+  if (breadcrumbs.length < 2) return null;
+  const parent = breadcrumbs.at(-2);
   return (
-    <nav aria-label="Document location" className="text-sm">
-      <ol className="flex flex-wrap items-center">
+    <nav
+      aria-label="Document location"
+      className="flex min-h-11 min-w-0 items-center gap-1 border-b border-border/80 px-2 text-sm sm:px-3"
+    >
+      {parent ? (
+        <ParamLink
+          href={parent.id ? `/app/documents?folder=${parent.id}` : '/app/documents'}
+          aria-label={`Up to ${parent.name}`}
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-fg-dim hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
+        >
+          <ArrowLeft aria-hidden="true" className="size-4" />
+        </ParamLink>
+      ) : null}
+      <ol className="flex min-w-0 flex-wrap items-center gap-x-1">
         {breadcrumbs.map((c, i) => (
-          <li key={c.id ?? 'root'} className="flex items-center">
+          <li key={c.id ?? 'root'} className="flex min-w-0 items-center gap-1">
             {i > 0 ? (
-              <span aria-hidden="true" className="mx-1 text-muted-foreground">
-                /
-              </span>
+              <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-fg-dim" />
             ) : null}
             {i === breadcrumbs.length - 1 ? (
-              <span aria-current="page" className="font-semibold text-foreground">
+              <span
+                aria-current="page"
+                className="inline-flex min-w-0 items-center gap-1.5 font-medium text-fg [overflow-wrap:anywhere]"
+              >
+                <FolderOpen aria-hidden="true" className="size-4 shrink-0 text-fg-dim" />
                 {c.name}
               </span>
             ) : (
               <ParamLink
                 href={c.id ? `/app/documents?folder=${c.id}` : '/app/documents'}
-                className="rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="rounded-sm px-1 text-fg-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
               >
                 {c.name}
               </ParamLink>
@@ -768,22 +797,109 @@ function Breadcrumbs({ breadcrumbs }: { breadcrumbs: Crumb[] }) {
 function UploadStatusList({ uploads }: { uploads: readonly UploadState[] }) {
   if (uploads.length === 0) return null;
   return (
-    <output className="space-y-2 py-3" aria-live="polite">
-      {uploads.map((upload) => (
-        <div key={upload.id} className="flex items-center justify-between gap-3 text-sm">
-          <span className="truncate font-medium">{upload.name}</span>
-          <span
-            className={
-              upload.phase === 'failed'
-                ? 'shrink-0 text-xs text-destructive'
-                : 'shrink-0 text-xs text-muted-foreground'
-            }
-          >
-            {uploadPhaseLabel(upload)}
-          </span>
-        </div>
-      ))}
+    <output aria-live="polite" className="block border-b border-border/80">
+      {uploads.map((upload) => {
+        const failed = upload.phase === 'failed';
+        return (
+          <div key={upload.id} className="flex min-h-11 items-center gap-3 px-2 text-sm sm:px-3">
+            {failed ? (
+              <CircleX aria-hidden="true" className="size-4 shrink-0 text-danger" />
+            ) : (
+              <Loader2
+                aria-hidden="true"
+                className="size-4 shrink-0 animate-spin text-fg-dim motion-reduce:animate-none"
+              />
+            )}
+            <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg">{upload.name}</span>
+            <span className={cn('shrink-0 text-xs', failed ? 'text-danger' : 'text-fg-muted')}>
+              {uploadPhaseLabel(upload)}
+            </span>
+          </div>
+        );
+      })}
     </output>
+  );
+}
+
+function visibilitySummary(visibility: Props['defaultVisibility'], selectedCount: number): string {
+  if (visibility === 'private') return 'Private';
+  if (visibility === 'specific_users') {
+    return selectedCount === 1 ? '1 person' : `${String(selectedCount)} people`;
+  }
+  return 'Team';
+}
+
+function UploadSettings({
+  suggestObjects,
+  onSuggestObjectsChange,
+  visibility,
+  visibilityUserIds,
+  members,
+  onVisibilityChange,
+  onVisibilityUserIdsChange,
+}: {
+  suggestObjects: boolean;
+  onSuggestObjectsChange: (enabled: boolean) => void;
+  visibility: Props['defaultVisibility'];
+  visibilityUserIds: string[];
+  members: Props['members'];
+  onVisibilityChange: (visibility: Props['defaultVisibility']) => void;
+  onVisibilityUserIdsChange: Dispatch<SetStateAction<string[]>>;
+}) {
+  const suggestId = useId();
+  const VisibilityIcon = visibility === 'team' ? Users : Lock;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Upload settings: visible to ${visibilitySummary(visibility, visibilityUserIds.length)}`}
+          className="inline-flex min-h-9 items-center gap-2 rounded-sm px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
+        >
+          <VisibilityIcon aria-hidden="true" className="size-3.5" />
+          <span>
+            New uploads
+            <span className="text-fg-dim"> · </span>
+            <span className="text-fg">
+              {visibilitySummary(visibility, visibilityUserIds.length)}
+            </span>
+          </span>
+          <ChevronDown aria-hidden="true" className="size-3.5 text-fg-dim" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[min(22rem,calc(100vw-2rem))] space-y-4 p-4">
+        <div>
+          <p className="text-sm font-semibold text-fg">New uploads</p>
+          <p className="mt-0.5 text-xs leading-5 text-fg-muted">
+            Applies to files and folders you add here. Existing items keep their access.
+          </p>
+        </div>
+        <NewItemVisibilityPicker
+          visibility={visibility}
+          visibilityUserIds={visibilityUserIds}
+          members={members}
+          onVisibilityChange={onVisibilityChange}
+          onVisibilityUserIdsChange={onVisibilityUserIdsChange}
+        />
+        <div className="flex items-start gap-2.5">
+          <input
+            id={suggestId}
+            type="checkbox"
+            checked={suggestObjects}
+            onChange={(event) => {
+              onSuggestObjectsChange(event.target.checked);
+            }}
+            className="mt-0.5 size-4 shrink-0 rounded-sm accent-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
+          />
+          <label htmlFor={suggestId} className="text-sm leading-5 text-fg">
+            Suggest objects and relationships
+            <span className="block text-xs text-fg-muted">
+              Proposals wait in Approvals before anything changes.
+            </span>
+          </label>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -804,25 +920,24 @@ function NewItemVisibilityPicker({
 
   const selectedMemberIds = new Set(visibilityUserIds);
   return (
-    <fieldset className="flex flex-wrap items-center gap-3 text-sm">
-      <legend className="px-1 text-xs text-fg-dim">New item visibility</legend>
+    <fieldset className="space-y-2 text-sm">
+      <legend className="mb-1.5 text-xs font-medium text-fg-muted">New item visibility</legend>
       <label className="sr-only" htmlFor={visibilityId}>
         Default visibility for new documents and folders
       </label>
-      <select
+      <NativeSelect
         id={visibilityId}
         value={visibility}
         onChange={(e) => {
           onVisibilityChange(e.target.value as Props['defaultVisibility']);
         }}
-        className="h-11 rounded-sm border border-border bg-bg px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
         <option value="team">Team</option>
         <option value="private">Private</option>
-        <option value="specific_users">Specific users</option>
-      </select>
+        <option value="specific_users">Specific people</option>
+      </NativeSelect>
       {visibility === 'specific_users' ? (
-        <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-2 border-l border-border pl-3">
+        <fieldset className="max-h-48 space-y-1 overflow-y-auto rounded-sm border border-border p-2">
           <legend className="sr-only">People with access</legend>
           {members.map((m, index) => {
             const memberId = `${visibilityId}-member-${String(index)}`;
@@ -830,7 +945,7 @@ function NewItemVisibilityPicker({
               <label
                 key={m.id}
                 htmlFor={memberId}
-                className="flex items-center gap-1.5 text-xs text-muted-foreground"
+                className="flex min-h-8 items-center gap-2 rounded-sm px-1 text-sm text-fg hover:bg-surface-2"
               >
                 <input
                   id={memberId}
@@ -870,25 +985,75 @@ function DocumentDropZone({
   onDrop: (e: DragEvent<HTMLDivElement>) => void;
   onDeleteFolder: (id: string) => Promise<void>;
 }) {
+  const [dragging, setDragging] = useState(false);
   const isEmpty = folders.length === 0 && documents.length === 0;
   return (
     <div
       onDragOver={(e) => {
+        if (!Array.from(e.dataTransfer.types).includes('Files')) return;
         e.preventDefault();
+        if (!dragging) setDragging(true);
       }}
-      onDrop={onDrop}
-      className="py-4"
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setDragging(false);
+      }}
+      onDrop={(e) => {
+        setDragging(false);
+        onDrop(e);
+      }}
+      data-dragging={dragging ? 'true' : undefined}
+      className="relative min-h-40"
     >
       {isEmpty ? (
         <EmptyDocumentDrive fileInputRef={fileInputRef} />
       ) : (
-        <div className="space-y-6">
+        <>
           <FolderList folders={folders} onDeleteFolder={onDeleteFolder} />
           <DocumentList documents={documents} query={query} />
-        </div>
+        </>
       )}
+      {dragging ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-sm bg-signal-soft/80 ring-2 ring-inset ring-signal/60"
+        >
+          <span className="inline-flex items-center gap-2 rounded-sm bg-bg px-3 py-2 text-sm font-medium text-fg">
+            <Upload aria-hidden="true" className="size-4" />
+            Drop to upload here
+          </span>
+        </div>
+      ) : null}
     </div>
   );
+}
+
+type RowLinkProps =
+  | { href: string; activateLabel: string; onNavigate: MouseEventHandler<HTMLAnchorElement> }
+  | { href?: never; activateLabel?: undefined; onNavigate?: undefined };
+
+/** Rows navigate client-side so uploads still in flight on this page are not cancelled. */
+function useRowLink(): (href: string | null, activateLabel: string) => RowLinkProps {
+  const router = useRouter();
+  return (href, activateLabel) =>
+    href
+      ? {
+          href,
+          activateLabel,
+          onNavigate: (event) => {
+            if (
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            )
+              return;
+            event.preventDefault();
+            router.push(href);
+          },
+        }
+      : {};
 }
 
 function EmptyDocumentDrive({
@@ -900,7 +1065,7 @@ function EmptyDocumentDrive({
     <EmptyState
       icon={FileText}
       title="No documents yet"
-      body="Upload a contract, policy, note, or customer file to make it searchable and citeable."
+      body="Upload or drop a contract, policy, note, or customer file to make it searchable and citeable."
     >
       <Button
         type="button"
@@ -922,47 +1087,60 @@ function FolderList({
   onDeleteFolder: (id: string) => Promise<void>;
 }) {
   const region = useRegionalFormat();
+  const rowLink = useRowLink();
   if (folders.length === 0) return null;
   return (
     <CollectionGroup title="Folders" count={folders.length}>
       <ul>
         {folders.map((f) => (
           <li key={f.id}>
-            <CollectionRow>
+            <CollectionRow
+              {...rowLink(
+                f.optimistic ? null : `/app/documents?folder=${f.id}`,
+                `Open folder ${f.name}`,
+              )}
+            >
               <CollectionRow.Leading>
-                <FolderIcon className="size-4 text-muted-foreground" aria-hidden />
+                <span className="mt-1 grid size-8 place-items-center rounded-sm bg-surface-2 text-fg-muted">
+                  <FolderIcon aria-hidden="true" className="size-4" />
+                </span>
               </CollectionRow.Leading>
               <CollectionRow.Title>
-                {f.optimistic ? (
-                  <span className="opacity-70">{f.name}</span>
-                ) : (
-                  <ParamLink
-                    href={`/app/documents?folder=${f.id}`}
-                    className="block whitespace-normal wrap-anywhere rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {f.name}
-                  </ParamLink>
-                )}
+                <span className={f.optimistic ? 'opacity-70' : undefined}>{f.name}</span>
               </CollectionRow.Title>
-              <CollectionRow.Context>{f.visibility}</CollectionRow.Context>
               <CollectionRow.Metadata>
-                <time dateTime={f.updatedAt}>{formatDisplayDate(f.updatedAt, region)}</time>
+                <MetaList
+                  items={[
+                    f.visibility === 'team' ? null : (
+                      <span
+                        key="visibility"
+                        className="inline-flex items-center gap-1 text-fg-muted"
+                      >
+                        <Lock aria-hidden="true" className="size-3" />
+                        {statusLabel(f.visibility)}
+                      </span>
+                    ),
+                    <time key="date" dateTime={f.updatedAt} className="font-mono">
+                      {formatDisplayDate(f.updatedAt, region)}
+                    </time>,
+                  ]}
+                />
               </CollectionRow.Metadata>
               <CollectionRow.Actions>
                 <ItemActionGroup label={`Actions for ${f.name}`}>
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      void onDeleteFolder(f.id);
-                    }}
-                    disabled={f.optimistic}
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Delete folder ${f.name}`}
-                    className="min-h-10 px-2 text-fg-muted hover:text-fg"
-                  >
-                    Delete
-                  </Button>
+                  {f.optimistic ? null : (
+                    <ItemOverflowMenu targetLabel={`folder ${f.name}`}>
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          void onDeleteFolder(f.id);
+                        }}
+                        className="text-danger focus:text-danger"
+                      >
+                        <Trash2 aria-hidden="true" className="size-4" />
+                        Delete folder
+                      </DropdownMenuItem>
+                    </ItemOverflowMenu>
+                  )}
                 </ItemActionGroup>
               </CollectionRow.Actions>
             </CollectionRow>
@@ -982,12 +1160,12 @@ function DocumentList({
 }) {
   if (documents.length === 0) return null;
   return (
-    <CollectionGroup title="Documents" count={documents.length}>
+    <CollectionGroup title="Files" count={documents.length}>
       <div>
         <VirtualList
           items={documents}
           getItemKey={(document) => document.id}
-          estimateSize={56}
+          estimateSize={64}
           renderItem={(document) => <DocumentListItem document={document} />}
         />
       </div>
@@ -1006,89 +1184,222 @@ function DocumentList({
 
 function DocumentListItem({ document }: { document: DocumentItem }) {
   const region = useRegionalFormat();
+  const rowLink = useRowLink();
   const {
     fileKind,
     title,
     usingFriendlyTitle,
     summary,
-    metaItems,
+    size,
     source,
     status,
     updatedAt,
     sourceEventId,
   } = documentListPresentation(document, region);
+  const Icon = fileKind.icon;
+  const optimistic = document.optimistic === true;
 
   return (
-    <div style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 52px' }}>
-      <CollectionRow className="min-h-13">
-        <CollectionRow.Title>
-          <DocumentTitleRow
-            document={document}
-            fileKind={fileKind}
-            title={title}
-            storedName={usingFriendlyTitle ? truncateFilenameMiddle(document.name) : null}
-            fullStoredName={usingFriendlyTitle ? document.name : null}
-          />
+    <div style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 64px' }}>
+      <CollectionRow
+        {...rowLink(optimistic ? null : `/app/documents/${document.id}`, `Open ${title}`)}
+      >
+        <CollectionRow.Leading>
+          <span className="mt-1 grid size-8 place-items-center rounded-sm bg-surface-2 text-fg-muted">
+            <Icon aria-hidden="true" className="size-4" />
+          </span>
+        </CollectionRow.Leading>
+        <CollectionRow.Title title={title}>
+          <span className={optimistic ? 'opacity-70' : undefined}>{title}</span>
         </CollectionRow.Title>
-        <CollectionRow.Context>
-          {summary ?? <DocumentMetaLine items={metaItems} />}
-        </CollectionRow.Context>
+        {summary || usingFriendlyTitle ? (
+          <CollectionRow.Subtitle>
+            <DocumentRowSubtitle
+              summary={summary}
+              storedName={usingFriendlyTitle ? document.name : null}
+            />
+          </CollectionRow.Subtitle>
+        ) : null}
         <CollectionRow.Metadata>
-          <>
-            <SourceBadge source={source} />
-            <ProcessingBadge status={status} optimistic={document.optimistic === true} />
-            <VisibilityBadge visibility={document.visibility} />
-            <span className="hidden text-xs text-fg-dim sm:inline">{updatedAt}</span>
-          </>
+          <DocumentRowMeta
+            document={document}
+            kindLabel={fileKind.label}
+            size={size}
+            updatedAt={updatedAt}
+            source={source}
+            sourceEventId={sourceEventId}
+            summary={summary}
+            status={status}
+          />
         </CollectionRow.Metadata>
         <CollectionRow.Actions>
           <ItemActionGroup label={`Actions for ${title}`}>
-            {document.currentVersion && document.visibility === 'team' && !document.optimistic ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  void notifyAction({
-                    id: `document:suggestions:${document.id}`,
-                    loading: 'Reviewing document…',
-                    success: 'Document queued for suggestions',
-                    error: 'Couldn’t queue document',
-                    run: async () => {
-                      if (!document.currentVersion)
-                        return { error: 'Document version unavailable' };
-                      const result = await suggestDocumentObjectsAction(document.currentVersion.id);
-                      return result.ok ? {} : { error: result.error ?? 'Couldn’t queue document' };
-                    },
-                  });
-                }}
-              >
-                Find objects
-              </Button>
-            ) : null}
-            {sourceEventId ? (
-              <EvidenceLink
-                eventId={sourceEventId}
-                previewText={summary}
-                source={document.provenance.source}
-                occurredAt={document.provenance.occurredAt}
-                className="inline-flex h-8 items-center gap-1 rounded-sm border border-border px-2 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
-              >
-                <Link2 className="size-3.5" />
-                Event
-              </EvidenceLink>
-            ) : null}
-            {!document.optimistic ? (
-              <PinOverflowMenu
-                target={{ kind: 'document', key: document.id }}
+            {optimistic ? null : (
+              <DocumentRowMenu
+                key={`${document.id}:${String(document.pinned)}`}
+                document={document}
                 title={title}
                 initialPinned={document.pinned}
               />
-            ) : null}
+            )}
           </ItemActionGroup>
         </CollectionRow.Actions>
       </CollectionRow>
     </div>
   );
+}
+
+type DocumentPresentation = ReturnType<typeof documentListPresentation>;
+
+function DocumentRowSubtitle({
+  summary,
+  storedName,
+}: {
+  summary: DocumentPresentation['summary'];
+  storedName: string | null;
+}) {
+  return (
+    <>
+      {summary ? <span className="line-clamp-2">{summary}</span> : null}
+      {storedName ? (
+        <span className="block truncate font-mono text-fg-dim" title={storedName}>
+          Stored as {truncateFilenameMiddle(storedName)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function DocumentRowMeta({
+  document,
+  kindLabel,
+  size,
+  updatedAt,
+  source,
+  sourceEventId,
+  summary,
+  status,
+}: {
+  document: DocumentItem;
+  kindLabel: string;
+  size: DocumentPresentation['size'];
+  updatedAt: DocumentPresentation['updatedAt'];
+  source: DocumentPresentation['source'];
+  sourceEventId: DocumentPresentation['sourceEventId'];
+  summary: DocumentPresentation['summary'];
+  status: DocumentPresentation['status'];
+}) {
+  return (
+    <MetaList
+      items={[
+        <span key="kind">{kindLabel}</span>,
+        size ? (
+          <span key="size" className="font-mono">
+            {size}
+          </span>
+        ) : null,
+        <span key="date" className="font-mono">
+          {document.optimistic === true ? 'Uploading now' : updatedAt}
+        </span>,
+        document.provenance.source === 'manual' ? null : sourceEventId ? (
+          <EvidenceLink
+            key="source"
+            eventId={sourceEventId}
+            previewText={summary}
+            source={document.provenance.source}
+            occurredAt={document.provenance.occurredAt}
+            className="-mx-1 inline-flex h-6 items-center gap-1 rounded-sm border-0 bg-transparent px-1 text-xs text-fg-muted hover:bg-surface-2 hover:text-fg"
+          >
+            <source.icon aria-hidden="true" className="size-3" />
+            {source.shortLabel}
+          </EvidenceLink>
+        ) : (
+          <span key="source" className="inline-flex items-center gap-1 text-fg-muted">
+            <source.icon aria-hidden="true" className="size-3" />
+            {source.shortLabel}
+          </span>
+        ),
+        document.visibility === 'team' ? null : (
+          <span key="visibility" className="inline-flex items-center gap-1 text-fg-muted">
+            <Lock aria-hidden="true" className="size-3" />
+            {statusLabel(document.visibility)}
+          </span>
+        ),
+        status && status !== 'embedded' ? <ProcessingStatus key="status" status={status} /> : null,
+      ]}
+    />
+  );
+}
+
+function DocumentRowMenu({
+  document,
+  title,
+  initialPinned,
+}: {
+  document: DocumentItem;
+  title: string;
+  initialPinned: boolean;
+}) {
+  const [pinned, setPinned] = useState(initialPinned);
+  const canSuggest = Boolean(document.currentVersion) && document.visibility === 'team';
+  return (
+    <span className="inline-flex items-center">
+      {pinned ? <PinnedGlyph /> : null}
+      <ItemOverflowMenu targetLabel={title}>
+        {canSuggest ? (
+          <DropdownMenuItem
+            onSelect={() => {
+              void notifyAction({
+                id: `document:suggestions:${document.id}`,
+                loading: 'Reviewing document…',
+                success: 'Document queued for suggestions',
+                error: 'Couldn’t queue document',
+                run: async () => {
+                  if (!document.currentVersion) return { error: 'Document version unavailable' };
+                  const result = await suggestDocumentObjectsAction(document.currentVersion.id);
+                  return result.ok ? {} : { error: result.error ?? 'Couldn’t queue document' };
+                },
+              });
+            }}
+          >
+            <Sparkles aria-hidden="true" className="size-4" />
+            Find objects
+          </DropdownMenuItem>
+        ) : null}
+        <PinMenuItem
+          target={{ kind: 'document', key: document.id }}
+          title={title}
+          initialPinned={pinned}
+          onOptimisticPinnedChange={setPinned}
+        />
+      </ItemOverflowMenu>
+    </span>
+  );
+}
+
+/** Row metadata with quiet dot separators between the items that exist. */
+function MetaList({ items }: { items: ReactNode[] }) {
+  const present = items.filter(Boolean);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-fg-dim">
+      {present.map((item, index) => (
+        <Fragment key={index}>
+          {index > 0 ? <span aria-hidden="true">·</span> : null}
+          {item}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+const IN_FLIGHT_STATUSES = new Set(['pending', 'uploading', 'extracting', 'chunked', 'processing']);
+
+/** Searchable is the expected end state, so only exceptions earn row space. */
+function ProcessingStatus({ status }: { status: string | null }) {
+  if (!status || status === 'embedded') return null;
+  const tone =
+    status === 'failed' ? 'danger' : IN_FLIGHT_STATUSES.has(status) ? 'progress' : 'review';
+  return <CollectionStatus value={status} tone={tone} />;
 }
 
 function documentListPresentation(document: DocumentItem, region: RegionalFormat) {
@@ -1100,22 +1411,8 @@ function documentListPresentation(document: DocumentItem, region: RegionalFormat
   const title = presentation.displayTitle;
   const usingFriendlyTitle = presentation.isGeneratedName && title !== document.name;
   const updatedAt = formatDisplayDate(document.updatedAt, region);
-  const capturedAt = document.provenance.occurredAt
-    ? formatDisplayDate(document.provenance.occurredAt, region)
-    : null;
   const size = formatBytes(version?.byteSize ?? null, region.locale);
   const status = version?.processingStatus ?? (document.optimistic ? 'uploading' : null);
-  const metaItems = document.optimistic
-    ? [
-        { icon: source.icon, label: source.label },
-        { icon: Clock3, label: 'Uploading now' },
-      ]
-    : [
-        { icon: source.icon, label: source.label },
-        capturedAt ? { icon: Clock3, label: capturedAt } : null,
-        size ? { icon: HardDrive, label: size } : null,
-        version ? { icon: FileText, label: `v${String(version.version)}` } : null,
-      ];
   const summary = document.optimistic
     ? null
     : (document.description ??
@@ -1125,118 +1422,12 @@ function documentListPresentation(document: DocumentItem, region: RegionalFormat
     title,
     usingFriendlyTitle,
     summary,
-    metaItems,
+    size,
     source,
     status,
     updatedAt,
     sourceEventId,
   };
-}
-
-function DocumentTitleRow({
-  document,
-  fileKind,
-  title,
-  storedName,
-  fullStoredName,
-}: {
-  document: DocumentItem;
-  fileKind: { icon: LucideIcon; label: string };
-  title: string;
-  storedName: string | null;
-  fullStoredName: string | null;
-}) {
-  const Icon = fileKind.icon;
-  const content = (
-    <>
-      <span className="grid size-9 shrink-0 place-items-center rounded-sm border border-border bg-surface-2 text-muted-foreground">
-        <Icon className="size-4" />
-      </span>
-      <span className="min-w-0">
-        <span
-          className="block whitespace-normal text-sm font-semibold text-foreground wrap-anywhere"
-          title={title}
-        >
-          {title}
-        </span>
-        <span className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-fg-dim">
-          <span className="shrink-0">{fileKind.label}</span>
-          {storedName ? (
-            <span
-              className="min-w-0 truncate normal-case tracking-normal text-muted-foreground"
-              title={fullStoredName ?? storedName}
-            >
-              Stored as {storedName}
-            </span>
-          ) : null}
-        </span>
-      </span>
-    </>
-  );
-  if (document.optimistic) {
-    return <div className="flex min-w-0 items-center gap-3">{content}</div>;
-  }
-  return (
-    <IntentLink
-      href={`/app/documents/${document.id}`}
-      className="flex min-w-0 items-center gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-    >
-      {content}
-    </IntentLink>
-  );
-}
-
-function DocumentMetaLine({ items }: { items: ({ icon: LucideIcon; label: string } | null)[] }) {
-  const visibleItems = items.filter((item): item is { icon: LucideIcon; label: string } =>
-    Boolean(item),
-  );
-  if (visibleItems.length === 0) return null;
-  return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-      {visibleItems.map((item) => {
-        const Icon = item.icon;
-        return (
-          <span key={item.label} className="inline-flex min-w-0 items-center gap-1.5">
-            <Icon className="size-3.5 shrink-0" />
-            <span className="truncate">{item.label}</span>
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
-function SourceBadge({
-  source,
-}: {
-  source: { label: string; shortLabel: string; icon: LucideIcon };
-}) {
-  const Icon = source.icon;
-  return (
-    <Badge variant="secondary" className="gap-1 rounded-sm px-1.5 text-[11px]">
-      <Icon className="size-3" />
-      {source.shortLabel}
-    </Badge>
-  );
-}
-
-function ProcessingBadge({ status, optimistic }: { status: string | null; optimistic: boolean }) {
-  if (!status || status === 'embedded') return null;
-  const label = optimistic ? 'uploading' : status.replace(/_/g, ' ');
-  return (
-    <Badge variant="outline" className="rounded-sm text-[11px]">
-      {label}
-    </Badge>
-  );
-}
-
-function VisibilityBadge({ visibility }: { visibility: string }) {
-  if (visibility === 'team') return null;
-  return (
-    <Badge variant="outline" className="rounded-sm text-[11px]">
-      {visibility}
-    </Badge>
-  );
 }
 
 function sourceDetails(source: string): {
@@ -1287,7 +1478,8 @@ function normalizeDocumentSummary(
   if (!summary) return null;
   const trimmed = summary.trim();
   if (!trimmed) return null;
-  if (trimmed === `Uploaded ${storedName}`) return title === storedName ? trimmed : null;
+  // The upload event summary only repeats the filename the row already shows.
+  if (trimmed === `Uploaded ${storedName}`) return null;
   return trimmed.replace(storedName, title);
 }
 

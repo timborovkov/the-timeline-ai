@@ -1915,6 +1915,9 @@
   "packages/shared/src/documents/scope.test.ts": {
     "group": "integration"
   },
+  "packages/shared/src/documents/summary.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/email/client-ip.test.ts": {
     "group": "unit"
   },
@@ -2640,6 +2643,9 @@
     "group": "unit"
   },
   "apps/web/src/lib/timeline-captured-files.test.ts": {
+    "group": "unit"
+  },
+  "apps/worker/src/scripts/document-summary-backfill.test.ts": {
     "group": "unit"
   },
   "packages/shared/src/timeline-moments/materialize.test.ts": {
