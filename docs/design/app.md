@@ -851,11 +851,17 @@ horizontally. Card metadata wraps instead of truncating every editable field.
 Objects already grouped by type do not repeat that type in every row. New record
 forms place the required name before optional project context.
 
-Document content search is named explicitly. Processing labels distinguish
-Awaiting indexing from Searchable. Detail context uses flat Summary, Source,
-Search status and Content excerpts sections; extracted prose uses the UI face.
-User-facing counts say passages, with indexing identifiers retained in technical
-details. Meeting transcripts precede technical identifiers.
+Documents has Library and Captured tabs under one header whose actions are New
+folder and Upload. Library's toolbar holds content search and a New uploads
+control for visibility and object suggestions. Search results replace the folder
+list instead of stacking above it. Rows show a status only when it differs from
+Searchable, and row actions sit in the overflow menu. Processing labels
+distinguish Awaiting indexing from Searchable. The document page puts the
+preview beside one context rail: Summary, Source, Search status, Content
+excerpts and Version history. Rename and Delete go in the actions menu. Summary
+shows model-written prose only; raw extracted text appears only as excerpts,
+with markup stripped. User-facing counts say passages, with indexing
+identifiers retained in technical details. Meeting transcripts precede technical identifiers.
 
 Approval actions use plain record/contact-detail/note labels and a visible Accept
 action. Approval evidence times use the viewer’s display region. Due dates keep

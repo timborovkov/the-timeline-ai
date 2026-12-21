@@ -98,7 +98,13 @@ export interface DocumentScopeDeps {
 }
 
 export type DocumentAction =
-  'upload' | 'new_version' | 'rename' | 'move' | 'delete' | 'restore' | 'visibility_change';
+  | 'upload'
+  | 'new_version'
+  | 'rename'
+  | 'move'
+  | 'delete'
+  | 'restore'
+  | 'visibility_change';
 
 export interface FolderRow {
   id: string;
@@ -876,9 +882,13 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     }
     const previews = new Map<string, string>();
     for (const [versionId, versionRows] of byVersion) {
-      const visual = versionRows.find((row) => row.representationKind === 'visual_description');
-      const first = visual ?? versionRows[0];
-      const text = (first?.summary ?? first?.text ?? '').trim().replace(/\s+/g, ' ');
+      // Only model-written prose describes a document. Raw extracted text is
+      // the document's opening lines (headings, markup, contact blocks), not
+      // a description, so it is left for the detail page's excerpts.
+      const described =
+        versionRows.find((row) => row.summary?.trim()) ??
+        versionRows.find((row) => row.representationKind === 'visual_description');
+      const text = (described?.summary ?? described?.text ?? '').trim().replace(/\s+/g, ' ');
       if (text) previews.set(versionId, text.slice(0, 260));
     }
     return previews;

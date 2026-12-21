@@ -43,8 +43,8 @@ describe('Document detail route states', () => {
     expect(html).toContain('aria-live="polite"');
     expect(html.indexOf('aria-live="polite"')).toBeLessThan(html.indexOf('aria-busy="true"'));
     expect(html).toContain('aria-label="Loading document"');
-    expect(html).toContain('xl:grid-cols-[minmax(0,1fr)_18rem]');
-    expect(html).toContain('max-sm:flex-col max-sm:items-stretch');
+    expect(html).toContain('xl:grid-cols-[minmax(0,1fr)_20rem]');
+    expect(html).toContain('max-sm:flex-col');
     expect(html).not.toContain('PageHeaderSkeleton');
   });
 

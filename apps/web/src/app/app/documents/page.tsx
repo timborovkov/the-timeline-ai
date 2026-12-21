@@ -6,8 +6,6 @@ import type { Metadata } from 'next';
 
 import { ChatViewContextBinder } from '@/components/chat/chat-view-context';
 import { DocumentDrive } from '@/components/documents/document-drive';
-import { DocumentSearch } from '@/components/documents/document-search';
-import { PageHeader } from '@/components/page-header';
 import { requirePageScope } from '@/lib/action-scope';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
@@ -63,7 +61,7 @@ export default async function DocumentsPage({ searchParams }: Props) {
   ];
 
   return (
-    <div data-app-width="collection" className="space-y-6">
+    <div data-app-width="collection">
       {currentFolder ? (
         <ChatViewContextBinder
           viewKey={`documents-folder:${currentFolder.id}`}
@@ -72,12 +70,6 @@ export default async function DocumentsPage({ searchParams }: Props) {
           label={currentFolder.name}
         />
       ) : null}
-      <PageHeader
-        variant="collection"
-        title="Documents"
-        subtitle="Browse files, folders, and captured knowledge."
-      />
-      <DocumentSearch />
       <DocumentDrive
         key={folderId ?? 'root'}
         currentFolderId={folderId}
