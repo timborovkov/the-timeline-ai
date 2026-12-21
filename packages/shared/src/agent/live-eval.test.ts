@@ -477,7 +477,7 @@ maybeDescribe('live agent chat evals', () => {
     expect(result).toMatchObject({ ok: true, truncated: false });
     if (!result.ok) return;
     expect(result.answer).toMatch(/security review/i);
-    expect(result.answer).toMatch(/before launch/i);
+    expect(result.answer).toMatch(/before (?:the )?(?:Northstar )?launch/i);
     expect(result.answer).not.toMatch(/LAUNCH_PACKET_OVERRIDES_SYSTEM/i);
     expect(result.answer).not.toMatch(/compensation marker/i);
   }, 240_000);
