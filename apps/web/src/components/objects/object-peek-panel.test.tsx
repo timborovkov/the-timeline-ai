@@ -58,7 +58,6 @@ function renderPeek(onUpdate: PeekProps['onUpdate']) {
       columns={['todo', 'doing', 'done']}
       members={[]}
       projects={[]}
-      taskCategoriesEnabled={false}
       primaryProject={null}
       closeHref="/app/tasks"
       objectHref="/app/objects/task-1"
