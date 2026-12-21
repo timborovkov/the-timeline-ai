@@ -38,6 +38,7 @@ import {
   loadTaskRowsAction,
   resetTaskCategoryAction,
   setTaskCategoryAction,
+  setTaskProjectAction,
   updateObjectAction,
 } from '@/app/actions/objects';
 import { ChatViewContextBinder } from '@/components/chat/chat-view-context';
@@ -71,6 +72,7 @@ import { displayText } from '@/lib/display-dates';
 import { capitalizeLabel } from '@/lib/humanize';
 import { kanbanCollisionDetection } from '@/lib/kanban-collision';
 import { kanbanKeyboardCoordinates } from '@/lib/kanban-keyboard';
+import { countFailedBulkActions, runBulkActions } from '@/lib/bulk-actions';
 import { notifyAction, notifyError } from '@/lib/notify';
 import { objectDetailHref } from '@/lib/object-links';
 import { displayObjectTitle } from '@/lib/object-title';
@@ -238,36 +240,11 @@ function listStatusRank(status: string): number {
   return objectActivityRank(status) === 1 ? LIST_STATUS_ORDER.length : LIST_STATUS_ORDER.length + 1;
 }
 
-const BULK_UPDATE_CONCURRENCY = 4;
 const BULK_PRIORITY_OPTIONS = [
   { value: '', label: 'No priority' },
   ...[1, 2, 3, 4].map((value) => ({ value: String(value), label: `P${value}` })),
 ];
 
-async function runBulkActions<T>(
-  ids: string[],
-  action: (id: string) => Promise<T>,
-): Promise<PromiseSettledResult<T>[]> {
-  const results = Array<PromiseSettledResult<T>>(ids.length);
-  const pending = ids.entries();
-
-  async function runWorker(): Promise<void> {
-    const next = pending.next();
-    if (next.done) return;
-    const [index, id] = next.value;
-    try {
-      results[index] = { status: 'fulfilled', value: await action(id) };
-    } catch (reason) {
-      results[index] = { status: 'rejected', reason };
-    }
-    return runWorker();
-  }
-
-  await Promise.all(
-    Array.from({ length: Math.min(BULK_UPDATE_CONCURRENCY, ids.length) }, runWorker),
-  );
-  return results;
-}
 const EMPTY_PROJECT_OPTIONS: { id: string; label: string }[] = [];
 
 function reduceSetState<T>(current: T, next: SetStateAction<T>): T {
@@ -816,12 +793,7 @@ function useTaskBoardController({
 
   async function updateTasks(ids: string[], patch: TaskPatch): Promise<{ failed: number }> {
     const results = await runBulkActions(ids, (id) => updateTask(id, patch, { silent: true }));
-    return {
-      failed: results.filter(
-        (result) =>
-          result.status === 'rejected' || ('error' in result.value && Boolean(result.value.error)),
-      ).length,
-    };
+    return { failed: countFailedBulkActions(results) };
   }
 
   async function updateTaskCategories(
@@ -834,12 +806,30 @@ function useTaskBoardController({
         : setTaskCategoryAction({ id, category }),
     );
     router.refresh();
-    return {
-      failed: results.filter(
-        (result) =>
-          result.status === 'rejected' || ('error' in result.value && Boolean(result.value.error)),
-      ).length,
-    };
+    return { failed: countFailedBulkActions(results) };
+  }
+
+  async function updateTaskProjects(
+    ids: string[],
+    project: TaskMemberOption | null,
+  ): Promise<{ failed: number }> {
+    for (const id of ids) updatePrimaryProject(id, project);
+    const results = await runBulkActions(ids, (id) =>
+      setTaskProjectAction({ id, projectId: project?.id ?? null }),
+    );
+    let failed = 0;
+    for (const [index, result] of results.entries()) {
+      const id = ids[index];
+      if (!id) continue;
+      if (result.status === 'rejected' || Boolean(result.value.error)) {
+        failed += 1;
+        revertPrimaryProject(id);
+      } else {
+        commitPrimaryProject(id);
+      }
+    }
+    router.refresh();
+    return { failed };
   }
 
   function loadMoreTasks(): void {
@@ -888,6 +878,7 @@ function useTaskBoardController({
     updateTask,
     updateTasks,
     updateTaskCategories,
+    updateTaskProjects,
     updatePrimaryProject,
     commitPrimaryProject,
     revertPrimaryProject,
@@ -930,6 +921,7 @@ function TaskBoardView({
   updateTask,
   updateTasks,
   updateTaskCategories,
+  updateTaskProjects,
   updatePrimaryProject,
   commitPrimaryProject,
   revertPrimaryProject,
@@ -1017,6 +1009,7 @@ function TaskBoardView({
               onUpdateTask={updateTask}
               onUpdateTasks={updateTasks}
               onUpdateTaskCategories={updateTaskCategories}
+              onUpdateTaskProjects={updateTaskProjects}
               onProjectChange={updatePrimaryProject}
               onProjectChangeCommitted={commitPrimaryProject}
               onProjectChangeReverted={revertPrimaryProject}
@@ -1291,6 +1284,7 @@ function TaskListView({
   onUpdateTask,
   onUpdateTasks,
   onUpdateTaskCategories,
+  onUpdateTaskProjects,
   onProjectChange,
   onProjectChangeCommitted,
   onProjectChangeReverted,
@@ -1315,6 +1309,10 @@ function TaskListView({
   onUpdateTaskCategories: (
     ids: string[],
     category: TaskCategory | 'automatic',
+  ) => Promise<{ failed: number }>;
+  onUpdateTaskProjects: (
+    ids: string[],
+    project: TaskMemberOption | null,
   ) => Promise<{ failed: number }>;
   onProjectChange: (taskId: string, project: TaskMemberOption | null) => void;
   onProjectChangeCommitted: (taskId: string) => void;
@@ -1366,6 +1364,8 @@ function TaskListView({
         setSelectedIds={setSelectedIds}
         onUpdateTasks={onUpdateTasks}
         onUpdateTaskCategories={onUpdateTaskCategories}
+        onUpdateTaskProjects={onUpdateTaskProjects}
+        projects={projects}
         taskCategoriesEnabled={taskCategoriesEnabled}
       />
       <div ref={setScrollEl} className="min-h-0 flex-1 overflow-y-auto bg-bg">
@@ -1739,15 +1739,18 @@ function TaskBulkToolbar({
   hasSyncedStatus,
   columns,
   members,
+  projects,
   selectedIds,
   setSelectedIds,
   onUpdateTasks,
   onUpdateTaskCategories,
+  onUpdateTaskProjects,
   taskCategoriesEnabled,
 }: {
   hasSyncedStatus: boolean;
   columns: string[];
   members: TaskMemberOption[];
+  projects: TaskMemberOption[];
   selectedIds: ReadonlySet<string>;
   setSelectedIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
   onUpdateTasks: (ids: string[], patch: TaskPatch) => Promise<{ failed: number }>;
@@ -1755,13 +1758,20 @@ function TaskBulkToolbar({
     ids: string[],
     category: TaskCategory | 'automatic',
   ) => Promise<{ failed: number }>;
+  onUpdateTaskProjects: (
+    ids: string[],
+    project: TaskMemberOption | null,
+  ) => Promise<{ failed: number }>;
   taskCategoriesEnabled: boolean;
 }) {
   const [pending, startTransition] = useTransition();
   const dialog = useAppDialog();
   const selectedCount = selectedIds.size;
 
-  type BulkUpdate = { patch: TaskPatch } | { category: TaskCategory | 'automatic' };
+  type BulkUpdate =
+    | { patch: TaskPatch }
+    | { category: TaskCategory | 'automatic' }
+    | { project: TaskMemberOption | null };
 
   async function applyBulk(update: BulkUpdate): Promise<void> {
     if (selectedCount === 0) return;
@@ -1787,7 +1797,9 @@ function TaskBulkToolbar({
           const outcome =
             'category' in update
               ? await onUpdateTaskCategories(ids, update.category)
-              : await onUpdateTasks(ids, update.patch);
+              : 'project' in update
+                ? await onUpdateTaskProjects(ids, update.project)
+                : await onUpdateTasks(ids, update.patch);
           return outcome.failed > 0
             ? { error: `${outcome.failed} of ${ids.length} updates failed.` }
             : { ok: true };
@@ -1822,35 +1834,6 @@ function TaskBulkToolbar({
               .map((column) => ({ value: column, label: statusLabel(column) }))}
             onSelect={(status) => void applyBulk({ patch: { status } })}
           />
-          <BulkFieldMenu
-            label="Assignee"
-            actionLabel="Set assignee"
-            disabled={pending}
-            options={[
-              { value: '', label: 'Unassigned' },
-              ...members.map((member) => ({ value: member.id, label: member.label })),
-            ]}
-            onSelect={(assignee) => void applyBulk({ patch: { assigneeUserId: assignee || null } })}
-          />
-          <BulkFieldMenu
-            label="Priority"
-            actionLabel="Set priority"
-            disabled={pending}
-            options={BULK_PRIORITY_OPTIONS}
-            onSelect={(priority) =>
-              void applyBulk({ patch: { priority: priority ? Number(priority) : null } })
-            }
-          />
-          <BulkDateMenu
-            label="Due date"
-            actionLabel="Set due date"
-            disabled={pending}
-            onSelect={(due) =>
-              void applyBulk({
-                patch: { dueAt: due ? new Date(`${due}T00:00:00.000Z`) : null },
-              })
-            }
-          />
           {taskCategoriesEnabled ? (
             <BulkFieldMenu
               label="Category"
@@ -1868,6 +1851,51 @@ function TaskBulkToolbar({
               }
             />
           ) : null}
+          {projects.length > 0 ? (
+            <BulkFieldMenu
+              label="Project"
+              actionLabel="Set project"
+              disabled={pending}
+              options={[
+                { value: '', label: 'No project' },
+                ...projects.map((project) => ({ value: project.id, label: project.label })),
+              ]}
+              onSelect={(projectId) =>
+                void applyBulk({
+                  project: projects.find((project) => project.id === projectId) ?? null,
+                })
+              }
+            />
+          ) : null}
+          <BulkFieldMenu
+            label="Assignee"
+            actionLabel="Set assignee"
+            disabled={pending}
+            options={[
+              { value: '', label: 'Unassigned' },
+              ...members.map((member) => ({ value: member.id, label: member.label })),
+            ]}
+            onSelect={(assignee) => void applyBulk({ patch: { assigneeUserId: assignee || null } })}
+          />
+          <BulkDateMenu
+            label="Due date"
+            actionLabel="Set due date"
+            disabled={pending}
+            onSelect={(due) =>
+              void applyBulk({
+                patch: { dueAt: due ? new Date(`${due}T00:00:00.000Z`) : null },
+              })
+            }
+          />
+          <BulkFieldMenu
+            label="Priority"
+            actionLabel="Set priority"
+            disabled={pending}
+            options={BULK_PRIORITY_OPTIONS}
+            onSelect={(priority) =>
+              void applyBulk({ patch: { priority: priority ? Number(priority) : null } })
+            }
+          />
           {dialog.node}
         </>
       }

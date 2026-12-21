@@ -1482,6 +1482,42 @@ describe('TaskBoard', () => {
     });
   });
 
+  it('bulk moves selected tasks to a project from list view', async () => {
+    const user = userEvent.setup();
+    render(
+      <TaskBoard
+        rows={[
+          task({ id: 'task-1', canonicalName: 'Send proposal' }),
+          task({ id: 'task-2', canonicalName: 'Draft kickoff' }),
+        ]}
+        columns={['backlog', 'open', 'doing', 'blocked', 'done', 'cancelled']}
+        selectedTaskId={null}
+        view="list"
+        members={[]}
+        projects={[{ id: 'project-new', label: 'Clover redesign' }]}
+        totalCount={2}
+        nextCursor={null}
+        initialProjectsHydrated
+      />,
+    );
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select Send proposal' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Draft kickoff' }));
+    await user.click(screen.getByRole('button', { name: 'Set project' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Clover redesign' }));
+
+    await waitFor(() => {
+      expect(fakes.setTaskProjectAction).toHaveBeenCalledWith({
+        id: 'task-1',
+        projectId: 'project-new',
+      });
+      expect(fakes.setTaskProjectAction).toHaveBeenCalledWith({
+        id: 'task-2',
+        projectId: 'project-new',
+      });
+    });
+  });
+
   it('bounds concurrent bulk category updates', async () => {
     const user = userEvent.setup();
     let active = 0;

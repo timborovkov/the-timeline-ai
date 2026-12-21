@@ -82,11 +82,13 @@ export function BulkDateMenu({
   actionLabel,
   onSelect,
   disabled = false,
+  unavailableReason,
 }: {
   label: string;
   actionLabel: string;
   onSelect: (value: string) => void;
   disabled?: boolean;
+  unavailableReason?: string | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState('');
@@ -103,7 +105,11 @@ export function BulkDateMenu({
         <TriggerContent label={label} />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-56 space-y-2 p-2">
+        {unavailableReason ? (
+          <p className="px-1 text-xs text-fg-muted">{unavailableReason}</p>
+        ) : null}
         <input
+          disabled={Boolean(unavailableReason)}
           type="date"
           value={value}
           onChange={(event) => {
@@ -115,16 +121,17 @@ export function BulkDateMenu({
         <div className="flex justify-between gap-2">
           <button
             type="button"
+            disabled={Boolean(unavailableReason)}
             onClick={() => {
               choose('');
             }}
-            className="h-8 rounded-sm px-2 text-xs text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            className="h-8 rounded-sm px-2 text-xs text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
           >
             Clear date
           </button>
           <button
             type="button"
-            disabled={!value}
+            disabled={!value || Boolean(unavailableReason)}
             onClick={() => {
               choose(value);
             }}

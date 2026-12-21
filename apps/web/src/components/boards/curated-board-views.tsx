@@ -155,6 +155,14 @@ function BoardBulkToolbar({
               applyBulk({ responsibleUserId: responsibleUserId || null });
             }}
           />
+          <BulkDateMenu
+            label="Due date"
+            actionLabel="Set due date"
+            disabled={pending}
+            onSelect={(due) => {
+              applyBulk({ dueAt: due ? new Date(`${due}T00:00:00.000Z`) : null });
+            }}
+          />
           <BulkFieldMenu
             label="Priority"
             actionLabel="Set priority"
@@ -162,14 +170,6 @@ function BoardBulkToolbar({
             options={BULK_PRIORITY_OPTIONS}
             onSelect={(priority) => {
               applyBulk({ priority: priority ? Number(priority) : null });
-            }}
-          />
-          <BulkDateMenu
-            label="Due date"
-            actionLabel="Set due date"
-            disabled={pending}
-            onSelect={(due) => {
-              applyBulk({ dueAt: due ? new Date(`${due}T00:00:00.000Z`) : null });
             }}
           />
         </>
