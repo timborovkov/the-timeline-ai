@@ -446,7 +446,7 @@ async function generateJsonObjectFallback<TSchema extends z.ZodType>({
     throw new JsonObjectFallbackParseError(err, usage);
   }
   try {
-    const object: z.infer<TSchema> = schema.parse(parsed);
+    const object: z.infer<TSchema> = schema.parse(withoutNulChars(parsed));
     return {
       object,
       usage: result.usage,
@@ -460,6 +460,22 @@ async function generateJsonObjectFallback<TSchema extends z.ZodType>({
       'llm.chatStructured json_object fallback returned JSON that failed schema validation',
     );
   }
+}
+
+// Models occasionally emit U+0000, which Postgres rejects in text and jsonb.
+// It never carries meaning in structured output, so drop it before any caller stores it.
+function withoutNulChars<T>(value: T): T {
+  if (typeof value === 'string') return value.replaceAll('\u0000', '') as T;
+  if (Array.isArray(value)) return value.map((item: unknown) => withoutNulChars(item)) as T;
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    Object.getPrototypeOf(value) === Object.prototype
+  )
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, withoutNulChars(item)]),
+    ) as T;
+  return value;
 }
 
 /**
@@ -555,7 +571,7 @@ export async function chatStructured<TSchema extends z.ZodType>(
                 totalUsage: result.usage,
               }),
             );
-            const object: z.infer<TSchema> = input.schema.parse(result.object);
+            const object: z.infer<TSchema> = input.schema.parse(withoutNulChars(result.object));
             return { object, model: candidateModelId };
           } catch (err) {
             if (isBillingAdmissionError(err)) throw err;
