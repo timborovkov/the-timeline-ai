@@ -101,8 +101,20 @@ const suggestionBundleSchema = suggestionBundleBaseSchema.extend({
   items: z.array(suggestionItemSchema).max(SUGGESTION_MAX_ITEMS),
 });
 
+// Every source builds an evidence pack, so a drafted item must cite it: the
+// structured output then cannot omit the citation that validation requires.
+const draftedItemSchema = suggestionItemObjectSchema
+  .extend({ evidenceRawEventIds: z.array(z.uuid()).min(1).max(32) })
+  .superRefine(refineSuggestionItemTarget);
+
 export const suggestionExtractionSchema = z.object({
-  bundles: z.array(suggestionBundleSchema).max(SUGGESTION_MAX_BUNDLES),
+  bundles: z
+    .array(
+      suggestionBundleBaseSchema.extend({
+        items: z.array(draftedItemSchema).max(SUGGESTION_MAX_ITEMS),
+      }),
+    )
+    .max(SUGGESTION_MAX_BUNDLES),
 });
 
 export function refineHumanItem(
