@@ -631,29 +631,32 @@ maybeDescribe('live agent chat evals', () => {
       'Answer the data-usage question',
       'Fix the failing UI audit step',
     ];
-    const taskIds = titles.map(
-      (_, index) => `55555555-5555-4555-8555-${String(index).padStart(12, '0')}`,
-    );
+    const tasks = titles.map((canonicalName, index) => ({
+      id: `55555555-5555-4555-8555-${String(index).padStart(12, '0')}`,
+      canonicalName,
+      status: index === titles.length - 1 ? 'doing' : 'done',
+      minute: index,
+    }));
     await db.insert(entities).values(
-      titles.map((canonicalName, index) => ({
-        id: taskIds[index]!,
+      tasks.map(({ id, canonicalName, status }) => ({
+        id,
         teamId: TEAM_ID,
-        type: 'task',
+        type: 'task' as const,
         canonicalName,
-        status: index === titles.length - 1 ? 'doing' : 'done',
+        status,
         ownerUserId: USER_ID,
       })),
     );
     await db.insert(objectChanges).values(
-      titles.map((_, index) => ({
+      tasks.map(({ id, status, minute }) => ({
         teamId: TEAM_ID,
-        entityId: taskIds[index]!,
+        entityId: id,
         actorKind: 'agent' as const,
         status: 'applied' as const,
         field: 'status',
         previousValue: 'todo',
-        newValue: index === titles.length - 1 ? 'doing' : 'done',
-        changedAt: new Date(Date.UTC(2026, 6, 1, 9, index)),
+        newValue: status,
+        changedAt: new Date(Date.UTC(2026, 6, 1, 9, minute)),
       })),
     );
 
