@@ -38,6 +38,7 @@ import {
 import { citeEvidencePackRows } from '#src/test/evidence-pack-citations.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
 import { usableRawEventIds } from '#src/workers/suggestions/common.js';
+import { preserveDocumentPersonEmails } from '#src/workers/suggestions/create-identity.js';
 import {
   collapseRepeatedEventCreates,
   eventLocalCommitmentBundles,
@@ -47,10 +48,7 @@ import {
   assembleSuggestionPrompt,
   SUGGESTION_PROMPT_MAX_INPUT_TOKENS,
 } from '#src/workers/suggestions/prompt.js';
-import {
-  preserveDocumentPersonEmails,
-  processSuggestionJob as processRealSuggestionJob,
-} from '#src/workers/suggestions.js';
+import { processSuggestionJob as processRealSuggestionJob } from '#src/workers/suggestions.js';
 
 // Other worker tests exercise identity resolution and persistence with a controlled
 // evidence reviewer. Evidence-specific tests below supply explicit verdicts.
