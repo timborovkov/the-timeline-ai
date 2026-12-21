@@ -691,12 +691,24 @@ export interface DriveTransientExtractJobData {
   filename: string;
 }
 
-export type DocumentExtractJobData = DocumentVersionExtractJobData | DriveTransientExtractJobData;
+/** Writes the library summary for an already-chunked uploaded version. */
+export interface DocumentSummaryJobData {
+  kind: 'document_summary';
+  teamId: string;
+  documentVersionId: string;
+}
+
+export type DocumentExtractJobData =
+  DocumentVersionExtractJobData | DriveTransientExtractJobData | DocumentSummaryJobData;
 
 export function isDriveTransientExtractJob(
   data: DocumentExtractJobData,
 ): data is DriveTransientExtractJobData {
   return data.kind === 'drive_transient';
+}
+
+export function isDocumentSummaryJob(data: DocumentExtractJobData): data is DocumentSummaryJobData {
+  return data.kind === 'document_summary';
 }
 
 const DOCUMENT_EXTRACT_JOB_DEDUPE_STATES = new Set([
@@ -734,9 +746,11 @@ export async function enqueueDocumentExtractJob(data: DocumentExtractJobData): P
         data.fileId,
         data.extractId,
       ])
-    : data.correctionAttemptId
-      ? bullmqCustomJobId(['document-extract', 'correction', data.correctionAttemptId])
-      : undefined;
+    : isDocumentSummaryJob(data)
+      ? bullmqCustomJobId(['document-extract', 'summary', data.documentVersionId])
+      : data.correctionAttemptId
+        ? bullmqCustomJobId(['document-extract', 'correction', data.correctionAttemptId])
+        : undefined;
   if (jobId) {
     const existing = (await q.getJob(jobId)) as ExistingJobLike | null;
     if (existing) {

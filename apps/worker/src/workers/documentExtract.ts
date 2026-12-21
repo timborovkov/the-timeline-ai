@@ -35,7 +35,7 @@ import {
 import * as extractProtocol from '@timeline/shared/integrations/drive-extract-protocol';
 import { planDriveSync } from '@timeline/shared/integrations/google-drive-scheduling';
 import { UnrecoverableError, type Worker } from 'bullmq';
-import { and, eq, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, lt, or, sql } from 'drizzle-orm';
 
 import {
   ANYDOC_SANDBOX_MODEL,
@@ -437,6 +437,9 @@ export async function processDocumentExtractJob(
 ): Promise<DocumentExtractResult> {
   if (queue.isDriveTransientExtractJob(data)) {
     return processDriveTransientExtract(data, io);
+  }
+  if (queue.isDocumentSummaryJob(data)) {
+    return processDocumentSummaryJob(deps, data, io);
   }
   const { documentVersionId, teamId, targetCollection, correctionAttemptId } = data;
   // OpenRouter is gated lazily inside routeContentToText only when a
@@ -883,6 +886,65 @@ export async function processDocumentExtractJob(
 }
 
 /**
+ * Backfill path for versions extracted before summaries existed. Only the
+ * current version of a live uploaded document is described, and a version
+ * that already has a summary is left alone, so replays cost nothing.
+ */
+async function processDocumentSummaryJob(
+  deps: DocumentExtractWorkerDeps,
+  data: queue.DocumentSummaryJobData,
+  io: DocumentExtractIO,
+): Promise<DocumentExtractResult> {
+  const { documentVersionId, teamId } = data;
+  const [hit] = await deps.db
+    .select({ version: documentVersions, document: documents })
+    .from(documentVersions)
+    .innerJoin(documents, eq(documents.id, documentVersions.documentId))
+    .where(and(eq(documentVersions.id, documentVersionId), eq(documentVersions.teamId, teamId)))
+    .limit(1);
+  if (!hit) return { documentVersionId, skipped: true, reason: 'not_found' };
+  const { version, document } = hit;
+  if (
+    document.deletedAt ||
+    document.fileKind !== 'document' ||
+    document.currentVersionId !== version.id ||
+    !['chunked', 'embedded'].includes(version.processingStatus) ||
+    version.summary !== null
+  ) {
+    return { documentVersionId, skipped: true, reason: 'not_eligible' };
+  }
+  const chunks = await deps.db
+    .select({ text: documentChunks.text })
+    .from(documentChunks)
+    .where(eq(documentChunks.documentVersionId, version.id))
+    .orderBy(asc(documentChunks.chunkIndex));
+  // Unlike the extract path, a provider failure throws here so the queue's
+  // retries apply; the summary check above keeps a retry from paying twice.
+  const result = await io.summarizeDocument?.({
+    documentVersionId: version.id,
+    name: document.name,
+    chunks,
+  });
+  if (result) await writeDocumentSummary(deps.db, version.id, result);
+  return { documentVersionId, chunkCount: chunks.length };
+}
+
+async function writeDocumentSummary(
+  db: Db,
+  documentVersionId: string,
+  result: DocumentSummaryResult,
+): Promise<void> {
+  await db
+    .update(documentVersions)
+    .set({
+      summary: result.summary,
+      summaryModel: result.model,
+      summaryGeneratedAt: new Date(),
+    })
+    .where(eq(documentVersions.id, documentVersionId));
+}
+
+/**
  * Uploaded documents get a model-written description once their chunks are
  * committed. A failure leaves the summary empty; the version stays searchable.
  */
@@ -894,15 +956,7 @@ async function storeDocumentSummary(
   if (!io.summarizeDocument) return;
   try {
     const result = await io.summarizeDocument(input);
-    if (!result) return;
-    await db
-      .update(documentVersions)
-      .set({
-        summary: result.summary,
-        summaryModel: result.model,
-        summaryGeneratedAt: new Date(),
-      })
-      .where(eq(documentVersions.id, input.documentVersionId));
+    if (result) await writeDocumentSummary(db, input.documentVersionId, result);
   } catch (err: unknown) {
     log.warn(
       {

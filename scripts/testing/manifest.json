@@ -2630,6 +2630,9 @@
   "apps/web/src/lib/timeline-captured-files.test.ts": {
     "group": "unit"
   },
+  "apps/worker/src/scripts/document-summary-backfill.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/timeline-moments/materialize.test.ts": {
     "group": "db"
   }

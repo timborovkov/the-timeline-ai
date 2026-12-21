@@ -1538,6 +1538,37 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
         .limit(20);
     },
 
+    /**
+     * Maintenance read for the summary backfill: current versions of live
+     * uploaded documents that finished extraction without a summary. It
+     * returns identifiers only and so does not apply per-user visibility.
+     */
+    async listVersionsMissingSummary(limit: number): Promise<string[]> {
+      await ensureMember();
+      const rows = await db
+        .select({ id: documentVersions.id })
+        .from(documents)
+        .innerJoin(
+          documentVersions,
+          and(
+            eq(documentVersions.teamId, documents.teamId),
+            eq(documentVersions.id, documents.currentVersionId),
+          ),
+        )
+        .where(
+          and(
+            eq(documents.teamId, teamId),
+            eq(documents.fileKind, 'document'),
+            isNull(documents.deletedAt),
+            inArray(documentVersions.processingStatus, ['chunked', 'embedded']),
+            isNull(documentVersions.summary),
+          ),
+        )
+        .orderBy(asc(documentVersions.createdAt), asc(documentVersions.id))
+        .limit(limit);
+      return rows.map((row) => row.id);
+    },
+
     async getDeferredVisionVersion(id: string) {
       await ensureMember();
       const document = await getDocumentRaw(id);
