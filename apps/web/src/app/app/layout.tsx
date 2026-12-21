@@ -67,43 +67,22 @@ export default async function AppLayout({
   const { active, memberships } = activeTeam;
   const currentUser = currentUsers[0];
   const currentEmail = currentUser?.email ? currentUser.email.toLowerCase() : null;
-  if (currentUser?.emailVerified && !impersonation) {
-    try {
-      await retryOwnedTeamFreeGrantsAfterSignIn({
-        db,
-        userId: session.user.id,
-        emailVerified: currentUser.emailVerified,
-      });
-    } catch (err) {
-      reportCaughtError(err, { surface: 'layout', operation: 'free_grant_claim' });
-    }
-  }
-  const recipientInvites = currentEmail
-    ? await db
-        .select({
-          id: teamInvites.id,
-          role: teamInvites.role,
-          expiresAt: teamInvites.expiresAt,
-          teamName: teams.name,
-          inviterName: users.name,
-          inviterEmail: users.email,
+  const freeGrantClaim =
+    currentUser?.emailVerified && !impersonation
+      ? retryOwnedTeamFreeGrantsAfterSignIn({
+          db,
+          userId: session.user.id,
+          emailVerified: currentUser.emailVerified,
+        }).catch((err: unknown) => {
+          reportCaughtError(err, { surface: 'layout', operation: 'free_grant_claim' });
         })
-        .from(teamInvites)
-        .innerJoin(teams, eq(teams.id, teamInvites.teamId))
-        .innerJoin(users, eq(users.id, teamInvites.invitedByUserId))
-        .where(
-          and(
-            sql`lower(${teamInvites.email}) = ${currentEmail}`,
-            isNull(teamInvites.acceptedAt),
-            isNull(teamInvites.revokedAt),
-            gt(teamInvites.expiresAt, new Date()),
-            ne(teamInvites.role, 'owner'),
-          ),
-        )
-    : [];
+      : Promise.resolve();
   // Solo signup and removed members land on Welcome to name a workspace.
   // Platform admin lives under (platform)/app/admin and does not need this shell.
-  if (!active) redirect('/onboarding');
+  if (!active) {
+    await freeGrantClaim;
+    redirect('/onboarding');
+  }
 
   const scope = withTeam(db, active.teamId, session.user.id);
   const badges = getNavAttentionSummary(active.teamId, session.user.id).catch((err: unknown) => {
@@ -112,8 +91,8 @@ export default async function AppLayout({
     return {};
   });
   const inbox = loadInboxPreview(scope);
-  const billingShell = loadBillingShell(scope, Boolean(impersonation?.readOnly));
-  const [gettingStarted, workspaceTimezone, planIntentCookie, region] = await Promise.all([
+  const shellData = Promise.all([
+    currentEmail ? loadRecipientInvites(currentEmail) : [],
     loadGettingStartedGuide(scope, session.user.id),
     scope.calendar
       .getCalendarSettings()
@@ -126,6 +105,13 @@ export default async function AppLayout({
     readSignupPlanIntent(),
     readAppRegion(),
   ]);
+  // Rejections (including the onboarding redirect) surface at the await below.
+  shellData.catch(() => undefined);
+  // A Free grant claimed on this load changes the billing state the shell reads next.
+  await freeGrantClaim;
+  const billingShell = loadBillingShell(scope, Boolean(impersonation?.readOnly));
+  const [recipientInvites, gettingStarted, workspaceTimezone, planIntentCookie, region] =
+    await shellData;
 
   const sidebarInitiallyExpanded = sidebarExpandedFromCookie(
     cookieStore.get(SIDEBAR_COOKIE_KEY)?.value,
@@ -187,6 +173,30 @@ export default async function AppLayout({
       </AppShell>
     </QueryProvider>
   );
+}
+
+async function loadRecipientInvites(email: string) {
+  return db
+    .select({
+      id: teamInvites.id,
+      role: teamInvites.role,
+      expiresAt: teamInvites.expiresAt,
+      teamName: teams.name,
+      inviterName: users.name,
+      inviterEmail: users.email,
+    })
+    .from(teamInvites)
+    .innerJoin(teams, eq(teams.id, teamInvites.teamId))
+    .innerJoin(users, eq(users.id, teamInvites.invitedByUserId))
+    .where(
+      and(
+        sql`lower(${teamInvites.email}) = ${email}`,
+        isNull(teamInvites.acceptedAt),
+        isNull(teamInvites.revokedAt),
+        gt(teamInvites.expiresAt, new Date()),
+        ne(teamInvites.role, 'owner'),
+      ),
+    );
 }
 
 async function loadGettingStartedGuide(scope: ReturnType<typeof withTeam>, userId: string) {
