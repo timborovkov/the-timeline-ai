@@ -151,6 +151,26 @@ describe('ensureDocumentExtractSnapshot', () => {
     ).rejects.toThrow('entered state error');
   });
 
+  it('still reports the snapshot ready when startup activation fails', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'doc-extract-snap-'));
+    await writeSandbox(dir, {
+      'requirements.txt': 'x\n',
+      'extract_anydoc.py': 'x\n',
+    });
+    const get = vi.fn().mockResolvedValue({ name: 'snap', state: 'inactive' });
+    const activate = vi.fn().mockRejectedValue(new Error('forbidden'));
+    const create = vi.fn();
+    const daytona = { snapshot: { get, create, activate, delete: vi.fn() } };
+
+    const result = await ensureDocumentExtractSnapshot({
+      sandboxDir: dir,
+      daytona: daytona as never,
+    });
+
+    expect(result.created).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('shares one activation between concurrent callers', async () => {
     const get = vi
       .fn()

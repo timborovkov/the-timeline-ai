@@ -310,7 +310,16 @@ export async function ensureDocumentExtractSnapshot(options?: {
 
   if (!force && existing) {
     log.info({ snapshot: snapshotName, contentHash }, 'document-extract snapshot already present');
-    await ensureDocumentExtractSnapshotActive(daytona, existing);
+    try {
+      await ensureDocumentExtractSnapshotActive(daytona, existing);
+    } catch (err: unknown) {
+      // Don't block startup: sandbox creation retries activation per job, and a
+      // service that never starts cannot recover once Daytona does.
+      log.warn(
+        { err: err instanceof Error ? err.message : String(err), snapshot: snapshotName },
+        'document-extract snapshot activation failed at startup; extract jobs will retry it',
+      );
+    }
     return { name: snapshotName, created: false, contentHash };
   }
 
