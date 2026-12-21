@@ -3,10 +3,11 @@
 import type * as boards from '@timeline/shared/boards';
 import { Columns3 } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo, useReducer, useState, useTransition } from 'react';
+import { useMemo, useState, useTransition } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 
 import type { BoardItemOptimisticPatch } from '@/components/boards/board-detail-client';
+import { BulkDateMenu, BulkFieldMenu } from '@/components/collections/bulk-field-menu';
 import { CollectionGroup } from '@/components/collections/collection-group';
 import { CollectionRow } from '@/components/collections/collection-row';
 import { CollectionStatus } from '@/components/collections/collection-status';
@@ -32,23 +33,10 @@ export interface BoardMemberOption {
 
 const EMPTY_LANES: boards.BoardLaneRow[] = [];
 const EMPTY_MEMBERS: BoardMemberOption[] = [];
-
-type BoardBulkField = 'responsible' | 'due' | 'priority' | 'lane';
-
-interface BoardBulkState {
-  field: BoardBulkField;
-  responsibleUserId: string;
-  due: string;
-  priority: string;
-  laneId: string;
-}
-
-type BoardBulkAction =
-  | { type: 'field'; field: BoardBulkField }
-  | { type: 'responsible'; responsibleUserId: string }
-  | { type: 'due'; due: string }
-  | { type: 'priority'; priority: string }
-  | { type: 'lane'; laneId: string };
+const BULK_PRIORITY_OPTIONS = [
+  { value: '', label: 'No priority' },
+  ...[1, 2, 3, 4].map((value) => ({ value: String(value), label: `P${value}` })),
+];
 
 interface BoardItemUpdateResult {
   ok?: boolean;
@@ -110,30 +98,12 @@ function BoardBulkToolbar({
   setSelectedIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
   onUpdateItems: (ids: string[], patch: BoardItemOptimisticPatch) => Promise<{ failed: number }>;
 }) {
-  const [bulk, dispatchBulk] = useReducer(boardBulkReducer, lanes[0]?.id ?? '', (laneId) => ({
-    field: 'responsible' as const,
-    responsibleUserId: '',
-    due: '',
-    priority: '',
-    laneId,
-  }));
   const [pending, startTransition] = useTransition();
   const selectedCount = selectedIds.size;
 
-  function currentPatch(): BoardItemOptimisticPatch {
-    if (bulk.field === 'responsible') return { responsibleUserId: bulk.responsibleUserId || null };
-    if (bulk.field === 'due') {
-      return { dueAt: bulk.due ? new Date(`${bulk.due}T00:00:00.000Z`) : null };
-    }
-    if (bulk.field === 'priority')
-      return { priority: bulk.priority ? Number(bulk.priority) : null };
-    return { laneId: bulk.laneId || null };
-  }
-
-  function applyBulk(): void {
+  function applyBulk(patch: BoardItemOptimisticPatch): void {
     if (selectedCount === 0) return;
     const ids = [...selectedIds];
-    const patch = currentPatch();
     startTransition(async () => {
       const result = await notifyAction({
         id: 'board-items:bulk',
@@ -161,108 +131,51 @@ function BoardBulkToolbar({
       }}
       actions={
         <>
-          <select
-            value={bulk.field}
-            onChange={(event) => {
-              dispatchBulk({ type: 'field', field: event.currentTarget.value as BoardBulkField });
-            }}
-            className="h-8 rounded-sm border border-border bg-bg px-2 text-xs"
-            aria-label="Bulk board field"
-          >
-            <option value="responsible">Responsible</option>
-            <option value="due">Due date</option>
-            <option value="priority">Priority</option>
-            <option value="lane">Lane</option>
-          </select>
-          {bulk.field === 'responsible' ? (
-            <select
-              value={bulk.responsibleUserId}
-              onChange={(event) => {
-                dispatchBulk({ type: 'responsible', responsibleUserId: event.currentTarget.value });
-              }}
-              className="h-8 rounded-sm border border-border bg-bg px-2 text-xs"
-              aria-label="Bulk responsible person"
-            >
-              <option value="">Unassigned</option>
-              {members.map((member) => (
-                <option key={member.id} value={member.id}>
-                  {member.label}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          {bulk.field === 'due' ? (
-            <input
-              type="date"
-              value={bulk.due}
-              onChange={(event) => {
-                dispatchBulk({ type: 'due', due: event.currentTarget.value });
-              }}
-              className="h-8 rounded-sm border border-border bg-bg px-2 text-xs"
-              aria-label="Bulk board due date"
-            />
-          ) : null}
-          {bulk.field === 'priority' ? (
-            <select
-              value={bulk.priority}
-              onChange={(event) => {
-                dispatchBulk({ type: 'priority', priority: event.currentTarget.value });
-              }}
-              className="h-8 rounded-sm border border-border bg-bg px-2 text-xs"
-              aria-label="Bulk board priority"
-            >
-              <option value="">None</option>
-              {[1, 2, 3, 4].map((priority) => (
-                <option key={priority} value={priority}>
-                  P{priority}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          {bulk.field === 'lane' ? (
-            <select
-              value={bulk.laneId}
-              onChange={(event) => {
-                dispatchBulk({ type: 'lane', laneId: event.currentTarget.value });
-              }}
-              className="h-8 rounded-sm border border-border bg-bg px-2 text-xs"
-              aria-label="Bulk board lane"
-            >
-              <option value="">Unset</option>
-              {lanes.map((lane) => (
-                <option key={lane.id} value={lane.id}>
-                  {displayText(lane.name)}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          <button
-            type="button"
+          <BulkFieldMenu
+            label="Lane"
+            actionLabel="Set lane"
             disabled={pending}
-            onClick={applyBulk}
-            className="h-8 rounded-sm border border-border bg-bg px-3 text-xs font-medium hover:bg-signal-soft disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {pending ? 'Applying…' : 'Apply'}
-          </button>
+            options={[
+              { value: '', label: 'No lane' },
+              ...lanes.map((lane) => ({ value: lane.id, label: displayText(lane.name) })),
+            ]}
+            onSelect={(laneId) => {
+              applyBulk({ laneId: laneId || null });
+            }}
+          />
+          <BulkFieldMenu
+            label="Responsible"
+            actionLabel="Set responsible person"
+            disabled={pending}
+            options={[
+              { value: '', label: 'Unassigned' },
+              ...members.map((member) => ({ value: member.id, label: member.label })),
+            ]}
+            onSelect={(responsibleUserId) => {
+              applyBulk({ responsibleUserId: responsibleUserId || null });
+            }}
+          />
+          <BulkDateMenu
+            label="Due date"
+            actionLabel="Set due date"
+            disabled={pending}
+            onSelect={(due) => {
+              applyBulk({ dueAt: due ? new Date(`${due}T00:00:00.000Z`) : null });
+            }}
+          />
+          <BulkFieldMenu
+            label="Priority"
+            actionLabel="Set priority"
+            disabled={pending}
+            options={BULK_PRIORITY_OPTIONS}
+            onSelect={(priority) => {
+              applyBulk({ priority: priority ? Number(priority) : null });
+            }}
+          />
         </>
       }
     />
   );
-}
-
-function boardBulkReducer(state: BoardBulkState, action: BoardBulkAction): BoardBulkState {
-  switch (action.type) {
-    case 'field':
-      return { ...state, field: action.field };
-    case 'responsible':
-      return { ...state, responsibleUserId: action.responsibleUserId };
-    case 'due':
-      return { ...state, due: action.due };
-    case 'priority':
-      return { ...state, priority: action.priority };
-    case 'lane':
-      return { ...state, laneId: action.laneId };
-  }
 }
 
 export function CuratedBoardList({

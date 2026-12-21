@@ -24,6 +24,7 @@ import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
 import { EmptyState } from '@/components/empty-state';
 import { DiscussionCountBadge } from '@/components/objects/discussion-count-badge';
+import { ObjectBulkFields } from '@/components/objects/object-bulk-fields';
 import { useObjectListScrollElement } from '@/components/objects/object-list-viewport';
 import { ObjectRowAge } from '@/components/objects/object-row-age';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
@@ -177,6 +178,10 @@ export function ObjectCleanupList({
     [selected, visibleIds],
   );
   const selectedCount = selectedIds.length;
+  const selectedRows = useMemo(
+    () => visibleRows.filter((row) => selected.has(row.id)),
+    [selected, visibleRows],
+  );
   const canMergeSelected =
     selectedCount >= 2 && selectedCount <= MAX_OBJECT_MERGE_SELECTION && !isPending;
   const groups = useMemo(() => {
@@ -281,6 +286,7 @@ export function ObjectCleanupList({
           onClear={clearSelection}
           actions={
             <>
+              <ObjectBulkFields rows={selectedRows} onApplied={clearSelection} />
               {canMergeSelected ? (
                 <Link
                   href={objectMergeHref(selectedIds)}

@@ -15,7 +15,6 @@ import {
 import { useQueries } from '@tanstack/react-query';
 import { nativeProviderLabel } from '@timeline/shared/integrations/provider-labels';
 import type * as objects from '@timeline/shared/objects/types';
-import { objectActivityRank } from '@timeline/shared/objects/types';
 import { TASK_CATEGORY_OPTIONS, type TaskCategory } from '@timeline/shared/task-categories/types';
 import { taskDisplayStatus } from '@timeline/shared/task-statuses';
 import { GripVertical, ListTodo } from 'lucide-react';
@@ -38,9 +37,11 @@ import {
   loadTaskRowsAction,
   resetTaskCategoryAction,
   setTaskCategoryAction,
+  setTaskProjectAction,
   updateObjectAction,
 } from '@/app/actions/objects';
 import { ChatViewContextBinder } from '@/components/chat/chat-view-context';
+import { BulkDateMenu, BulkFieldMenu } from '@/components/collections/bulk-field-menu';
 import { CollectionGroup } from '@/components/collections/collection-group';
 import { CollectionRow } from '@/components/collections/collection-row';
 import { CollectionStatus } from '@/components/collections/collection-status';
@@ -65,6 +66,7 @@ import { taskViewHref, type TaskView } from '@/components/tasks/task-view';
 import { useAppDialog } from '@/components/ui/app-dialog';
 import { ItemActionGroup } from '@/components/ui/item-actions';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { countFailedBulkActions, runBulkActions } from '@/lib/bulk-actions';
 import { chatViewLabel } from '@/lib/chat-view';
 import { displayText } from '@/lib/display-dates';
 import { capitalizeLabel } from '@/lib/humanize';
@@ -72,6 +74,7 @@ import { kanbanCollisionDetection } from '@/lib/kanban-collision';
 import { kanbanKeyboardCoordinates } from '@/lib/kanban-keyboard';
 import { notifyAction, notifyError } from '@/lib/notify';
 import { objectDetailHref } from '@/lib/object-links';
+import { taskListStatusRank } from '@/lib/object-status-options';
 import { displayObjectTitle } from '@/lib/object-title';
 import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
@@ -148,27 +151,6 @@ interface TaskPatchOverlay {
   /** When this view last edited the row, shown as its age until server rows catch up. */
   editedAt: Date;
 }
-type BulkField = 'status' | 'assignee' | 'due' | 'priority' | 'category';
-
-interface BulkState {
-  field: BulkField;
-  status: string;
-  assignee: string;
-  due: string;
-  priority: string;
-  category: TaskCategory | 'automatic';
-  message: string | null;
-}
-
-type BulkAction =
-  | { type: 'field'; field: BulkField }
-  | { type: 'status'; status: string }
-  | { type: 'assignee'; assignee: string }
-  | { type: 'due'; due: string }
-  | { type: 'priority'; priority: string }
-  | { type: 'category'; category: TaskCategory | 'automatic' }
-  | { type: 'message'; message: string | null };
-
 interface MoveUiState {
   savingCount: number;
   cardErrors: Record<string, string>;
@@ -248,32 +230,11 @@ const INITIAL_TASK_BOARD_STATE: TaskBoardState = {
 const EMPTY_PRIMARY_PROJECTS: objects.TaskPrimaryProjectRow[] = [];
 const EMPTY_TASK_ROWS: TaskObjectRow[] = [];
 const EMPTY_SELECTED_IDS: ReadonlySet<string> = new Set();
-const BULK_UPDATE_CONCURRENCY = 4;
+const BULK_PRIORITY_OPTIONS = [
+  { value: '', label: 'No priority' },
+  ...[1, 2, 3, 4].map((value) => ({ value: String(value), label: `P${value}` })),
+];
 
-async function runBulkActions<T>(
-  ids: string[],
-  action: (id: string) => Promise<T>,
-): Promise<PromiseSettledResult<T>[]> {
-  const results = Array<PromiseSettledResult<T>>(ids.length);
-  const pending = ids.entries();
-
-  async function runWorker(): Promise<void> {
-    const next = pending.next();
-    if (next.done) return;
-    const [index, id] = next.value;
-    try {
-      results[index] = { status: 'fulfilled', value: await action(id) };
-    } catch (reason) {
-      results[index] = { status: 'rejected', reason };
-    }
-    return runWorker();
-  }
-
-  await Promise.all(
-    Array.from({ length: Math.min(BULK_UPDATE_CONCURRENCY, ids.length) }, runWorker),
-  );
-  return results;
-}
 const EMPTY_PROJECT_OPTIONS: { id: string; label: string }[] = [];
 
 function reduceSetState<T>(current: T, next: SetStateAction<T>): T {
@@ -822,12 +783,7 @@ function useTaskBoardController({
 
   async function updateTasks(ids: string[], patch: TaskPatch): Promise<{ failed: number }> {
     const results = await runBulkActions(ids, (id) => updateTask(id, patch, { silent: true }));
-    return {
-      failed: results.filter(
-        (result) =>
-          result.status === 'rejected' || ('error' in result.value && Boolean(result.value.error)),
-      ).length,
-    };
+    return { failed: countFailedBulkActions(results) };
   }
 
   async function updateTaskCategories(
@@ -840,12 +796,30 @@ function useTaskBoardController({
         : setTaskCategoryAction({ id, category }),
     );
     router.refresh();
-    return {
-      failed: results.filter(
-        (result) =>
-          result.status === 'rejected' || ('error' in result.value && Boolean(result.value.error)),
-      ).length,
-    };
+    return { failed: countFailedBulkActions(results) };
+  }
+
+  async function updateTaskProjects(
+    ids: string[],
+    project: TaskMemberOption | null,
+  ): Promise<{ failed: number }> {
+    for (const id of ids) updatePrimaryProject(id, project);
+    const results = await runBulkActions(ids, (id) =>
+      setTaskProjectAction({ id, projectId: project?.id ?? null }),
+    );
+    let failed = 0;
+    for (const [index, result] of results.entries()) {
+      const id = ids[index];
+      if (!id) continue;
+      if (result.status === 'rejected' || Boolean(result.value.error)) {
+        failed += 1;
+        revertPrimaryProject(id);
+      } else {
+        commitPrimaryProject(id);
+      }
+    }
+    router.refresh();
+    return { failed };
   }
 
   function loadMoreTasks(): void {
@@ -894,6 +868,7 @@ function useTaskBoardController({
     updateTask,
     updateTasks,
     updateTaskCategories,
+    updateTaskProjects,
     updatePrimaryProject,
     commitPrimaryProject,
     revertPrimaryProject,
@@ -936,6 +911,7 @@ function TaskBoardView({
   updateTask,
   updateTasks,
   updateTaskCategories,
+  updateTaskProjects,
   updatePrimaryProject,
   commitPrimaryProject,
   revertPrimaryProject,
@@ -1023,6 +999,7 @@ function TaskBoardView({
               onUpdateTask={updateTask}
               onUpdateTasks={updateTasks}
               onUpdateTaskCategories={updateTaskCategories}
+              onUpdateTaskProjects={updateTaskProjects}
               onProjectChange={updatePrimaryProject}
               onProjectChangeCommitted={commitPrimaryProject}
               onProjectChangeReverted={revertPrimaryProject}
@@ -1297,6 +1274,7 @@ function TaskListView({
   onUpdateTask,
   onUpdateTasks,
   onUpdateTaskCategories,
+  onUpdateTaskProjects,
   onProjectChange,
   onProjectChangeCommitted,
   onProjectChangeReverted,
@@ -1321,6 +1299,10 @@ function TaskListView({
   onUpdateTaskCategories: (
     ids: string[],
     category: TaskCategory | 'automatic',
+  ) => Promise<{ failed: number }>;
+  onUpdateTaskProjects: (
+    ids: string[],
+    project: TaskMemberOption | null,
   ) => Promise<{ failed: number }>;
   onProjectChange: (taskId: string, project: TaskMemberOption | null) => void;
   onProjectChangeCommitted: (taskId: string) => void;
@@ -1347,7 +1329,7 @@ function TaskListView({
 
   const orderedStatuses = Array.from(
     new Set([...columns, ...rows.map((row) => taskDisplayStatus(row.status))]),
-  ).sort((a, b) => objectActivityRank(b) - objectActivityRank(a));
+  ).sort((a, b) => taskListStatusRank(a) - taskListStatusRank(b));
   const groupedRows = orderedStatuses.flatMap((status) => {
     const groupRows = rows.filter((row) => taskDisplayStatus(row.status) === status);
     return groupRows.length > 0 ? [{ status, rows: groupRows }] : [];
@@ -1372,6 +1354,8 @@ function TaskListView({
         setSelectedIds={setSelectedIds}
         onUpdateTasks={onUpdateTasks}
         onUpdateTaskCategories={onUpdateTaskCategories}
+        onUpdateTaskProjects={onUpdateTaskProjects}
+        projects={projects}
         taskCategoriesEnabled={taskCategoriesEnabled}
       />
       <div ref={setScrollEl} className="min-h-0 flex-1 overflow-y-auto bg-bg">
@@ -1745,15 +1729,18 @@ function TaskBulkToolbar({
   hasSyncedStatus,
   columns,
   members,
+  projects,
   selectedIds,
   setSelectedIds,
   onUpdateTasks,
   onUpdateTaskCategories,
+  onUpdateTaskProjects,
   taskCategoriesEnabled,
 }: {
   hasSyncedStatus: boolean;
   columns: string[];
   members: TaskMemberOption[];
+  projects: TaskMemberOption[];
   selectedIds: ReadonlySet<string>;
   setSelectedIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
   onUpdateTasks: (ids: string[], patch: TaskPatch) => Promise<{ failed: number }>;
@@ -1761,37 +1748,27 @@ function TaskBulkToolbar({
     ids: string[],
     category: TaskCategory | 'automatic',
   ) => Promise<{ failed: number }>;
+  onUpdateTaskProjects: (
+    ids: string[],
+    project: TaskMemberOption | null,
+  ) => Promise<{ failed: number }>;
   taskCategoriesEnabled: boolean;
 }) {
-  const [bulk, dispatchBulk] = useReducer(bulkReducer, columns[0] ?? 'todo', (status) => ({
-    field: 'assignee' as const,
-    status,
-    assignee: '',
-    due: '',
-    priority: '',
-    category: 'automatic' as const,
-    message: null,
-  }));
   const [pending, startTransition] = useTransition();
   const dialog = useAppDialog();
   const selectedCount = selectedIds.size;
 
-  function currentPatch(): TaskPatch {
-    if (bulk.field === 'status') return { status: bulk.status };
-    if (bulk.field === 'assignee') return { assigneeUserId: bulk.assignee || null };
-    if (bulk.field === 'due') {
-      return { dueAt: bulk.due ? new Date(`${bulk.due}T00:00:00.000Z`) : null };
-    }
-    return { priority: bulk.priority ? Number(bulk.priority) : null };
-  }
+  type BulkUpdate =
+    | { patch: TaskPatch }
+    | { category: TaskCategory | 'automatic' }
+    | { project: TaskMemberOption | null };
 
-  async function applyBulk(): Promise<void> {
+  async function applyBulk(update: BulkUpdate): Promise<void> {
     if (selectedCount === 0) return;
-    dispatchBulk({ type: 'message', message: null });
     const ids = [...selectedIds];
     if (
-      bulk.field === 'category' &&
-      bulk.category === 'automatic' &&
+      'category' in update &&
+      update.category === 'automatic' &&
       !(await dialog.confirm({
         title: 'Use automatic category?',
         description: `${ids.length} selected ${ids.length === 1 ? 'task' : 'tasks'} will enqueue ${ids.length} model ${ids.length === 1 ? 'job' : 'jobs'}.`,
@@ -1800,7 +1777,6 @@ function TaskBulkToolbar({
     ) {
       return;
     }
-    const patch = currentPatch();
     startTransition(async () => {
       const result = await notifyAction({
         id: 'tasks:bulk',
@@ -1809,9 +1785,11 @@ function TaskBulkToolbar({
         error: 'Couldn’t update tasks',
         run: async () => {
           const outcome =
-            bulk.field === 'category'
-              ? await onUpdateTaskCategories(ids, bulk.category)
-              : await onUpdateTasks(ids, patch);
+            'category' in update
+              ? await onUpdateTaskCategories(ids, update.category)
+              : 'project' in update
+                ? await onUpdateTaskProjects(ids, update.project)
+                : await onUpdateTasks(ids, update.patch);
           return outcome.failed > 0
             ? { error: `${outcome.failed} of ${ids.length} updates failed.` }
             : { ok: true };
@@ -1823,146 +1801,96 @@ function TaskBulkToolbar({
   }
 
   return (
-    <>
-      <SelectionBar
-        count={selectedCount}
-        label={selectedCount === 1 ? 'task selected' : 'tasks selected'}
-        onClear={() => {
-          setSelectedIds(new Set());
-        }}
-        className="shrink-0"
-        actions={
-          <>
-            <select
-              value={bulk.field}
-              onChange={(event) => {
-                dispatchBulk({ type: 'field', field: event.currentTarget.value as BulkField });
-              }}
-              className="h-8 rounded-sm border border-border bg-bg px-2 text-xs"
-              aria-label="Bulk field"
-            >
-              <option value="assignee">Assignee</option>
-              <option value="due">Due date</option>
-              <option value="priority">Priority</option>
-              <option value="status" disabled={hasSyncedStatus}>
-                {hasSyncedStatus ? 'Status (selection includes a synced task)' : 'Status'}
-              </option>
-              {taskCategoriesEnabled ? <option value="category">Category</option> : null}
-            </select>
-            {bulk.field === 'status' ? (
-              <select
-                value={bulk.status}
-                onChange={(event) => {
-                  dispatchBulk({ type: 'status', status: event.currentTarget.value });
-                }}
-                className="h-8 rounded-sm border border-border bg-bg px-2 text-xs"
-                aria-label="Bulk status"
-              >
-                {columns.map((column) => (
-                  <option key={column} value={column}>
-                    {statusLabel(column)}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            {bulk.field === 'assignee' ? (
-              <select
-                value={bulk.assignee}
-                onChange={(event) => {
-                  dispatchBulk({ type: 'assignee', assignee: event.currentTarget.value });
-                }}
-                className="h-8 rounded-sm border border-border bg-bg px-2 text-xs"
-                aria-label="Bulk assignee"
-              >
-                <option value="">Unassigned</option>
-                {members.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.label}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            {bulk.field === 'due' ? (
-              <input
-                type="date"
-                value={bulk.due}
-                onChange={(event) => {
-                  dispatchBulk({ type: 'due', due: event.currentTarget.value });
-                }}
-                className="h-8 rounded-sm border border-border bg-bg px-2 text-xs"
-                aria-label="Bulk due date"
-              />
-            ) : null}
-            {bulk.field === 'priority' ? (
-              <select
-                value={bulk.priority}
-                onChange={(event) => {
-                  dispatchBulk({ type: 'priority', priority: event.currentTarget.value });
-                }}
-                className="h-8 rounded-sm border border-border bg-bg px-2 text-xs"
-                aria-label="Bulk priority"
-              >
-                <option value="">None</option>
-                {[1, 2, 3, 4].map((value) => (
-                  <option key={value} value={value}>
-                    P{value}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            {taskCategoriesEnabled && bulk.field === 'category' ? (
-              <select
-                value={bulk.category}
-                onChange={(event) => {
-                  dispatchBulk({
-                    type: 'category',
-                    category: event.currentTarget.value as TaskCategory | 'automatic',
-                  });
-                }}
-                className="h-8 rounded-sm border border-border bg-bg px-2 text-xs"
-                aria-label="Bulk category"
-              >
-                <option value="automatic">Use automatic category</option>
-                {TASK_CATEGORY_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            <button
-              type="button"
-              disabled={pending || (bulk.field === 'status' && hasSyncedStatus)}
-              onClick={() => void applyBulk()}
-              className="h-8 rounded-sm border border-border bg-bg px-3 text-xs font-medium hover:bg-signal-soft disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {pending ? 'Applying…' : 'Apply'}
-            </button>
-            {dialog.node}
-          </>
-        }
-      />
-    </>
+    <SelectionBar
+      count={selectedCount}
+      label={selectedCount === 1 ? 'task selected' : 'tasks selected'}
+      onClear={() => {
+        setSelectedIds(new Set());
+      }}
+      className="shrink-0"
+      actions={
+        <>
+          <BulkFieldMenu
+            label="Status"
+            actionLabel="Set status"
+            disabled={pending}
+            unavailableReason={
+              hasSyncedStatus
+                ? 'A selected task’s status is controlled by an integration.'
+                : undefined
+            }
+            options={[...columns]
+              .sort((a, b) => taskListStatusRank(a) - taskListStatusRank(b))
+              .map((column) => ({ value: column, label: statusLabel(column) }))}
+            onSelect={(status) => void applyBulk({ patch: { status } })}
+          />
+          {taskCategoriesEnabled ? (
+            <BulkFieldMenu
+              label="Category"
+              actionLabel="Set category"
+              disabled={pending}
+              options={[
+                { value: 'automatic', label: 'Use automatic category' },
+                ...TASK_CATEGORY_OPTIONS.map((option) => ({
+                  value: option.value,
+                  label: option.label,
+                })),
+              ]}
+              onSelect={(category) =>
+                void applyBulk({ category: category as TaskCategory | 'automatic' })
+              }
+            />
+          ) : null}
+          {projects.length > 0 ? (
+            <BulkFieldMenu
+              label="Project"
+              actionLabel="Set project"
+              disabled={pending}
+              options={[
+                { value: '', label: 'No project' },
+                ...projects.map((project) => ({ value: project.id, label: project.label })),
+              ]}
+              onSelect={(projectId) =>
+                void applyBulk({
+                  project: projects.find((project) => project.id === projectId) ?? null,
+                })
+              }
+            />
+          ) : null}
+          <BulkFieldMenu
+            label="Assignee"
+            actionLabel="Set assignee"
+            disabled={pending}
+            options={[
+              { value: '', label: 'Unassigned' },
+              ...members.map((member) => ({ value: member.id, label: member.label })),
+            ]}
+            onSelect={(assignee) => void applyBulk({ patch: { assigneeUserId: assignee || null } })}
+          />
+          <BulkDateMenu
+            label="Due date"
+            actionLabel="Set due date"
+            disabled={pending}
+            onSelect={(due) =>
+              void applyBulk({
+                patch: { dueAt: due ? new Date(`${due}T00:00:00.000Z`) : null },
+              })
+            }
+          />
+          <BulkFieldMenu
+            label="Priority"
+            actionLabel="Set priority"
+            disabled={pending}
+            options={BULK_PRIORITY_OPTIONS}
+            onSelect={(priority) =>
+              void applyBulk({ patch: { priority: priority ? Number(priority) : null } })
+            }
+          />
+          {dialog.node}
+        </>
+      }
+    />
   );
-}
-
-function bulkReducer(state: BulkState, action: BulkAction): BulkState {
-  switch (action.type) {
-    case 'field':
-      return { ...state, field: action.field, message: null };
-    case 'status':
-      return { ...state, status: action.status, message: null };
-    case 'assignee':
-      return { ...state, assignee: action.assignee, message: null };
-    case 'due':
-      return { ...state, due: action.due, message: null };
-    case 'priority':
-      return { ...state, priority: action.priority, message: null };
-    case 'category':
-      return { ...state, category: action.category, message: null };
-    case 'message':
-      return { ...state, message: action.message };
-  }
 }
 
 // react-doctor-disable-next-line react-doctor/no-multi-comp -- Kanban columns are local task-board presentation, not reusable app components.
