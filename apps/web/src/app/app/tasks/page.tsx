@@ -8,6 +8,7 @@ import Link from 'next/link';
 
 import { ApprovalsClient } from '@/components/approvals/approvals-client';
 import { EmptyState } from '@/components/empty-state';
+import { PendingRegion } from '@/components/navigation-pending';
 import { PageHeader } from '@/components/page-header';
 import { SaveViewButton } from '@/components/saved-views/save-view-button';
 import { TaskBoard } from '@/components/tasks/task-board';
@@ -151,15 +152,15 @@ export default async function TasksPage({ searchParams }: PageProps<'/app/tasks'
       ) : null}
 
       {rows.length === 0 ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <PendingRegion className="min-h-0 flex-1 overflow-y-auto">
           <TasksEmptyState
             activeFilters={activeFilters}
             pendingTaskItems={pendingTaskItems}
             view={view}
           />
-        </div>
+        </PendingRegion>
       ) : (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <PendingRegion className="flex min-h-0 min-w-0 flex-1 flex-col">
           {
             <LoadedTaskBoard
               rows={rows}
@@ -179,7 +180,7 @@ export default async function TasksPage({ searchParams }: PageProps<'/app/tasks'
               taskCategoriesEnabled={taskCategoriesEnabled}
             />
           }
-        </div>
+        </PendingRegion>
       )}
 
       {taskSuggestions.length > 0 ? (

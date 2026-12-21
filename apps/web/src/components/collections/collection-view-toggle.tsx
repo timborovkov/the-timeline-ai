@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { ParamLink } from '@/components/navigation-pending';
 
 export function CollectionViewToggle<T extends string>({
   label,
@@ -14,7 +14,7 @@ export function CollectionViewToggle<T extends string>({
   return (
     <nav aria-label={label} className="inline-flex overflow-hidden rounded-sm bg-surface">
       {views.map((nextView) => (
-        <Link
+        <ParamLink
           key={nextView}
           href={hrefFor(nextView)}
           aria-current={current === nextView ? 'page' : undefined}
@@ -25,7 +25,7 @@ export function CollectionViewToggle<T extends string>({
           }`}
         >
           {nextView}
-        </Link>
+        </ParamLink>
       ))}
     </nav>
   );

@@ -7,6 +7,7 @@ import { BoardCreateDialog } from '@/components/boards/board-create-form';
 import { CollectionGroup } from '@/components/collections/collection-group';
 import { CollectionRow } from '@/components/collections/collection-row';
 import { EmptyState } from '@/components/empty-state';
+import { IntentLink } from '@/components/navigation-pending';
 import { PageHeader } from '@/components/page-header';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
 import { PinnedWorkspaceManager } from '@/components/pins/pinned-workspace-manager';
@@ -141,12 +142,12 @@ export default async function WorkPage({ searchParams }: PageProps<'/app/work'>)
                 {mentionPings.map((notification) => (
                   <CollectionRow key={notification.id}>
                     <CollectionRow.Title>
-                      <Link
+                      <IntentLink
                         href={notificationHref(notification)}
                         className="block whitespace-normal [overflow-wrap:anywhere] hover:underline"
                       >
                         {notification.summary}
-                      </Link>
+                      </IntentLink>
                     </CollectionRow.Title>
                   </CollectionRow>
                 ))}
@@ -206,12 +207,12 @@ export default async function WorkPage({ searchParams }: PageProps<'/app/work'>)
                 {boards.map((board) => (
                   <CollectionRow key={board.id}>
                     <CollectionRow.Title>
-                      <Link
+                      <IntentLink
                         href={`/app/boards/${board.id}`}
                         className="block whitespace-normal [overflow-wrap:anywhere] hover:underline"
                       >
                         {board.name}
-                      </Link>
+                      </IntentLink>
                     </CollectionRow.Title>
                     <CollectionRow.Context>
                       Updated <RegionalDate value={board.updatedAt} />

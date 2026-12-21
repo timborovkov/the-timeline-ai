@@ -1,5 +1,4 @@
-import Link from 'next/link';
-
+import { ParamLink } from '@/components/navigation-pending';
 import { RegionalNumber } from '@/components/regional-number';
 
 const PAGE_LINK_CLASS = 'inline-flex min-h-11 items-center underline';
@@ -24,15 +23,15 @@ export function OffsetPageNav({
   return (
     <nav aria-label={label} className="flex items-center gap-4 text-sm">
       {page > 1 ? (
-        <Link className={PAGE_LINK_CLASS} href={href(page - 1)}>
+        <ParamLink className={PAGE_LINK_CLASS} href={href(page - 1)}>
           {previousLabel}
-        </Link>
+        </ParamLink>
       ) : null}
       {showPageNumber ? <span>Page {page}</span> : null}
       {hasNext ? (
-        <Link className={PAGE_LINK_CLASS} href={href(page + 1)}>
+        <ParamLink className={PAGE_LINK_CLASS} href={href(page + 1)}>
           {nextLabel}
-        </Link>
+        </ParamLink>
       ) : null}
     </nav>
   );

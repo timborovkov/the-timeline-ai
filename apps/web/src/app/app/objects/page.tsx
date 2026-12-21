@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { z } from 'zod';
 
 import { EmptyState } from '@/components/empty-state';
+import { PendingRegion } from '@/components/navigation-pending';
 import { ObjectCleanupList } from '@/components/objects/object-cleanup-list';
 import { ObjectCleanupSuggestions } from '@/components/objects/object-cleanup-suggestions';
 import { ObjectIndexPeek } from '@/components/objects/object-index-peek';
@@ -130,7 +131,7 @@ export default async function ObjectsIndexPage({
       ) : null}
 
       <ObjectListViewport>
-        <div className="min-w-0">
+        <PendingRegion className="min-w-0">
           <div className="min-w-0">
             {rows.length === 0 ? (
               <ObjectsEmptyState activeFilters={activeFilters} />
@@ -167,7 +168,7 @@ export default async function ObjectsIndexPage({
               />
             </div>
           ) : null}
-        </div>
+        </PendingRegion>
       </ObjectListViewport>
     </div>
   );
