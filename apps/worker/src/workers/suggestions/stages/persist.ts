@@ -20,6 +20,19 @@ type FinalizedProposals = Awaited<ReturnType<typeof finalizeProposalBundles>>;
  * record maintenance. Stops early, reporting `current: false`, when the source
  * stops being current between writes.
  */
+const ITEM_ONLY_FIELDS = [
+  'title',
+  'description',
+  'evidenceRawEventIds',
+  'grounding',
+  'verdict',
+  'coverage',
+  'sourceDraftId',
+  'operation',
+  'targetKind',
+  'targetId',
+] as const;
+
 export async function persistProposals(
   db: Db,
   scope: ReturnType<typeof withTeam>,
@@ -159,6 +172,14 @@ export async function persistProposals(
             ? (objectTypeById.get(item.targetId ?? '') ?? null)
             : null,
         );
+        // The model sometimes nests item fields inside a record payload. They
+        // are not record fields, and automatic approval rejects unknown keys.
+        const misplacedDescription =
+          item.targetKind === 'task' || item.targetKind === 'object'
+            ? proposedPayload.description
+            : undefined;
+        if (item.targetKind === 'task' || item.targetKind === 'object')
+          for (const field of ITEM_ONLY_FIELDS) Reflect.deleteProperty(proposedPayload, field);
         const relationshipEvidence = item.auditId
           ? verifiedRelationships.get(item.auditId)
           : undefined;
@@ -171,7 +192,9 @@ export async function persistProposals(
           targetKind: item.targetKind,
           targetId: item.targetId ?? null,
           title: item.title,
-          description: item.description ?? null,
+          description:
+            item.description ??
+            (typeof misplacedDescription === 'string' ? misplacedDescription.slice(0, 500) : null),
           dedupeKey: suggestions.suggestionDedupeKey({
             documentChunkId: source.dedupe.documentChunkId,
             rawEventId: source.dedupe.rawEventId,

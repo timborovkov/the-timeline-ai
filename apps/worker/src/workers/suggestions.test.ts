@@ -1032,6 +1032,61 @@ describe('processSuggestionJob', () => {
     expect(updated?.status).toBe('proposal');
   });
 
+  it('automatically approves a reported problem whose description the model nested in the payload', async () => {
+    const id = crypto.randomUUID();
+    const description = 'The login page is broken. No owner or deadline is stated.';
+    await seedRawEvent(db as never, {
+      id,
+      source: 'meeting',
+      text: '[30s] Alex: The login page is broken.',
+    });
+    await processSuggestionJob(
+      { db: db as never },
+      { rawEventId: id, teamId: TEAM_ID },
+      {
+        getEnv: env,
+        models: {
+          chat: vi.fn().mockResolvedValue({
+            model: MODEL_ID,
+            object: {
+              bundles: [
+                {
+                  title: 'Fix broken login page',
+                  confidence: 'high',
+                  items: [
+                    {
+                      operation: 'create',
+                      targetKind: 'task',
+                      title: 'Fix broken login page',
+                      proposedPayload: {
+                        canonicalName: 'Fix broken login page',
+                        title: 'Fix broken login page',
+                        description,
+                        evidenceRawEventIds: [id],
+                      },
+                      evidenceRawEventIds: [id],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        },
+      },
+    );
+    const [pending] = await db.select().from(agentSuggestionItems);
+    expect(pending?.description).toBe(description);
+    expect(pending?.proposedPayload).not.toHaveProperty('description');
+    expect(pending?.proposedPayload).not.toHaveProperty('title');
+    await processSuggestionJob(
+      { db: db as never },
+      { scope: 'record_maintenance', teamId: TEAM_ID },
+    );
+    const [applied] = await db.select().from(agentSuggestionItems);
+    expect(applied).toMatchObject({ status: 'accepted', resolvedByUserId: null });
+    expect(applied?.metadata).toMatchObject({ approval_decision: 'automatic' });
+  });
+
   describe('decision reversals', () => {
     const seedDecision = async (canonicalName: string) => {
       const [row] = await db
