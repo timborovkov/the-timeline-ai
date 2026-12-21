@@ -164,6 +164,14 @@ export function inputTokenBudgetFor(
 
 export function truncateTextToTokenBudget(text: string, maxTokens: number): string {
   if (estimateTextTokens(text) <= maxTokens) return text;
-  const maxChars = Math.max(1, maxTokens * 4);
+  return cutText(text, Math.max(1, maxTokens * 4));
+}
+
+/** Caps prompt text at `maxChars`, marking a cut with an ellipsis. */
+export function truncateText(text: string, maxChars: number): string {
+  return text.length <= maxChars ? text : cutText(text, maxChars);
+}
+
+function cutText(text: string, maxChars: number): string {
   return `${text.slice(0, Math.max(1, maxChars - 1))}…`;
 }

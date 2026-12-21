@@ -5,7 +5,7 @@ import {
   fenceExternalContent,
   fenceExternalMetadata,
   fenceExternalText,
-} from '#src/agent/external-content.js';
+} from '#src/llm/external-content.js';
 
 describe('fenceExternalContent', () => {
   it('removes nested fence markers and escapes structural attributes', () => {

@@ -16,7 +16,6 @@ import { eventSource, type Db } from '@timeline/db';
 import { BOARD_TEMPLATE_KINDS } from '@timeline/db/contracts/board-kinds';
 import { z } from 'zod';
 
-import { fenceExternalMetadata, fenceExternalText } from '#src/agent/external-content.js';
 import * as agent from '#src/agent/index.js';
 import {
   buildPresentedTimelineMoments,
@@ -56,6 +55,7 @@ import {
   getIntegrationResourceInput,
   nativeProviderSchema,
 } from '#src/integrations/tool-inputs.js';
+import { fenceExternalMetadata, fenceExternalText } from '#src/llm/external-content.js';
 import { childLogger } from '#src/logger.js';
 import { type McpAuthPrincipal, resolveMcpBearer } from '#src/mcp-server/oauth.js';
 import * as objects from '#src/objects/index.js';

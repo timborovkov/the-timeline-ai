@@ -88,7 +88,10 @@ describe('workspace update moments', () => {
       ],
       momentIdByEventId: { a: 'whole', b: 'partial' },
     });
-    expect(moments.map((moment) => moment.title)).toContain('Pilot launch confirmed');
+    // Moment text reaches the model fenced as untrusted source content.
+    expect(moments.map((moment) => moment.title)).toContain(
+      '<external_content source="timeline-moment">Pilot launch confirmed</external_content>',
+    );
     // Four of the partial moment's events fall outside the window; its stored text would report them.
     expect(JSON.stringify(moments)).not.toContain('Week of budget fights');
     expect(JSON.stringify(moments)).not.toContain('Stored summary for partial');

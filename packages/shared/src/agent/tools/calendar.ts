@@ -1,11 +1,11 @@
 import { EVENT_VISIBILITIES } from '@timeline/db/contracts/workspace-access';
 import { z } from 'zod';
 
-import { fenceExternalContent } from '#src/agent/external-content.js';
 import { proposalMetadata, defineAgentTool } from '#src/agent/tools/define.js';
 import { CALENDAR_AVAILABILITIES, RECURRENCE_EDIT_SCOPES } from '#src/calendar/contract.js';
 import { artifactRefCitation } from '#src/citation.js';
 import { UUID_RE } from '#src/identifiers.js';
+import { fenceExternalContent } from '#src/llm/external-content.js';
 import { childLogger } from '#src/logger.js';
 import { suggestionDedupeKey } from '#src/suggestions/index.js';
 import { type TeamScope } from '#src/team-scope.js';

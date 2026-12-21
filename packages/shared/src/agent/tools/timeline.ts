@@ -1,7 +1,6 @@
 import { eventSource } from '@timeline/db';
 import { z } from 'zod';
 
-import { fenceExternalContent } from '#src/agent/external-content.js';
 import {
   buildPresentedTimelineMoments,
   hydrateCompleteMomentEvents,
@@ -17,6 +16,7 @@ import { defineAgentTool } from '#src/agent/tools/define.js';
 import { getAppGuideRoute, searchAppGuide } from '#src/app-guide.js';
 import { artifactRefCitation } from '#src/citation.js';
 import { UUID_RE } from '#src/identifiers.js';
+import { fenceExternalContent } from '#src/llm/external-content.js';
 import { enrichEvidenceContext } from '#src/retrieval/context.js';
 import { type SearchRankingSummary } from '#src/retrieval/ranking.js';
 import { type TeamScope } from '#src/team-scope.js';

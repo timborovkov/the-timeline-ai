@@ -2,7 +2,6 @@ import { BOARD_LANE_KINDS, BOARD_TEMPLATE_KINDS } from '@timeline/db/contracts/b
 import { RELATIONSHIP_KINDS } from '@timeline/db/contracts/object-kinds';
 import { z } from 'zod';
 
-import { fenceExternalContent } from '#src/agent/external-content.js';
 import {
   defineAgentTool,
   type AgentToolContext,
@@ -15,6 +14,7 @@ import {
   type BoardLaneInput,
 } from '#src/boards/index.js';
 import { artifactRefCitation } from '#src/citation.js';
+import { fenceExternalContent } from '#src/llm/external-content.js';
 import { StaleWorkspaceStateError } from '#src/mutation-errors.js';
 import { OBJECT_TYPES } from '#src/objects/types.js';
 import { stableJson } from '#src/reconciliation/stable-json.js';

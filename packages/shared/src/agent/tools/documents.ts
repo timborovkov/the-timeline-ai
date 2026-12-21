@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { fenceExternalContent } from '#src/agent/external-content.js';
 import {
   listDocumentChanges,
   listDocumentChangesInput,
@@ -11,6 +10,7 @@ import { RETRIEVAL_RANKING_MODES } from '#src/agent/retrieval-contract.js';
 import { defineAgentTool } from '#src/agent/tools/define.js';
 import { artifactRefCitation } from '#src/citation.js';
 import { UUID_RE } from '#src/identifiers.js';
+import { fenceExternalContent } from '#src/llm/external-content.js';
 import { enrichEvidenceContext } from '#src/retrieval/context.js';
 import { type SearchRankingSummary } from '#src/retrieval/ranking.js';
 
