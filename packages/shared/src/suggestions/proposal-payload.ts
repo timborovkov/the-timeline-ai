@@ -93,25 +93,12 @@ const RELATIONSHIP_TO_ALIASES = [
 ] as const;
 const RELATIONSHIP_ALIAS_KEYS = [...RELATIONSHIP_FROM_ALIASES, ...RELATIONSHIP_TO_ALIASES] as const;
 
-export interface ProposalPayloadItem {
-  operation?: string;
-  targetKind: string;
-  title?: string;
-  proposedPayload: unknown;
-}
-
 function omitKeys(
   payload: Record<string, unknown>,
   keys: readonly string[],
 ): Record<string, unknown> {
   const keySet = new Set(keys);
   return Object.fromEntries(Object.entries(payload).filter(([key]) => !keySet.has(key)));
-}
-
-function recordFromUnknown(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? { ...(value as Record<string, unknown>) }
-    : {};
 }
 
 function trimmedString(value: unknown): string | null {
@@ -301,7 +288,7 @@ function normalizeRelationshipKind(value: unknown): RelationshipKind {
   return RELATIONSHIP_KIND_ALIASES[normalized] ?? 'related';
 }
 
-function normalizeRelationshipProposalPayload(
+export function normalizeRelationshipProposalPayload(
   payload: Record<string, unknown>,
 ): Record<string, unknown> {
   const from = pickRelationshipEndpoint(
@@ -353,85 +340,46 @@ function relationshipEndpointCount(payload: Record<string, unknown>, side: 'from
   ).length;
 }
 
-export function normalizeProposalPayload(item: ProposalPayloadItem): Record<string, unknown> {
-  let payload = coerceMemberIdFields(recordFromUnknown(item.proposedPayload));
-  if (item.targetKind === 'task' || item.targetKind === 'object') {
-    // These hints have no explicit-clear semantics. Preserve null on IDs,
-    // dates and priorities, where it is an intentional clear operation.
-    for (const key of [
-      'status',
-      'type',
-      'projectName',
-      'createProjectName',
-      'ownerName',
-      'assigneeName',
-    ]) {
-      if (payload[key] === null) payload = omitKeys(payload, [key]);
-    }
+export function calendarCreateDraftIssues(payload: Record<string, unknown>): string[] {
+  const hasTimeHint = [
+    'startAt',
+    'endAt',
+    'startDate',
+    'endDate',
+    ...CALENDAR_START_ALIASES,
+    ...CALENDAR_END_ALIASES,
+    ...CALENDAR_START_DATE_ALIASES,
+    ...CALENDAR_END_DATE_ALIASES,
+  ].some((key) => isPresent(payload[key]));
+  if (!hasTimeHint) return [];
+  const issues: string[] = [];
+  if (typeof payload.startAt !== 'string' && typeof payload.startDate !== 'string') {
+    issues.push('calendar create is missing startAt/startDate');
   }
-  if (item.targetKind === 'calendar_event') {
-    payload = normalizeCalendarProposalAliases(payload);
+  if (
+    typeof payload.endAt !== 'string' &&
+    typeof payload.endDate !== 'string' &&
+    typeof payload.startAt !== 'string' &&
+    typeof payload.startDate !== 'string'
+  ) {
+    issues.push('calendar create is missing endAt/endDate');
   }
-  if (item.targetKind === 'object_relationship') {
-    payload = normalizeRelationshipProposalPayload(payload);
-  }
-  return payload;
+  return issues;
 }
 
-export function canonicalProposalPayloadIssues(item: ProposalPayloadItem): string[] {
-  const payload = normalizeProposalPayload(item);
+export function relationshipDraftIssues(payload: Record<string, unknown>): string[] {
   const issues: string[] = [];
-  for (const key of [
-    'ownerUserId',
-    'assigneeUserId',
-    'fromEntityId',
-    'toEntityId',
-    'parentObjectId',
-  ]) {
-    const value = payload[key];
-    if (value === null || value === undefined || value === '') continue;
-    if (!isUuid(value)) {
-      issues.push(`${key} is not a UUID`);
-    }
+  if (
+    !RELATIONSHIP_KINDS.includes(payload.kind as RelationshipKind) ||
+    typeof payload.kind !== 'string'
+  ) {
+    issues.push('relationship kind is invalid');
   }
-  if (item.targetKind === 'calendar_event' && item.operation === 'create') {
-    const hasTimeHint = [
-      'startAt',
-      'endAt',
-      'startDate',
-      'endDate',
-      ...CALENDAR_START_ALIASES,
-      ...CALENDAR_END_ALIASES,
-      ...CALENDAR_START_DATE_ALIASES,
-      ...CALENDAR_END_DATE_ALIASES,
-    ].some((key) => isPresent(payload[key]));
-    if (hasTimeHint) {
-      if (typeof payload.startAt !== 'string' && typeof payload.startDate !== 'string') {
-        issues.push('calendar create is missing startAt/startDate');
-      }
-      if (
-        typeof payload.endAt !== 'string' &&
-        typeof payload.endDate !== 'string' &&
-        typeof payload.startAt !== 'string' &&
-        typeof payload.startDate !== 'string'
-      ) {
-        issues.push('calendar create is missing endAt/endDate');
-      }
-    }
+  if (relationshipEndpointCount(payload, 'from') !== 1) {
+    issues.push('relationship source endpoint is not unique');
   }
-  if (item.targetKind === 'object_relationship') {
-    if (
-      !RELATIONSHIP_KINDS.includes(payload.kind as RelationshipKind) ||
-      typeof payload.kind !== 'string'
-    ) {
-      issues.push('relationship kind is invalid');
-    }
-    if (relationshipEndpointCount(payload, 'from') !== 1) {
-      issues.push('relationship source endpoint is not unique');
-    }
-    if (relationshipEndpointCount(payload, 'to') !== 1) {
-      issues.push('relationship target endpoint is not unique');
-    }
+  if (relationshipEndpointCount(payload, 'to') !== 1) {
+    issues.push('relationship target endpoint is not unique');
   }
   return issues;
 }
