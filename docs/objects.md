@@ -51,7 +51,7 @@ Status vocabularies are *free-form text*, validated at the app layer because the
 | `project`         | planning · active · on_hold · shipped · cancelled   |
 | `incident`        | open · mitigated · resolved · postmortem            |
 | `hiring_loop`     | sourcing · interviewing · offer · hired · closed    |
-| `decision`        | draft · proposed · accepted · rejected              |
+| `decision`        | draft · proposed · accepted · superseded · rejected |
 | *everything else* | open · active · archived                            |
 
 `stage` is opt-in (used by kanban boards), `priority` is a smallint 1–4 with 1 = urgent, and `due_at` is a tz-aware timestamp. Conversation review should propose priority on goals and tracked work when urgency is in the evidence. Do not add a second importance score. Hub role (goal vs work vs finding vs mention) is behavioral and lives in [relational-memory.md](./relational-memory.md); findings and one-off mentions should not mint sibling Timeline objects.

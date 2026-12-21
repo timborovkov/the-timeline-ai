@@ -7,7 +7,7 @@ const OBJECT_STATUS_OPTIONS: Record<string, readonly string[]> = {
   project: ['planning', 'active', 'on_hold', 'shipped', 'cancelled'],
   incident: ['open', 'mitigated', 'resolved', 'postmortem'],
   hiring_loop: ['sourcing', 'interviewing', 'offer', 'hired', 'closed'],
-  decision: ['draft', 'proposed', 'accepted', 'rejected'],
+  decision: ['draft', 'proposed', 'accepted', 'superseded', 'rejected'],
   person: ['active', 'archived'],
   company: ['active', 'archived'],
 };
