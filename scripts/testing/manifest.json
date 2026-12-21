@@ -8,7 +8,7 @@
   "apps/web/scripts/check-public-origin.test.ts": {
     "group": "unit"
   },
-  "packages/shared/src/agent/workspace-tools.test.ts": {
+  "packages/shared/src/agent/tools/workspace.test.ts": {
     "group": "integration"
   },
   "packages/shared/src/objects/chat-turns.test.ts": {
