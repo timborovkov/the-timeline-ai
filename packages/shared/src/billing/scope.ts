@@ -81,7 +81,12 @@ import {
   bundledInfrastructureMeter,
   freeIncludedUsageRemainingCents,
 } from '#src/billing/policy.js';
-import { buildBillingPresentation } from '#src/billing/presentation.js';
+import {
+  buildBillingPresentationSummary,
+  recordedBillingCharges,
+  type BillingPresentation,
+  type PresentationSettlement,
+} from '#src/billing/presentation.js';
 import type { BillingProvider, PolarUsageEvent } from '#src/billing/provider.js';
 import {
   expireStaleBillingReservations,
@@ -563,11 +568,291 @@ async function ingestPolarUsageIfPending(input: {
   }
 }
 
+/**
+ * Settlement rows that can contribute to recorded charges for the charge window.
+ * `recordedChargesForPeriod` skips non-billable, comped and non-chargeable rows
+ * before reading anything else, so those are left in the database. A missing key
+ * reads as NULL, which IS DISTINCT FROM keeps.
+ */
+async function loadPresentationSettlements(
+  tx: Db,
+  teamId: string,
+  chargeWindowStart: Date,
+): Promise<PresentationSettlement[]> {
+  // Late settlements are selected by recording time, then attributed by usage time.
+  const ledgerSettlements = await tx
+    .select({
+      operationId: billingUsageLedger.operationId,
+      meterId: billingUsageLedger.meterId,
+      nativeUnits: billingUsageLedger.nativeUnits,
+      occurredAt: billingUsageLedger.occurredAt,
+      billable: billingUsageLedger.billable,
+      metadata: billingUsageLedger.metadata,
+      reservationId: billingUsageLedger.reservationId,
+    })
+    .from(billingUsageLedger)
+    .where(
+      and(
+        eq(billingUsageLedger.teamId, teamId),
+        eq(billingUsageLedger.kind, 'settlement'),
+        or(
+          gte(billingUsageLedger.createdAt, chargeWindowStart),
+          gte(billingUsageLedger.occurredAt, chargeWindowStart),
+        ),
+        eq(billingUsageLedger.billable, true),
+        sql`${billingUsageLedger.metadata} -> 'presentation_comped' IS DISTINCT FROM 'true'::jsonb`,
+        sql`${billingUsageLedger.metadata} -> 'presentation_chargeable' IS DISTINCT FROM 'false'::jsonb`,
+      ),
+    );
+  // Reservation metadata is large and only decides the currency of settlements
+  // without a presentation_currency stamp, so only those read their reservation.
+  const unstampedReservationIds = [
+    ...new Set(
+      ledgerSettlements.flatMap((row) =>
+        row.reservationId && !('presentation_currency' in row.metadata) ? [row.reservationId] : [],
+      ),
+    ),
+  ];
+  const admissions = new Map<
+    string,
+    {
+      meterId: string;
+      metadata: Record<string, unknown>;
+      admittedPlanId: BillingPlanId | null;
+    }
+  >();
+  for (let i = 0; i < unstampedReservationIds.length; i += 1000) {
+    const rows = await tx
+      .select({
+        id: billingUsageReservations.id,
+        meterId: billingUsageReservations.meterId,
+        metadata: billingUsageReservations.metadata,
+        admittedPlanId: billingUsageReservations.admittedPlanId,
+      })
+      .from(billingUsageReservations)
+      .where(
+        and(
+          eq(billingUsageReservations.teamId, teamId),
+          inArray(billingUsageReservations.id, unstampedReservationIds.slice(i, i + 1000)),
+        ),
+      );
+    for (const { id, ...admission } of rows) admissions.set(id, admission);
+  }
+  return ledgerSettlements.map((row) => {
+    const admission = row.reservationId ? admissions.get(row.reservationId) : undefined;
+    return admission?.meterId === row.meterId
+      ? {
+          ...row,
+          reservationMetadata: admission.metadata,
+          reservationAdmittedPlanId: admission.admittedPlanId,
+        }
+      : row;
+  });
+}
+
 export function createBillingScope(deps: BillingScopeDeps) {
   const { db, teamId, userId, ensureMember, provider } = deps;
   const log = childLogger('billing:scope');
 
   const ensureAccount = () => ensureTeamBillingAccount(db, teamId);
+
+  async function loadDashboard(options: {
+    canManageBilling?: boolean | undefined;
+    recordedCharges: boolean;
+  }) {
+    const dashboardRole = await ensureMember();
+    await ensureAccount();
+    return db.transaction(
+      async (tx) => {
+        const [account] = await tx
+          .select()
+          .from(teamBillingAccounts)
+          .where(eq(teamBillingAccounts.teamId, teamId))
+          .limit(1);
+        if (!account) throw new Error('Billing account unavailable');
+        const now = new Date();
+        const commercial = resolveTeamCommercialTerms(account, now);
+        const plan = PLAN_CATALOG[commercial.planId];
+        const capacity = CAPACITY_BY_PLAN[commercial.planId];
+        const ym = periodYm(now);
+        const counters = await tx
+          .select()
+          .from(billingUsageCounters)
+          .where(
+            and(eq(billingUsageCounters.teamId, teamId), eq(billingUsageCounters.periodYm, ym)),
+          );
+        const byMeter = Object.fromEntries(
+          counters.map((row) => [
+            row.meterId,
+            {
+              nativeUnits: Number(row.nativeUnits),
+              customerChargeCents: row.customerChargeCents,
+              capEligibleChargeCents: row.capEligibleChargeCents,
+            },
+          ]),
+        ) as Partial<
+          Record<
+            BillingMeterId,
+            { nativeUnits: number; customerChargeCents: number; capEligibleChargeCents: number }
+          >
+        >;
+        const storageMeter = byMeter.storage_gb_month;
+        const liveStorageGb = storageGbFromBytes(
+          await sumTeamStoredBytes(tx as unknown as Db, teamId),
+        );
+        // Period GB-month counters stay on `byMeter` for plan-cost preview.
+        // Live GiB is display-only (usage meter, remaining, presentation).
+        const displayMeters = {
+          ...byMeter,
+          storage_gb_month: {
+            nativeUnits: liveStorageGb,
+            customerChargeCents: storageMeter?.customerChargeCents ?? 0,
+            capEligibleChargeCents: storageMeter?.capEligibleChargeCents ?? 0,
+          },
+        };
+        const meteredSpendCents = countedSpendCents(counters, isSeatPricedTeamAccount(account));
+        const utilization = spendCapUtilization(meteredSpendCents, account.spendCapCents);
+        const freeRemaining = {
+          ...freeAllowanceRemaining(displayMeters),
+          ...(account.planId === 'free' || effectiveBillingPlanId(account) === 'free'
+            ? {
+                includedUsageCents: freeIncludedUsageRemainingCents(displayMeters),
+              }
+            : {}),
+        };
+        const canManageBilling = Boolean(
+          options.canManageBilling && (dashboardRole === 'owner' || dashboardRole === 'admin'),
+        );
+        let restrictionReason:
+          'email_unverified' | 'free_grant_elsewhere' | 'contact_owner' | null = null;
+        if (account.planId === 'free' && account.billingState === 'restricted') {
+          const [owner] = await tx
+            .select({ emailVerified: users.emailVerified })
+            .from(teamMembers)
+            .innerJoin(users, eq(users.id, teamMembers.userId))
+            .where(
+              and(
+                eq(teamMembers.teamId, teamId),
+                eq(teamMembers.userId, userId),
+                eq(teamMembers.role, 'owner'),
+                isNull(teamMembers.removedAt),
+              ),
+            )
+            .limit(1);
+          if (!owner) restrictionReason = 'contact_owner';
+          else if (!owner.emailVerified) restrictionReason = 'email_unverified';
+          else {
+            const [grant] = await tx
+              .select({ assignedTeamId: billingFreeGrants.assignedTeamId })
+              .from(billingFreeGrants)
+              .where(and(eq(billingFreeGrants.userId, userId), isNull(billingFreeGrants.revokedAt)))
+              .limit(1);
+            if (grant?.assignedTeamId && grant.assignedTeamId !== teamId)
+              restrictionReason = 'free_grant_elsewhere';
+          }
+        }
+
+        const sidebar = deriveSidebarBillingSummary({
+          planId: commercial.planId,
+          canManageBilling,
+          meteredSpendCents,
+          spendCapCents: account.spendCapCents,
+          includedDiscountRemainingCents: account.includedDiscountRemainingCents,
+          freeRemaining,
+        });
+        const [memberCountRow] = await tx
+          .select({
+            activeMemberCount: sql<number>`count(*)::int`,
+          })
+          .from(teamMembers)
+          .where(
+            and(
+              eq(teamMembers.teamId, teamId),
+              isNull(teamMembers.removedAt),
+              inArray(teamMembers.role, FULL_MEMBER_ROLES),
+            ),
+          );
+        const activeMemberCount = memberCountRow?.activeMemberCount ?? 0;
+        const nudge = deriveBillingNudge({
+          planId: commercial.planId,
+          canManageBilling,
+          utilization,
+          freeRemaining,
+          meteredSpendCents,
+          spendInUsd: isSeatPricedTeamAccount(account),
+        });
+        const chargeWindowStart =
+          (commercial.planId === 'free' ? null : account.periodStartedAt) ??
+          new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+        const presentationInput = {
+          account,
+          meters: displayMeters,
+          meteredSpendCents,
+          activeMembers: activeMemberCount,
+          shadowBilling: accountUsesShadowBilling(account),
+          now,
+        };
+        const presentation = canManageBilling
+          ? buildBillingPresentationSummary(presentationInput)
+          : null;
+        if (presentation) applyBillingPresentationToSidebar(sidebar, presentation);
+        const charges =
+          presentation && options.recordedCharges
+            ? recordedBillingCharges({
+                ...presentationInput,
+                settlements: await loadPresentationSettlements(
+                  tx as unknown as Db,
+                  teamId,
+                  chargeWindowStart,
+                ),
+              })
+            : null;
+        const shadowBilling = accountUsesShadowBilling(account);
+        return {
+          presentation,
+          charges,
+          account: { ...account, shadowBilling },
+          plan,
+          capacity,
+          freeAllowances: FREE_ALLOWANCES,
+          freeRemaining,
+          utilization,
+          nudge,
+          sidebar,
+          restrictionReason,
+          periodYm: ym,
+          meters: displayMeters,
+          meteredSpendCents,
+          activeMemberCount,
+          /** True when live charges would block the next costly action. */
+          costBearingPaused: compSuppressesPolarCharges(account)
+            ? compCostBearingPaused({
+                billingState: account.billingState,
+                shadowBilling,
+                entitlementsPlanId: commercial.planId,
+                spendCapCents: account.spendCapCents,
+                meteredSpendCents,
+                freeAllowanceExhausted: (freeRemaining.includedUsageCents ?? Infinity) <= 0,
+              })
+            : account.planId === 'team' && account.teamSeatTerms
+              ? !billingStateAllowsReservation(account.billingState) ||
+                !account.periodEndsAt ||
+                account.periodEndsAt <= now ||
+                (account.includedDiscountRemainingCents <= 0 &&
+                  meteredSpendCents >= account.spendCapCents)
+              : costBearingPausedFromAccount({
+                  planId: commercial.planId,
+                  billingState: account.billingState,
+                  shadowBilling,
+                  spendCapCents: account.spendCapCents,
+                  meteredSpendCents,
+                  freeRemaining,
+                }),
+        };
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    );
+  }
 
   return {
     async isExistingTeam() {
@@ -595,259 +880,28 @@ export function createBillingScope(deps: BillingScopeDeps) {
       });
     },
 
+    /** The billing dashboard, with recorded charges summed from the period's settlements. */
     async getDashboard(options?: { canManageBilling?: boolean }) {
-      const dashboardRole = await ensureMember();
-      await ensureAccount();
-      return db.transaction(
-        async (tx) => {
-          const [account] = await tx
-            .select()
-            .from(teamBillingAccounts)
-            .where(eq(teamBillingAccounts.teamId, teamId))
-            .limit(1);
-          if (!account) throw new Error('Billing account unavailable');
-          const now = new Date();
-          const commercial = resolveTeamCommercialTerms(account, now);
-          const plan = PLAN_CATALOG[commercial.planId];
-          const capacity = CAPACITY_BY_PLAN[commercial.planId];
-          const ym = periodYm(now);
-          const counters = await tx
-            .select()
-            .from(billingUsageCounters)
-            .where(
-              and(eq(billingUsageCounters.teamId, teamId), eq(billingUsageCounters.periodYm, ym)),
-            );
-          const byMeter = Object.fromEntries(
-            counters.map((row) => [
-              row.meterId,
-              {
-                nativeUnits: Number(row.nativeUnits),
-                customerChargeCents: row.customerChargeCents,
-                capEligibleChargeCents: row.capEligibleChargeCents,
-              },
-            ]),
-          ) as Partial<
-            Record<
-              BillingMeterId,
-              { nativeUnits: number; customerChargeCents: number; capEligibleChargeCents: number }
-            >
-          >;
-          const storageMeter = byMeter.storage_gb_month;
-          const liveStorageGb = storageGbFromBytes(
-            await sumTeamStoredBytes(tx as unknown as Db, teamId),
-          );
-          // Period GB-month counters stay on `byMeter` for plan-cost preview.
-          // Live GiB is display-only (usage meter, remaining, presentation).
-          const displayMeters = {
-            ...byMeter,
-            storage_gb_month: {
-              nativeUnits: liveStorageGb,
-              customerChargeCents: storageMeter?.customerChargeCents ?? 0,
-              capEligibleChargeCents: storageMeter?.capEligibleChargeCents ?? 0,
-            },
-          };
-          const meteredSpendCents = countedSpendCents(counters, isSeatPricedTeamAccount(account));
-          const utilization = spendCapUtilization(meteredSpendCents, account.spendCapCents);
-          const freeRemaining = {
-            ...freeAllowanceRemaining(displayMeters),
-            ...(account.planId === 'free' || effectiveBillingPlanId(account) === 'free'
-              ? {
-                  includedUsageCents: freeIncludedUsageRemainingCents(displayMeters),
-                }
-              : {}),
-          };
-          const canManageBilling = Boolean(
-            options?.canManageBilling && (dashboardRole === 'owner' || dashboardRole === 'admin'),
-          );
-          let restrictionReason:
-            'email_unverified' | 'free_grant_elsewhere' | 'contact_owner' | null = null;
-          if (account.planId === 'free' && account.billingState === 'restricted') {
-            const [owner] = await tx
-              .select({ emailVerified: users.emailVerified })
-              .from(teamMembers)
-              .innerJoin(users, eq(users.id, teamMembers.userId))
-              .where(
-                and(
-                  eq(teamMembers.teamId, teamId),
-                  eq(teamMembers.userId, userId),
-                  eq(teamMembers.role, 'owner'),
-                  isNull(teamMembers.removedAt),
-                ),
-              )
-              .limit(1);
-            if (!owner) restrictionReason = 'contact_owner';
-            else if (!owner.emailVerified) restrictionReason = 'email_unverified';
-            else {
-              const [grant] = await tx
-                .select({ assignedTeamId: billingFreeGrants.assignedTeamId })
-                .from(billingFreeGrants)
-                .where(
-                  and(eq(billingFreeGrants.userId, userId), isNull(billingFreeGrants.revokedAt)),
-                )
-                .limit(1);
-              if (grant?.assignedTeamId && grant.assignedTeamId !== teamId)
-                restrictionReason = 'free_grant_elsewhere';
-            }
-          }
+      const { presentation, charges, ...dashboard } = await loadDashboard({
+        canManageBilling: options?.canManageBilling,
+        recordedCharges: true,
+      });
+      const full: BillingPresentation | null =
+        presentation && charges ? { ...presentation, charges } : null;
+      return { presentation: full, ...dashboard };
+    },
 
-          const sidebar = deriveSidebarBillingSummary({
-            planId: commercial.planId,
-            canManageBilling,
-            meteredSpendCents,
-            spendCapCents: account.spendCapCents,
-            includedDiscountRemainingCents: account.includedDiscountRemainingCents,
-            freeRemaining,
-          });
-          const [memberCountRow] = await tx
-            .select({
-              activeMemberCount: sql<number>`count(*)::int`,
-            })
-            .from(teamMembers)
-            .where(
-              and(
-                eq(teamMembers.teamId, teamId),
-                isNull(teamMembers.removedAt),
-                inArray(teamMembers.role, FULL_MEMBER_ROLES),
-              ),
-            );
-          const activeMemberCount = memberCountRow?.activeMemberCount ?? 0;
-          const nudge = deriveBillingNudge({
-            planId: commercial.planId,
-            canManageBilling,
-            utilization,
-            freeRemaining,
-            meteredSpendCents,
-            spendInUsd: isSeatPricedTeamAccount(account),
-          });
-          const chargeWindowStart =
-            (commercial.planId === 'free' ? null : account.periodStartedAt) ??
-            new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-          // Late settlements are selected by recording time, then attributed by usage time.
-          const ledgerSettlements = canManageBilling
-            ? await tx
-                .select({
-                  operationId: billingUsageLedger.operationId,
-                  meterId: billingUsageLedger.meterId,
-                  nativeUnits: billingUsageLedger.nativeUnits,
-                  occurredAt: billingUsageLedger.occurredAt,
-                  billable: billingUsageLedger.billable,
-                  metadata: billingUsageLedger.metadata,
-                  reservationId: billingUsageLedger.reservationId,
-                })
-                .from(billingUsageLedger)
-                .where(
-                  and(
-                    eq(billingUsageLedger.teamId, teamId),
-                    eq(billingUsageLedger.kind, 'settlement'),
-                    or(
-                      gte(billingUsageLedger.createdAt, chargeWindowStart),
-                      gte(billingUsageLedger.occurredAt, chargeWindowStart),
-                    ),
-                  ),
-                )
-            : [];
-          // Reservation metadata is large and only decides the currency of settlements
-          // without a presentation_currency stamp, so only those read their reservation.
-          const unstampedReservationIds = [
-            ...new Set(
-              ledgerSettlements.flatMap((row) =>
-                row.reservationId && !('presentation_currency' in row.metadata)
-                  ? [row.reservationId]
-                  : [],
-              ),
-            ),
-          ];
-          const admissions = new Map<
-            string,
-            {
-              meterId: string;
-              metadata: Record<string, unknown>;
-              admittedPlanId: BillingPlanId | null;
-            }
-          >();
-          for (let i = 0; i < unstampedReservationIds.length; i += 1000) {
-            const rows = await tx
-              .select({
-                id: billingUsageReservations.id,
-                meterId: billingUsageReservations.meterId,
-                metadata: billingUsageReservations.metadata,
-                admittedPlanId: billingUsageReservations.admittedPlanId,
-              })
-              .from(billingUsageReservations)
-              .where(
-                and(
-                  eq(billingUsageReservations.teamId, teamId),
-                  inArray(billingUsageReservations.id, unstampedReservationIds.slice(i, i + 1000)),
-                ),
-              );
-            for (const { id, ...admission } of rows) admissions.set(id, admission);
-          }
-          const settlements = ledgerSettlements.map((row) => {
-            const admission = row.reservationId ? admissions.get(row.reservationId) : undefined;
-            return admission?.meterId === row.meterId
-              ? {
-                  ...row,
-                  reservationMetadata: admission.metadata,
-                  reservationAdmittedPlanId: admission.admittedPlanId,
-                }
-              : row;
-          });
-          const presentation = canManageBilling
-            ? buildBillingPresentation({
-                account,
-                meters: displayMeters,
-                meteredSpendCents,
-                activeMembers: activeMemberCount,
-                shadowBilling: accountUsesShadowBilling(account),
-                settlements,
-                now,
-              })
-            : null;
-          if (presentation) applyBillingPresentationToSidebar(sidebar, presentation);
-          const shadowBilling = accountUsesShadowBilling(account);
-          return {
-            presentation,
-            account: { ...account, shadowBilling },
-            plan,
-            capacity,
-            freeAllowances: FREE_ALLOWANCES,
-            freeRemaining,
-            utilization,
-            nudge,
-            sidebar,
-            restrictionReason,
-            periodYm: ym,
-            meters: displayMeters,
-            meteredSpendCents,
-            activeMemberCount,
-            /** True when live charges would block the next costly action. */
-            costBearingPaused: compSuppressesPolarCharges(account)
-              ? compCostBearingPaused({
-                  billingState: account.billingState,
-                  shadowBilling,
-                  entitlementsPlanId: commercial.planId,
-                  spendCapCents: account.spendCapCents,
-                  meteredSpendCents,
-                  freeAllowanceExhausted: (freeRemaining.includedUsageCents ?? Infinity) <= 0,
-                })
-              : account.planId === 'team' && account.teamSeatTerms
-                ? !billingStateAllowsReservation(account.billingState) ||
-                  !account.periodEndsAt ||
-                  account.periodEndsAt <= now ||
-                  (account.includedDiscountRemainingCents <= 0 &&
-                    meteredSpendCents >= account.spendCapCents)
-                : costBearingPausedFromAccount({
-                    planId: commercial.planId,
-                    billingState: account.billingState,
-                    shadowBilling,
-                    spendCapCents: account.spendCapCents,
-                    meteredSpendCents,
-                    freeRemaining,
-                  }),
-          };
-        },
-        { isolationLevel: 'repeatable read', accessMode: 'read only' },
-      );
+    /**
+     * The dashboard without recorded charges, for the app shell and Home. It skips the
+     * settlement scan, which grows with every billed operation in the period; every
+     * other field matches `getDashboard`.
+     */
+    async getDashboardSummary(options?: { canManageBilling?: boolean }) {
+      const { charges: _charges, ...dashboard } = await loadDashboard({
+        canManageBilling: options?.canManageBilling,
+        recordedCharges: false,
+      });
+      return dashboard;
     },
 
     async countActiveFullMembers(): Promise<number> {

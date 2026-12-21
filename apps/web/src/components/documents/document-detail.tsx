@@ -14,7 +14,6 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition } from 'react';
 import type { ReactNode } from 'react';
@@ -32,6 +31,7 @@ import { DocumentPreview } from '@/components/documents/document-preview';
 import { plainExcerpt } from '@/components/documents/plain-excerpt';
 import { EmptyState } from '@/components/empty-state';
 import { EvidenceLink } from '@/components/evidence-link';
+import { ParamLink } from '@/components/navigation-pending';
 import { PinButton } from '@/components/pins/pin-button';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { TechnicalDetails } from '@/components/technical-details';
@@ -345,12 +345,13 @@ function DocumentPreviewPane({
             Viewing <span className="font-mono text-fg">v{String(version.version)}</span>, an
             earlier version.
           </span>
-          <Link
+          <ParamLink
             href={`/app/documents/${documentId}`}
+            pendingRegion={false}
             className="font-medium text-fg underline-offset-4 hover:underline"
           >
             Show current version
-          </Link>
+          </ParamLink>
         </p>
       ) : null}
       {version ? (
@@ -425,14 +426,12 @@ function useDocumentMutations(document: DocumentSummary, dialog: ReturnType<type
               id: currentDocument.id,
               name: previousName,
             });
-            if (res.ok) router.refresh();
             return res.ok ? {} : { error: res.error ?? 'Couldn’t undo' };
           },
           success: 'Document renamed',
         },
       });
       if (result.error) setOptimisticRename(previousRename);
-      else router.refresh();
     });
   }
 
@@ -654,8 +653,9 @@ function VersionList({
               isActive ? 'bg-surface-2' : 'hover:bg-surface',
             )}
           >
-            <Link
+            <ParamLink
               href={`/app/documents/${documentId}?version=${String(v.version)}`}
+              pendingRegion={false}
               aria-current={isActive ? 'true' : undefined}
               className="flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-sm py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
             >
@@ -676,7 +676,7 @@ function VersionList({
                 <span className="font-mono">{formatBytes(v.byteSize, locale)}</span> ·{' '}
                 <RelativeTimestamp value={v.createdAt} />
               </span>
-            </Link>
+            </ParamLink>
             <Button
               size="icon"
               variant="ghost"

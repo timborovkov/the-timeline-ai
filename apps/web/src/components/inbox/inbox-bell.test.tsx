@@ -108,8 +108,10 @@ describe('InboxBell', () => {
 
     resolveAction({ ok: true });
     await waitFor(() => {
-      expect(fakes.refresh).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('button', { name: 'Marking all read…' })).toBeNull();
     });
+    // The revalidating action response carries the re-render; no second GET.
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('keeps the native link usable while the read update is pending or fails', async () => {

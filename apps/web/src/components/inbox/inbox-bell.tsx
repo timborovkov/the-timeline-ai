@@ -49,14 +49,13 @@ export function InboxBell({ unreadCount, notifications }: InboxBellProps) {
 
   function markAllRead(): void {
     startTransition(async () => {
-      const result = await notifyAction({
+      await notifyAction({
         id: 'inbox:mark-all-read',
         loading: 'Marking notifications read…',
         success: 'Notifications marked read',
         error: 'Couldn’t mark notifications read',
         run: markAllNotificationsReadAction,
       });
-      if (!result.error) router.refresh();
     });
   }
 

@@ -8,13 +8,14 @@ import type { PropsWithChildren, ReactElement, ReactNode } from 'react';
 const fakes = vi.hoisted(() => ({
   loadTaskCategoryStatesAction: vi.fn(),
   updateBoardItemAction: vi.fn(),
+  refresh: vi.fn(),
 }));
 
 await vi.mock(
   import.meta.resolve('next/navigation'),
   async () => ({
     ...(await import('next/navigation')),
-    useRouter: () => ({ refresh: vi.fn() }),
+    useRouter: () => ({ refresh: fakes.refresh }),
   }),
   () => import('next/navigation'),
 );
@@ -151,6 +152,7 @@ describe('CuratedKanbanBoard', () => {
     fakes.loadTaskCategoryStatesAction.mockReset();
     fakes.loadTaskCategoryStatesAction.mockResolvedValue({ rows: [] });
     fakes.updateBoardItemAction.mockReset();
+    fakes.refresh.mockReset();
     fakes.updateBoardItemAction.mockResolvedValue({ ok: true, id: 'item-1' });
   });
 
@@ -190,6 +192,43 @@ describe('CuratedKanbanBoard', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Due date').value).toBe('2026-12-01');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
     expect(fakes.updateBoardItemAction).not.toHaveBeenCalled();
+  });
+
+  it('resyncs the board only when a saved card edit changed nothing on the server', async () => {
+    const user = userEvent.setup();
+    const editDueDate = async (value: string) => {
+      await user.click(screen.getByRole('button', { name: 'Due date for Board card' }));
+      const input = screen.getByLabelText<HTMLInputElement>('Due date');
+      await user.clear(input);
+      await user.type(input, value);
+      await user.click(screen.getByRole('button', { name: 'Apply' }));
+      await waitFor(() => {
+        expect(fakes.updateBoardItemAction).toHaveBeenCalled();
+      });
+    };
+    render(
+      <CuratedKanbanBoard
+        boardId="board-1"
+        lanes={[lane()]}
+        items={[{ ...boardItem('Board card'), dueAt: new Date('2026-11-30T10:00:00.000Z') }]}
+        selectedItemId={null}
+        members={[]}
+      />,
+    );
+
+    fakes.updateBoardItemAction.mockResolvedValue({ ok: true, id: 'item-1', changed: true });
+    await editDueDate('2026-12-05');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Due date for Board card' })).toBeTruthy();
+    });
+    expect(fakes.refresh).not.toHaveBeenCalled();
+
+    fakes.updateBoardItemAction.mockClear();
+    fakes.updateBoardItemAction.mockResolvedValue({ ok: true, id: 'item-1', changed: false });
+    await editDueDate('2026-12-09');
+    await waitFor(() => {
+      expect(fakes.refresh).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('groups the scrollable board columns with uniquely named duplicate lane regions', () => {

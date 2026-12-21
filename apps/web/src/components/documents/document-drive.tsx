@@ -27,7 +27,6 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   type ChangeEvent,
@@ -63,6 +62,7 @@ import { DocumentSearch } from '@/components/documents/document-search';
 import { DocumentsViewNav } from '@/components/documents/documents-view-nav';
 import { EmptyState } from '@/components/empty-state';
 import { EvidenceLink } from '@/components/evidence-link';
+import { ParamLink, PendingRegion } from '@/components/navigation-pending';
 import { PageHeader } from '@/components/page-header';
 import { PinnedGlyph } from '@/components/pins/pin-glyph';
 import { PinMenuItem } from '@/components/pins/pin-menu-item';
@@ -268,7 +268,6 @@ function useDocumentDriveFileActions({
   visibility,
   visibilityUserIds,
   queryClient,
-  router,
   dispatchDriveUi,
 }: {
   suggestObjects: boolean;
@@ -276,7 +275,6 @@ function useDocumentDriveFileActions({
   visibility: Props['defaultVisibility'];
   visibilityUserIds: string[];
   queryClient: ReturnType<typeof useQueryClient>;
-  router: ReturnType<typeof useRouter>;
   dispatchDriveUi: Dispatch<DriveUiAction>;
 }) {
   const failedUploadTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -421,7 +419,6 @@ function useDocumentDriveFileActions({
             return { error: message };
           }
           clearUpload(uploadId);
-          router.refresh();
           return {};
         } catch (err) {
           if (optimisticDocumentId) removeOptimisticDocument(optimisticDocumentId);
@@ -451,7 +448,6 @@ export function DocumentDrive({
   defaultVisibilityUserIds,
   members,
 }: Props) {
-  const router = useRouter();
   const queryClient = useQueryClient();
   const dialog = useAppDialog();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -485,7 +481,6 @@ export function DocumentDrive({
     visibility,
     visibilityUserIds,
     queryClient,
-    router,
     dispatchDriveUi,
   });
 
@@ -533,7 +528,6 @@ export function DocumentDrive({
           if (createdId) {
             dispatchDriveUi({ type: 'confirm-folder', tempId, id: createdId });
           }
-          router.refresh();
           return createdId ? { id: createdId } : {};
         },
         undo: {
@@ -546,7 +540,6 @@ export function DocumentDrive({
               dispatchDriveUi({ type: 'restore-folder', id: createdId });
               return { error: res.error ?? 'Couldn’t undo' };
             }
-            router.refresh();
             return {};
           },
           success: 'Folder deleted',
@@ -576,7 +569,6 @@ export function DocumentDrive({
         },
       });
       if (result.error) dispatchDriveUi({ type: 'restore-folder', id });
-      else router.refresh();
     });
   }
 
@@ -695,14 +687,16 @@ function DocumentDriveChrome({
       >
         <Breadcrumbs breadcrumbs={breadcrumbs} />
         <UploadStatusList uploads={uploads} />
-        <DocumentDropZone
-          folders={folders}
-          documents={documents}
-          query={query}
-          fileInputRef={fileInputRef}
-          onDrop={onDrop}
-          onDeleteFolder={onDeleteFolder}
-        />
+        <PendingRegion>
+          <DocumentDropZone
+            folders={folders}
+            documents={documents}
+            query={query}
+            fileInputRef={fileInputRef}
+            onDrop={onDrop}
+            onDeleteFolder={onDeleteFolder}
+          />
+        </PendingRegion>
       </DocumentSearch>
       {dialogNode}
     </div>
@@ -763,13 +757,13 @@ function Breadcrumbs({ breadcrumbs }: { breadcrumbs: Crumb[] }) {
       className="flex min-h-11 min-w-0 items-center gap-1 border-b border-border/80 px-2 text-sm sm:px-3"
     >
       {parent ? (
-        <Link
+        <ParamLink
           href={parent.id ? `/app/documents?folder=${parent.id}` : '/app/documents'}
           aria-label={`Up to ${parent.name}`}
           className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-fg-dim hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
         >
           <ArrowLeft aria-hidden="true" className="size-4" />
-        </Link>
+        </ParamLink>
       ) : null}
       <ol className="flex min-w-0 flex-wrap items-center gap-x-1">
         {breadcrumbs.map((c, i) => (
@@ -786,12 +780,12 @@ function Breadcrumbs({ breadcrumbs }: { breadcrumbs: Crumb[] }) {
                 {c.name}
               </span>
             ) : (
-              <Link
+              <ParamLink
                 href={c.id ? `/app/documents?folder=${c.id}` : '/app/documents'}
                 className="rounded-sm px-1 text-fg-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
               >
                 {c.name}
-              </Link>
+              </ParamLink>
             )}
           </li>
         ))}

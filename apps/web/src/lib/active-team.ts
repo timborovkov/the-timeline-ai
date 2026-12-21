@@ -7,6 +7,7 @@ import {
 } from '@timeline/shared/platform-admin/runtime';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 
 import { ACTIVE_TEAM_COOKIE, parseActiveTeamCookie } from '@/lib/active-team-cookie';
 import { db } from '@/lib/db';
@@ -68,7 +69,8 @@ async function listMemberships(userId: string): Promise<TeamMembership[]> {
  *   2. Oldest membership.
  *   3. null (caller redirects to onboarding).
  */
-export async function resolveActiveTeam(
+// Metadata, the shell layout and the page each resolve the team; one render reads it once.
+export const resolveActiveTeam = cache(async function resolveActiveTeam(
   userId: string,
 ): Promise<{ active: TeamMembership | null; memberships: TeamMembership[] }> {
   const [context, listed] = await Promise.all([operatorContext(), listMemberships(userId)]);
@@ -80,7 +82,7 @@ export async function resolveActiveTeam(
   const cookieTeamId = parseActiveTeamCookie(cookieStore.get(ACTIVE_TEAM_COOKIE)?.value)?.teamId;
   const fromCookie = cookieTeamId ? memberships.find((m) => m.teamId === cookieTeamId) : undefined;
   return { active: fromCookie ?? memberships[0] ?? null, memberships };
-}
+});
 
 export async function verifyMembership(userId: string, teamId: string): Promise<boolean> {
   const context = await operatorContext();

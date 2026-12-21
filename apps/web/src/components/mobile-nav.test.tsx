@@ -104,6 +104,26 @@ describe('MobileNav', () => {
     expect(document.body.style.overflow).toBe('');
   });
 
+  it('closes the open drawer and releases scroll when the route changes, but not on re-render', async () => {
+    const user = userEvent.setup();
+    const props = { active, memberships: [active], recipientInvites: [] };
+    const { rerender } = render(createElement(MobileNav, props));
+    const opener = screen.getByRole<HTMLButtonElement>('button', { name: 'Open navigation' });
+
+    await user.click(opener);
+    rerender(createElement(MobileNav, { ...props, badges: { work: 2 } }));
+    expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeTruthy();
+
+    fakes.pathname = '/app/tasks';
+    rerender(createElement(MobileNav, { ...props, badges: { work: 2 } }));
+    expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull();
+    expect(document.body.style.overflow).toBe('');
+    expect(document.activeElement).toBe(opener);
+
+    await user.click(opener);
+    expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeTruthy();
+  });
+
   it('groups routes and exposes the current destination without relying on its color', async () => {
     const user = userEvent.setup();
     fakes.pathname = '/app/tasks';

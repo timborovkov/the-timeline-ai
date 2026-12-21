@@ -16,7 +16,6 @@ import {
 } from '@dnd-kit/core';
 import type * as boards from '@timeline/shared/boards';
 import { GripVertical } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useId, useMemo, useOptimistic, useRef, useState, useTransition } from 'react';
 
@@ -31,6 +30,7 @@ import { EditableMetadata } from '@/components/collections/editable-metadata';
 import { MetadataDueDateEditor } from '@/components/collections/metadata-date-editor';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
+import { ParamLink } from '@/components/navigation-pending';
 import { LiveTaskCategoryBadge } from '@/components/tasks/task-category-badge';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { boardViewHref } from '@/lib/board-links';
@@ -177,7 +177,6 @@ export function CuratedKanbanBoard({
           run: async () => {
             moveOptimistic({ id, patch: { laneId: previousLaneId } });
             const undoResult = await updateBoardItemAction({ id, laneId: previousLaneId });
-            if (!undoResult.error) router.refresh();
             return undoResult;
           },
         },
@@ -186,7 +185,8 @@ export function CuratedKanbanBoard({
         moveOptimistic({ id, patch: { laneId: previousLaneId } });
       }
       markSaving(id, false);
-      router.refresh();
+      // A changed item is revalidated by the action. An unchanged one means this board was stale.
+      if (result.error || ('changed' in result && !result.changed)) router.refresh();
     });
   }
 
@@ -225,14 +225,14 @@ export function CuratedKanbanBoard({
                 ? { dueAt: baseline.dueAt ? baseline.dueAt.toISOString() : null }
                 : {}),
             });
-            if (!undoResult.error) router.refresh();
             return undoResult;
           },
         },
       });
       if (result.error) moveOptimistic({ id, patch: baseline });
       markSaving(id, false);
-      router.refresh();
+      // A changed item is revalidated by the action. An unchanged one means this board was stale.
+      if (result.error || ('changed' in result && !result.changed)) router.refresh();
     });
   }
 
@@ -427,13 +427,14 @@ function KanbanCard({
               {titleText}
             </span>
           ) : (
-            <Link
+            <ParamLink
+              pendingRegion={false}
               href={boardViewHref(boardId, 'kanban', item.id, filterParams)}
               aria-current={selected ? 'true' : undefined}
               className="line-clamp-2 whitespace-normal break-words font-medium leading-snug hover:underline"
             >
               {titleText}
-            </Link>
+            </ParamLink>
           )}
           {item.nextStep ? (
             <p className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-fg-dim">{item.nextStep}</p>

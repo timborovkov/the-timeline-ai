@@ -485,6 +485,7 @@ export const WORKSPACE_OPERATOR_POLICY = {
   'billing.countActiveFullMembers': maintenanceRead,
   'billing.getCapacityUsage': maintenanceRead,
   'billing.getDashboard': maintenanceRead,
+  'billing.getDashboardSummary': maintenanceRead,
   'billing.setSpendCap': maintenanceWrite,
   'billing.claimFreeGrant': maintenanceWrite,
   'billing.reserve': maintenanceWrite,

@@ -3,7 +3,6 @@ import type { SavedMeetingRow } from '@timeline/shared/meetings';
 import { inArray } from 'drizzle-orm';
 import { Search, Video } from 'lucide-react';
 import type { Metadata } from 'next';
-import Link from 'next/link';
 
 import { CollectionRow } from '@/components/collections/collection-row';
 import { CollectionStatus } from '@/components/collections/collection-status';
@@ -17,6 +16,7 @@ import {
 } from '@/components/meeting-forms';
 import { MeetingCapturesList } from '@/components/meetings/meeting-captures-list';
 import { MeetingCreateDialog } from '@/components/meetings/meeting-create-dialog';
+import { ParamLink, PendingRegion } from '@/components/navigation-pending';
 import { PageHeader } from '@/components/page-header';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
 import { Button } from '@/components/ui/button';
@@ -170,27 +170,29 @@ export default async function MeetingsPage({
           tab={tab}
         />
 
-        {tab === 'saved' ? (
-          <SavedMeetingsSection
-            clearHref={clearCurrentViewHref}
-            hasSearch={hasSavedSearch}
-            meetings={filteredSavedMeetings}
-            members={memberOptions}
-            pinState={pinState}
-            timezone={calendarSettings.defaultTimezone}
-            timezones={timezones}
-            totalCount={savedMeetings.length}
-          />
-        ) : (
-          <MeetingCapturesSection
-            clearHref={clearCurrentViewHref}
-            filter={filter}
-            hasActiveFilters={hasCaptureFilters}
-            meetings={capturePage.meetings}
-            nextCursor={capturePage.nextCursor}
-            query={query}
-          />
-        )}
+        <PendingRegion>
+          {tab === 'saved' ? (
+            <SavedMeetingsSection
+              clearHref={clearCurrentViewHref}
+              hasSearch={hasSavedSearch}
+              meetings={filteredSavedMeetings}
+              members={memberOptions}
+              pinState={pinState}
+              timezone={calendarSettings.defaultTimezone}
+              timezones={timezones}
+              totalCount={savedMeetings.length}
+            />
+          ) : (
+            <MeetingCapturesSection
+              clearHref={clearCurrentViewHref}
+              filter={filter}
+              hasActiveFilters={hasCaptureFilters}
+              meetings={capturePage.meetings}
+              nextCursor={capturePage.nextCursor}
+              query={query}
+            />
+          )}
+        </PendingRegion>
       </div>
     </div>
   );
@@ -212,20 +214,20 @@ function filterSavedMeetings(savedMeetings: SavedMeetingRow[], query: string): S
 function MeetingsViewNavigation({ tab }: { tab: MeetingTab }) {
   return (
     <nav data-slot="collection-tabs" aria-label="Meeting views" className="flex gap-1">
-      <Link
+      <ParamLink
         href="/app/meetings"
         aria-current={tab === 'captures' ? 'page' : undefined}
         className={meetingTabLinkClass(tab === 'captures')}
       >
         Captures
-      </Link>
-      <Link
+      </ParamLink>
+      <ParamLink
         href="/app/meetings?tab=saved"
         aria-current={tab === 'saved' ? 'page' : undefined}
         className={meetingTabLinkClass(tab === 'saved')}
       >
         Saved
-      </Link>
+      </ParamLink>
     </nav>
   );
 }
@@ -328,7 +330,7 @@ function MeetingSearchControls({
           {hasActiveFilters ? (
             <CollectionToolbar.ClearAll>
               <Button asChild size="sm" variant="ghost">
-                <Link href={clearHref}>Clear filters</Link>
+                <ParamLink href={clearHref}>Clear filters</ParamLink>
               </Button>
             </CollectionToolbar.ClearAll>
           ) : null}

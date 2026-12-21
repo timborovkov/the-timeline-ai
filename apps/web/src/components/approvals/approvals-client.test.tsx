@@ -97,7 +97,7 @@ await vi.mock(
   () => import('@/components/collections/virtual-list'),
 );
 
-const { cleanup, fireEvent, render, screen, waitFor, within } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
 
@@ -2934,6 +2934,11 @@ describe('ApprovalsClient', () => {
       expect(getByText('0 waiting')).toBeTruthy();
     });
     expect(fakes.acceptSuggestionItemAction).toHaveBeenCalledWith({ itemId: 'item-1' });
+    await act(async () => {
+      await fakes.notifyAction.mock.results[0]?.value;
+    });
+    // The accept action revalidates, so a successful decision needs no second render.
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('keeps optimistic rows hidden across equivalent suggestion refreshes', async () => {

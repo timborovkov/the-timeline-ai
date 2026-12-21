@@ -746,6 +746,9 @@
   "apps/web/src/components/debounced-filter-form.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/components/navigation-pending.test.tsx": {
+    "group": "dom"
+  },
   "apps/web/src/components/desktop-sidebar-brand.test.tsx": {
     "group": "dom"
   },
@@ -983,6 +986,9 @@
   "apps/web/src/components/objects/object-merge-route-modal.test.tsx": {
     "group": "unit"
   },
+  "apps/web/src/components/objects/object-peek-panel.test.tsx": {
+    "group": "dom"
+  },
   "apps/web/src/components/objects/object-pin-button.test.tsx": {
     "group": "dom"
   },
@@ -1207,6 +1213,9 @@
     "group": "unit"
   },
   "apps/web/src/lib/auth.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/lib/bounded-concurrency.test.ts": {
     "group": "unit"
   },
   "apps/web/src/lib/board-add-item-candidates.test.ts": {
@@ -1526,6 +1535,9 @@
     "group": "unit"
   },
   "apps/web/src/sentry.shared.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/sentry.server-tracing.test.ts": {
     "group": "unit"
   },
   "apps/worker/src/document-ingestion/daytona.test.ts": {
@@ -2613,6 +2625,9 @@
     "group": "unit"
   },
   "apps/web/src/app/api/health/operations/processing-health.test.ts": {
+    "group": "unit"
+  },
+  "apps/web/src/app/api/health/operations/slow-queries.test.ts": {
     "group": "unit"
   },
   "apps/web/src/app/api/cron/reconcile/reconcile-jobs.test.ts": {

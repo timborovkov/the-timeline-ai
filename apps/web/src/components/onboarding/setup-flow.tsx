@@ -100,6 +100,8 @@ export function SetupFlow({
     });
   }
 
+  // Every setup action below revalidates onboarding, so its response already
+  // re-renders this flow; only the poller asks for a refresh.
   const shouldPoll = firstRunPollingNeeded(status);
   const saving = pending || (shouldAutoStart && !autoStartSettled);
 
@@ -137,7 +139,6 @@ export function SetupFlow({
           intentStarted.current = false;
           throw new Error(result.error ?? 'Could not start that connector.');
         }
-        router.refresh();
       } finally {
         setAutoStartSettled(true);
       }
@@ -155,7 +156,6 @@ export function SetupFlow({
       teamId: initialStatus.teamId,
     });
     if (!result.ok) throw new Error(result.error ?? 'Could not save how your team works.');
-    router.refresh();
   }
 
   async function pickWebsite(
@@ -170,31 +170,26 @@ export function SetupFlow({
       websitePermissionConfirmed,
     });
     if (!result.ok) throw new Error(result.error ?? 'Could not start the website scan.');
-    router.refresh();
   }
 
   async function pickDocument(file: File) {
     await uploadOnboardingDocument(file);
-    router.refresh();
   }
 
   async function pickEmail() {
     const result = await selectStarterPathAction({ path: 'email' });
     if (!result.ok) throw new Error(result.error ?? 'Could not start email capture.');
     if (captureUrl) router.replace('/onboarding');
-    else router.refresh();
   }
 
   async function pickSlack() {
     const result = await selectStarterPathAction({ path: 'slack' });
     if (!result.ok) throw new Error(result.error ?? 'Could not start Slack capture.');
-    router.refresh();
   }
 
   async function pickTelegram() {
     const result = await selectStarterPathAction({ path: 'telegram' });
     if (!result.ok) throw new Error(result.error ?? 'Could not start Telegram capture.');
-    router.refresh();
   }
 
   async function skip() {

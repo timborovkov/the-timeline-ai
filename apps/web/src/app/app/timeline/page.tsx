@@ -11,6 +11,7 @@ import type { ComponentProps } from 'react';
 import { CollectionToolbar } from '@/components/collections/collection-toolbar';
 import { DebouncedFilterForm } from '@/components/debounced-filter-form';
 import { FilterMultiSelect } from '@/components/filter-multi-select';
+import { PendingRegion } from '@/components/navigation-pending';
 import { ScrollableNav } from '@/components/scrollable-nav';
 import { TimelineFeed } from '@/components/timeline-feed';
 import {
@@ -273,47 +274,49 @@ function TimelineBrowserSection({
             hasOriginFilter={Boolean(originFilterValue)}
           />
         </TimelineToolbarFrame>
-        <TimelineFeed
-          initialPage={{
-            version: 'timeline_moments_page.v1',
-            groupingVersion: 'timeline_grouping.v1',
-            mode,
-            ...(mode === 'moments' ? { headers, focusedMomentId } : {}),
-            pinnedMomentIds,
-            items: events,
-            nextCursor,
-            authors: Object.fromEntries(userRows.map((row) => [row.id, row])),
-            audioUrls: Object.fromEntries(audioUrlMap),
-            impactItems,
-            artifactClusters,
-            capturedFiles,
-          }}
-          filters={{
-            author: authorFilterValue || null,
-            from: sp.from ?? null,
-            to: sp.to ?? null,
-            source: sourceFilterValue || null,
-            origin: originFilterValue || null,
-            impact: impactFilterValue || null,
-            event: focusEventId ?? null,
-            moment: focusMomentId ?? null,
-          }}
-          currentUserId={currentUserId}
-          isAdmin={isAdmin}
-          members={members.map((member) => {
-            const user = userMap.get(member.userId);
-            return { id: member.userId, label: displayMemberLabel(user) };
-          })}
-          impactFilter={impactFilters}
-          focusEventId={focusEventId ?? null}
-          focusMomentId={focusMomentId ?? null}
-          timezone={timezone}
-          mode={mode}
-          emptyStates={{
-            moments: timelineEmptyState(hasFilters, 'moments'),
-            events: timelineEmptyState(hasFilters, 'events'),
-          }}
-        />
+        <PendingRegion>
+          <TimelineFeed
+            initialPage={{
+              version: 'timeline_moments_page.v1',
+              groupingVersion: 'timeline_grouping.v1',
+              mode,
+              ...(mode === 'moments' ? { headers, focusedMomentId } : {}),
+              pinnedMomentIds,
+              items: events,
+              nextCursor,
+              authors: Object.fromEntries(userRows.map((row) => [row.id, row])),
+              audioUrls: Object.fromEntries(audioUrlMap),
+              impactItems,
+              artifactClusters,
+              capturedFiles,
+            }}
+            filters={{
+              author: authorFilterValue || null,
+              from: sp.from ?? null,
+              to: sp.to ?? null,
+              source: sourceFilterValue || null,
+              origin: originFilterValue || null,
+              impact: impactFilterValue || null,
+              event: focusEventId ?? null,
+              moment: focusMomentId ?? null,
+            }}
+            currentUserId={currentUserId}
+            isAdmin={isAdmin}
+            members={members.map((member) => {
+              const user = userMap.get(member.userId);
+              return { id: member.userId, label: displayMemberLabel(user) };
+            })}
+            impactFilter={impactFilters}
+            focusEventId={focusEventId ?? null}
+            focusMomentId={focusMomentId ?? null}
+            timezone={timezone}
+            mode={mode}
+            emptyStates={{
+              moments: timelineEmptyState(hasFilters, 'moments'),
+              events: timelineEmptyState(hasFilters, 'events'),
+            }}
+          />
+        </PendingRegion>
       </section>
     </TimelineModeProvider>
   );

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, type ReactNode } from 'react';
 
 import { InlineError } from '@/components/inline-error';
 import { useCommittedRef } from '@/hooks/use-committed-ref';
@@ -49,9 +49,10 @@ export function InfiniteScroll({
     loadingRef.current = true;
     onLoadMoreRef.current();
   }
+  const requestMoreFromObserver = useEffectEvent(requestMore);
 
   // Re-attach after loading finishes so a sentinel that is still in view can
-  // fetch the next page. onLoadMore stays in a ref.
+  // fetch the next page. Callback identity and other props never re-attach.
   useEffect(() => {
     const node = sentinelRef.current;
     if (!node || !hasMore || disabled || loading) return;
@@ -60,7 +61,7 @@ export function InfiniteScroll({
     if (root === null) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) requestMore();
+        if (entries.some((entry) => entry.isIntersecting)) requestMoreFromObserver();
       },
       {
         root: root ?? getAppMainScrollElement(),

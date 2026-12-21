@@ -642,7 +642,10 @@ describe('TaskBoard', () => {
 
     await chooseTaskProject('Clover redesign');
     await waitFor(() => {
-      expect(fakes.refresh).toHaveBeenCalled();
+      expect(fakes.setTaskProjectAction).toHaveBeenCalledWith({
+        id: 'task-1',
+        projectId: 'project-new',
+      });
     });
 
     view.rerender(

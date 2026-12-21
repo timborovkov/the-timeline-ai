@@ -1,7 +1,6 @@
 'use client';
 
 import { Video } from 'lucide-react';
-import Link from 'next/link';
 import { useMemo, useState, useTransition } from 'react';
 
 import { loadMeetingsPageAction } from '@/app/actions/collection-pages';
@@ -11,6 +10,7 @@ import { InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { EmptyState } from '@/components/empty-state';
 import { SkipScheduledMeetingButton } from '@/components/meeting-forms';
+import { IntentLink } from '@/components/navigation-pending';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
 import { RelativeTimestamp, TimestampTooltip } from '@/components/relative-timestamp';
 import { ItemActionGroup } from '@/components/ui/item-actions';
@@ -255,12 +255,12 @@ function MeetingCaptureRow({
         <MeetingDateTile value={startsAt} region={region} />
       </CollectionRow.Leading>
       <CollectionRow.Title>
-        <Link
+        <IntentLink
           href={`/app/meetings/${meeting.id}`}
           className="block whitespace-normal [overflow-wrap:anywhere] rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal"
         >
           {label}
-        </Link>
+        </IntentLink>
       </CollectionRow.Title>
       <CollectionRow.Context>{displaySourceLabel(meeting.platform)}</CollectionRow.Context>
       <CollectionRow.Metadata>

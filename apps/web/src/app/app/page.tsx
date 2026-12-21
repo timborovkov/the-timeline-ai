@@ -40,6 +40,7 @@ import { TeamValueNudge } from '@/components/team/team-value-nudge';
 import { TimelineFeed } from '@/components/timeline-feed';
 import { requirePageScope } from '@/lib/action-scope';
 import { getRequestIdentity } from '@/lib/auth';
+import { getRequestBillingSummary, type RequestBillingSummary } from '@/lib/billing-summary';
 import { db } from '@/lib/db';
 import { displayMemberLabel } from '@/lib/display-labels';
 import {
@@ -435,7 +436,7 @@ async function HomeProcessing({
   );
 }
 
-type HomeBillingData = Promise<Awaited<ReturnType<TeamScope['billing']['getDashboard']>> | null>;
+type HomeBillingData = Promise<RequestBillingSummary | null>;
 
 async function HomeBillingRestriction({
   billing,
@@ -539,7 +540,7 @@ export default async function HomeDashboardPage() {
       return true;
     });
   const billing = loadHomePanel('billing_dashboard', () =>
-    scope.billing.getDashboard({ canManageBilling: isAdmin }),
+    getRequestBillingSummary(scope.teamId, scope.userId, isAdmin),
   );
   const connections = loadHomePanel('home_connections', () =>
     scope.integrations.listConnectionAttention(),

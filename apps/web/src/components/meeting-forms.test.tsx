@@ -313,7 +313,7 @@ describe('SavedMeetingForm', () => {
     });
     expect(inputValue('Meeting URL')).toBe('');
     expect(inputValue('Aliases')).toBe('');
-    expect(fakes.refresh).toHaveBeenCalledOnce();
+    expect(fakes.refresh).not.toHaveBeenCalled();
     expect(onSuccess).toHaveBeenCalledOnce();
   });
 });

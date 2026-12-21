@@ -40,6 +40,13 @@ export function MobileNav({
 }: Props) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
+  // Close on navigation during render rather than in an effect, so the new
+  // route never paints with the sheet still open.
+  const [openPathname, setOpenPathname] = useState(pathname);
+  if (openPathname !== pathname) {
+    setOpenPathname(pathname);
+    setOpen(false);
+  }
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [dialogElement, setDialogElement] = useState<HTMLDialogElement | null>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
@@ -55,10 +62,6 @@ export function MobileNav({
     if (dialog?.open && typeof dialog.close === 'function') dialog.close();
     else setOpen(false);
   }
-
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
 
   useEffect(() => {
     if (!open) return;

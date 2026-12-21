@@ -6,12 +6,12 @@ import {
   type TimelineMomentHeader,
 } from '@timeline/shared/timeline-moments/header';
 import { ChevronRight, PanelRightOpen } from 'lucide-react';
-import Link from 'next/link';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
 import { ChatViewContextBinder } from '@/components/chat/chat-view-context';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { useInspector } from '@/components/inspector-context';
+import { ParamLink } from '@/components/navigation-pending';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
 import { MomentInspectorPanel, TimelineDayLabel } from '@/components/timeline-list';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
@@ -509,8 +509,9 @@ function CompactMomentRow({
       )}
       data-moment-id={header.id}
     >
-      <Link
+      <ParamLink
         href={href}
+        pendingRegion={false}
         className="grid min-h-9 min-w-0 grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 py-3 text-left sm:flex sm:gap-3 sm:py-1.5"
       >
         <span
@@ -525,7 +526,7 @@ function CompactMomentRow({
         <span className="order-first col-span-2 min-w-0 pr-6 text-sm leading-5 text-fg underline decoration-fg-dim underline-offset-2 group-hover:text-signal group-hover:decoration-signal sm:order-none sm:flex-1 sm:truncate sm:pr-0">
           {header.title}
         </span>
-      </Link>
+      </ParamLink>
       <div className="absolute right-2 top-1.5 flex items-center">
         <PinOverflowMenu
           target={{ kind: 'timeline_moment', key: header.id }}

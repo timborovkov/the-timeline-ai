@@ -4,7 +4,6 @@ import { IDENTITY_FACET_KINDS } from '@timeline/db/contracts/object-kinds';
 import { objectSupportsIdentityFacets } from '@timeline/shared/objects/identity-facets';
 import type * as objects from '@timeline/shared/objects/types';
 import { Plus, X } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition } from 'react';
 
 import { archiveIdentityFacetAction, createIdentityFacetAction } from '@/app/actions/objects';
@@ -26,7 +25,6 @@ export function ObjectContactFields({
   detail: objects.ObjectDetail;
   disabled?: boolean;
 }) {
-  const router = useRouter();
   const formId = useId();
   const [pending, startTransition] = useTransition();
   const [adding, setAdding] = useState(false);
@@ -57,21 +55,19 @@ export function ObjectContactFields({
       if (!result.error) {
         setAdding(false);
         setValue('');
-        router.refresh();
       }
     });
   }
 
   function removeContact(facetId: string): void {
     startTransition(async () => {
-      const result = await notifyAction({
+      await notifyAction({
         id: `object:${detail.id}:contact:${facetId}`,
         loading: 'Removing contact…',
         success: 'Contact removed',
         error: 'Couldn’t remove contact',
         run: () => archiveIdentityFacetAction({ facetId, entityId: detail.id }),
       });
-      if (!result.error) router.refresh();
     });
   }
 

@@ -382,8 +382,9 @@ describe('BoardCardDetail', () => {
       expect(fakes.removeBoardItemAction).toHaveBeenCalledTimes(2);
       expect(screen.queryByRole('alert')).toBeNull();
       expect(fakes.push).toHaveBeenCalledWith('/app/boards/board-1?view=kanban');
-      expect(fakes.refresh).toHaveBeenCalledOnce();
     });
+    // removeBoardItemAction revalidates, so the push loads fresh data without a refresh.
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('uses source-tracked integration display titles in the detail panel', () => {
