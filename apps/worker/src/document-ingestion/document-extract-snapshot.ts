@@ -128,6 +128,54 @@ function buildDocumentExtractSnapshotImage(
   return image.runCommands(...recipe.commands);
 }
 
+type DaytonaSnapshot = Awaited<ReturnType<Daytona['snapshot']['get']>>;
+
+const SNAPSHOT_ACTIVATION_POLL_MS = 2000;
+const SNAPSHOT_ACTIVATION_TIMEOUT_MS = 180_000;
+const SNAPSHOT_FAILED_STATES = new Set(['error', 'build_failed', 'removing']);
+
+/** Daytona rejects sandbox creation from a snapshot it has deactivated for disuse. */
+export function isInactiveSnapshotError(err: unknown): boolean {
+  return err instanceof Error && /snapshot .* is inactive/i.test(err.message);
+}
+
+/**
+ * Daytona deactivates snapshots that go unused for a while, and an inactive
+ * snapshot cannot start sandboxes. Reactivate it and wait until it is usable.
+ */
+export async function activateDocumentExtractSnapshotIfInactive(
+  daytona: Daytona,
+  snapshot: DaytonaSnapshot | string,
+  options?: { pollMs?: number; timeoutMs?: number },
+): Promise<boolean> {
+  const current = typeof snapshot === 'string' ? await daytona.snapshot.get(snapshot) : snapshot;
+  if (current.state !== 'inactive') return false;
+
+  log.warn({ snapshot: current.name }, 'reactivating inactive document-extract snapshot');
+  await daytona.snapshot.activate(current);
+
+  const pollMs = options?.pollMs ?? SNAPSHOT_ACTIVATION_POLL_MS;
+  const deadline = Date.now() + (options?.timeoutMs ?? SNAPSHOT_ACTIVATION_TIMEOUT_MS);
+  for (;;) {
+    const fresh = await daytona.snapshot.get(current.name);
+    if (fresh.state === 'active') {
+      log.info({ snapshot: current.name }, 'document-extract snapshot reactivated');
+      return true;
+    }
+    if (SNAPSHOT_FAILED_STATES.has(fresh.state)) {
+      throw new Error(
+        `Daytona snapshot "${current.name}" entered state ${fresh.state} during activation`,
+      );
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `timed out waiting for Daytona snapshot "${current.name}" to activate (state ${fresh.state})`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+}
+
 export interface EnsureDocumentExtractSnapshotResult {
   name: string;
   created: boolean;
@@ -233,6 +281,7 @@ export async function ensureDocumentExtractSnapshot(options?: {
 
   if (!force && existing) {
     log.info({ snapshot: snapshotName, contentHash }, 'document-extract snapshot already present');
+    await activateDocumentExtractSnapshotIfInactive(daytona, existing);
     return { name: snapshotName, created: false, contentHash };
   }
 
