@@ -118,18 +118,9 @@ export function DocumentDetail({
   activeVersionChunks,
   initialPinned = false,
 }: Props) {
-  const { locale } = useRegionalFormat();
-  const router = useRouter();
   const dialog = useAppDialog();
-  const [pending, startTransition] = useTransition();
-  const [optimisticRename, setOptimisticRename] = useState<{
-    id: string;
-    name: string;
-    updatedAt: string;
-  } | null>(null);
-  const [downloading, setDownloading] = useState<readonly string[]>([]);
-  const currentDocument =
-    optimisticRename?.id === document.id ? { ...document, ...optimisticRename } : document;
+  const { onDownload, downloadingIds } = useVersionDownloads();
+  const { currentDocument, pending, onRename, onDelete } = useDocumentMutations(document, dialog);
   const activeVersion =
     versions.find((version) => version.id === activeVersionId) ??
     versions.find((version) => version.id === currentDocument.currentVersionId) ??
@@ -143,6 +134,256 @@ export function DocumentDetail({
   const visibleDocumentName = presentation.displayTitle;
   const usingFriendlyName =
     presentation.isGeneratedName && visibleDocumentName !== currentDocument.name;
+
+  const isViewingCurrent = activeVersion?.id === currentDocument.currentVersionId;
+  const folderHref = currentDocument.folderId
+    ? `/app/documents?folder=${currentDocument.folderId}`
+    : '/app/documents';
+  const folderName = folderLabel(currentDocument.folderPath);
+  return (
+    <div className="space-y-6">
+      <ChatViewContextBinder
+        viewKey={`document:${currentDocument.id}`}
+        kind="document"
+        href={`/app/documents/${currentDocument.id}`}
+        label={currentDocument.name}
+        documentId={currentDocument.id}
+      />
+      <Breadcrumb
+        items={[
+          { label: 'Documents', href: '/app/documents' },
+          ...(folderName ? [{ label: folderName, href: folderHref }] : []),
+          { label: visibleDocumentName },
+        ]}
+      />
+
+      <header className="flex items-start justify-between gap-4 max-sm:flex-col">
+        <DocumentTitleBlock
+          document={currentDocument}
+          version={activeVersion ?? null}
+          title={visibleDocumentName}
+          usingFriendlyName={usingFriendlyName}
+        />
+        <div className="flex shrink-0 items-center gap-1">
+          <PinButton
+            target={{ kind: 'document', key: currentDocument.id }}
+            initialPinned={initialPinned}
+          />
+          {activeVersion ? (
+            <DownloadButton
+              busy={downloadingIds.has(activeVersion.id)}
+              onDownload={() => void onDownload(activeVersion.id)}
+            />
+          ) : null}
+          <ItemOverflowMenu targetLabel={visibleDocumentName}>
+            <DropdownMenuItem disabled={pending} onSelect={() => void onRename()}>
+              <Pencil aria-hidden="true" className="size-4" />
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              disabled={pending}
+              onSelect={() => void onDelete()}
+              className="text-danger focus:text-danger"
+            >
+              <Trash2 aria-hidden="true" className="size-4" />
+              Delete
+            </DropdownMenuItem>
+          </ItemOverflowMenu>
+        </div>
+      </header>
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <DocumentPreviewPane
+          documentId={currentDocument.id}
+          version={activeVersion ?? null}
+          isViewingCurrent={isViewingCurrent}
+          chunks={activeVersionChunks}
+        />
+        <DocumentContextRail
+          document={currentDocument}
+          version={activeVersion ?? null}
+          versions={versions}
+          chunks={activeVersionChunks}
+          requestedVersion={requestedVersion}
+          onDownload={onDownload}
+          downloadingIds={downloadingIds}
+        />
+      </div>
+      {dialog.node}
+    </div>
+  );
+}
+
+function DocumentTitleBlock({
+  document,
+  version,
+  title,
+  usingFriendlyName,
+}: {
+  document: DocumentSummary;
+  version: VersionItem | null;
+  title: string;
+  usingFriendlyName: boolean;
+}) {
+  const fileLabel = fileKindLabel(document.name, version?.contentType ?? null);
+  const FileIcon = mediaKind(version?.contentType ?? null) === 'image' ? ImageIcon : FileText;
+  return (
+    <div className="flex min-w-0 items-start gap-3">
+      <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-sm bg-surface-2 text-fg-muted">
+        <FileIcon aria-hidden="true" className="size-5" />
+      </span>
+      <div className="min-w-0 space-y-1">
+        <h1
+          className="text-xl font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]"
+          title={document.name}
+        >
+          {title}
+        </h1>
+        <DocumentMetaLine
+          fileLabel={fileLabel}
+          byteSize={version?.byteSize ?? null}
+          updatedAt={document.updatedAt}
+          visibility={document.visibility}
+        />
+        {usingFriendlyName ? (
+          <p className="max-w-full truncate font-mono text-xs text-fg-dim">
+            Stored as <span title={document.name}>{truncateFilenameMiddle(document.name)}</span>
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function DownloadButton({ busy, onDownload }: { busy: boolean; onDownload: () => void }) {
+  return (
+    <Button size="sm" variant="outline" onClick={onDownload} disabled={busy}>
+      <Download aria-hidden="true" className="size-3.5" />
+      {busy ? 'Opening…' : 'Download'}
+    </Button>
+  );
+}
+
+function useVersionDownloads() {
+  const [downloading, setDownloading] = useState<readonly string[]>([]);
+  async function onDownload(versionId: string): Promise<void> {
+    setDownloading((prev) => (prev.includes(versionId) ? prev : [...prev, versionId]));
+    try {
+      const res = await getDocumentDownloadUrlAction({ versionId });
+      if (!res.ok || !res.url) {
+        notifyError('document:download', 'Couldn’t download document');
+        return;
+      }
+      window.open(res.url, '_blank', 'noopener,noreferrer');
+    } finally {
+      setDownloading((prev) => prev.filter((id) => id !== versionId));
+    }
+  }
+
+  const downloadingIds = new Set(downloading);
+  return { onDownload, downloadingIds };
+}
+
+function DocumentMetaLine({
+  fileLabel,
+  byteSize,
+  updatedAt,
+  visibility,
+}: {
+  fileLabel: string;
+  byteSize: number | null;
+  updatedAt: string;
+  visibility: string;
+}) {
+  const { locale } = useRegionalFormat();
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-muted">
+      <span>{fileLabel}</span>
+      {byteSize !== null ? (
+        <>
+          <span aria-hidden="true" className="text-fg-dim">
+            ·
+          </span>
+          <span className="font-mono text-xs">{formatBytes(byteSize, locale)}</span>
+        </>
+      ) : null}
+      <span aria-hidden="true" className="text-fg-dim">
+        ·
+      </span>
+      <span>
+        Updated <RelativeTimestamp value={updatedAt} />
+      </span>
+      {visibility !== 'team' ? (
+        <Badge variant="outline" className="gap-1">
+          <Lock aria-hidden="true" className="size-3" />
+          {statusLabel(visibility)}
+        </Badge>
+      ) : null}
+    </div>
+  );
+}
+
+function DocumentPreviewPane({
+  documentId,
+  version,
+  isViewingCurrent,
+  chunks,
+}: {
+  documentId: string;
+  version: VersionItem | null;
+  isViewingCurrent: boolean;
+  chunks: Props['activeVersionChunks'];
+}) {
+  return (
+    <section aria-label="Preview" className="min-w-0 space-y-3">
+      {version && !isViewingCurrent ? (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sm bg-surface-2 px-3 py-2 text-sm text-fg-muted">
+          <span>
+            Viewing <span className="font-mono text-fg">v{String(version.version)}</span>, an
+            earlier version.
+          </span>
+          <Link
+            href={`/app/documents/${documentId}`}
+            className="font-medium text-fg underline-offset-4 hover:underline"
+          >
+            Show current version
+          </Link>
+        </p>
+      ) : null}
+      {version ? (
+        mediaKind(version.contentType) ? (
+          <DocumentPreview
+            target={{ versionId: version.id }}
+            autoLoad
+            showButton={false}
+            className="w-full"
+          />
+        ) : (
+          <UnsupportedPreview chunks={chunks} />
+        )
+      ) : (
+        <EmptyState
+          icon={FileText}
+          size="inset"
+          title="No file yet"
+          body="Upload a version of this document to preview it here."
+        />
+      )}
+    </section>
+  );
+}
+
+function useDocumentMutations(document: DocumentSummary, dialog: ReturnType<typeof useAppDialog>) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [optimisticRename, setOptimisticRename] = useState<{
+    id: string;
+    name: string;
+    updatedAt: string;
+  } | null>(null);
+  const currentDocument =
+    optimisticRename?.id === document.id ? { ...document, ...optimisticRename } : document;
 
   async function onRename(): Promise<void> {
     const name = await dialog.input({
@@ -221,177 +462,7 @@ export function DocumentDetail({
     });
   }
 
-  async function onDownload(versionId: string): Promise<void> {
-    setDownloading((prev) => (prev.includes(versionId) ? prev : [...prev, versionId]));
-    try {
-      const res = await getDocumentDownloadUrlAction({ versionId });
-      if (!res.ok || !res.url) {
-        notifyError('document:download', 'Couldn’t download document');
-        return;
-      }
-      window.open(res.url, '_blank', 'noopener,noreferrer');
-    } finally {
-      setDownloading((prev) => prev.filter((id) => id !== versionId));
-    }
-  }
-
-  const downloadingIds = new Set(downloading);
-  const isViewingCurrent = activeVersion?.id === currentDocument.currentVersionId;
-  const fileLabel = fileKindLabel(currentDocument.name, activeVersion?.contentType ?? null);
-  const FileIcon = mediaKind(activeVersion?.contentType ?? null) === 'image' ? ImageIcon : FileText;
-  const folderHref = currentDocument.folderId
-    ? `/app/documents?folder=${currentDocument.folderId}`
-    : '/app/documents';
-  const folderName = folderLabel(currentDocument.folderPath);
-  return (
-    <div className="space-y-6">
-      <ChatViewContextBinder
-        viewKey={`document:${currentDocument.id}`}
-        kind="document"
-        href={`/app/documents/${currentDocument.id}`}
-        label={currentDocument.name}
-        documentId={currentDocument.id}
-      />
-      <Breadcrumb
-        items={[
-          { label: 'Documents', href: '/app/documents' },
-          ...(folderName ? [{ label: folderName, href: folderHref }] : []),
-          { label: visibleDocumentName },
-        ]}
-      />
-
-      <header className="flex items-start justify-between gap-4 max-sm:flex-col">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="mt-0.5 grid size-10 shrink-0 place-items-center rounded-sm bg-surface-2 text-fg-muted">
-            <FileIcon aria-hidden="true" className="size-5" />
-          </span>
-          <div className="min-w-0 space-y-1">
-            <h1
-              className="text-xl font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]"
-              title={currentDocument.name}
-            >
-              {visibleDocumentName}
-            </h1>
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-muted">
-              <span>{fileLabel}</span>
-              {activeVersion && activeVersion.byteSize !== null ? (
-                <>
-                  <span aria-hidden="true" className="text-fg-dim">
-                    ·
-                  </span>
-                  <span className="font-mono text-xs">
-                    {formatBytes(activeVersion.byteSize, locale)}
-                  </span>
-                </>
-              ) : null}
-              <span aria-hidden="true" className="text-fg-dim">
-                ·
-              </span>
-              <span>
-                Updated <RelativeTimestamp value={currentDocument.updatedAt} />
-              </span>
-              {currentDocument.visibility !== 'team' ? (
-                <Badge variant="outline" className="gap-1">
-                  <Lock aria-hidden="true" className="size-3" />
-                  {statusLabel(currentDocument.visibility)}
-                </Badge>
-              ) : null}
-            </p>
-            {usingFriendlyName ? (
-              <p className="max-w-full truncate font-mono text-xs text-fg-dim">
-                Stored as{' '}
-                <span title={currentDocument.name}>
-                  {truncateFilenameMiddle(currentDocument.name)}
-                </span>
-              </p>
-            ) : null}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <PinButton
-            target={{ kind: 'document', key: currentDocument.id }}
-            initialPinned={initialPinned}
-          />
-          {activeVersion ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                void onDownload(activeVersion.id);
-              }}
-              disabled={downloadingIds.has(activeVersion.id)}
-            >
-              <Download aria-hidden="true" className="size-3.5" />
-              {downloadingIds.has(activeVersion.id) ? 'Opening…' : 'Download'}
-            </Button>
-          ) : null}
-          <ItemOverflowMenu targetLabel={visibleDocumentName}>
-            <DropdownMenuItem disabled={pending} onSelect={() => void onRename()}>
-              <Pencil aria-hidden="true" className="size-4" />
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              disabled={pending}
-              onSelect={() => void onDelete()}
-              className="text-danger focus:text-danger"
-            >
-              <Trash2 aria-hidden="true" className="size-4" />
-              Delete
-            </DropdownMenuItem>
-          </ItemOverflowMenu>
-        </div>
-      </header>
-
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <section aria-label="Preview" className="min-w-0 space-y-3">
-          {activeVersion && !isViewingCurrent ? (
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sm bg-surface-2 px-3 py-2 text-sm text-fg-muted">
-              <span>
-                Viewing <span className="font-mono text-fg">v{String(activeVersion.version)}</span>,
-                an earlier version.
-              </span>
-              <Link
-                href={`/app/documents/${currentDocument.id}`}
-                className="font-medium text-fg underline-offset-4 hover:underline"
-              >
-                Show current version
-              </Link>
-            </p>
-          ) : null}
-          {activeVersion ? (
-            mediaKind(activeVersion.contentType) ? (
-              <DocumentPreview
-                target={{ versionId: activeVersion.id }}
-                autoLoad
-                showButton={false}
-                className="w-full"
-              />
-            ) : (
-              <UnsupportedPreview chunks={activeVersionChunks} />
-            )
-          ) : (
-            <EmptyState
-              icon={FileText}
-              size="inset"
-              title="No file yet"
-              body="Upload a version of this document to preview it here."
-            />
-          )}
-        </section>
-        <DocumentContextRail
-          document={currentDocument}
-          version={activeVersion ?? null}
-          versions={versions}
-          chunks={activeVersionChunks}
-          requestedVersion={requestedVersion}
-          onDownload={onDownload}
-          downloadingIds={downloadingIds}
-        />
-      </div>
-      {dialog.node}
-    </div>
-  );
+  return { currentDocument, pending, onRename, onDelete };
 }
 
 function DocumentContextRail({
@@ -411,98 +482,12 @@ function DocumentContextRail({
   onDownload: (versionId: string) => Promise<void>;
   downloadingIds: ReadonlySet<string>;
 }) {
-  const modelUnderstandingId = useId();
-  const contentExcerptsId = useId();
-  const description = bestChunkDescription(chunks);
-  const eventId = document.provenance.parentEventId ?? document.provenance.sourceEventId;
-  const sourceLabel =
-    document.provenance.source === 'manual'
-      ? 'Manual upload'
-      : statusLabel(`${document.provenance.source} capture`);
   return (
     <aside aria-label="Document context" className="min-w-0 space-y-6">
-      <InfoBlock
-        title="Summary"
-        headingId={modelUnderstandingId}
-        contentClassName="max-h-72 overflow-y-auto pr-1"
-        contentScrollable
-      >
-        {description ? (
-          <p className="break-words text-sm leading-6 text-fg-muted">{description}</p>
-        ) : (
-          <p className="text-sm text-fg-dim">
-            {chunks.length > 0
-              ? 'No summary yet. The excerpts below show what search can cite.'
-              : 'No extracted description is available yet.'}
-          </p>
-        )}
-      </InfoBlock>
-      <InfoBlock title="Source">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
-          <span>{sourceLabel}</span>
-          {eventId ? (
-            <EvidenceLink
-              eventId={eventId}
-              previewText={document.provenance.summary}
-              source={document.provenance.source}
-              occurredAt={document.provenance.occurredAt}
-              className="inline-flex h-7 items-center gap-1 rounded-sm border-0 bg-transparent px-1.5 text-xs font-medium text-fg-muted hover:bg-surface-2 hover:text-fg"
-            >
-              <Link2 aria-hidden="true" className="size-3.5" />
-              Source event
-            </EvidenceLink>
-          ) : null}
-        </div>
-      </InfoBlock>
-      {version ? (
-        <InfoBlock title="Search status">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <CollectionStatus
-              value={version.processingStatus}
-              tone={processingTone(version.processingStatus)}
-            />
-            <span className="inline-flex items-center gap-1 text-xs text-fg-muted">
-              <FileText aria-hidden="true" className="size-3.5" />
-              {chunks.length === 1 ? '1 passage' : `${String(chunks.length)} passages`}
-            </span>
-          </div>
-          {version.processingStatus === 'failed' ? (
-            <p className="mt-2 text-xs leading-5 text-fg-muted">
-              The file is saved, but Ask and search can’t cite it until text extraction succeeds.
-            </p>
-          ) : null}
-          {version.processingError ? (
-            <TechnicalDetails
-              className="mt-2"
-              items={[
-                {
-                  label: 'Processing error',
-                  value: version.processingError,
-                  copyValue: version.processingError,
-                },
-              ]}
-            />
-          ) : null}
-        </InfoBlock>
-      ) : null}
-      {chunks.length > 0 ? (
-        <InfoBlock
-          title="Content excerpts"
-          headingId={contentExcerptsId}
-          contentClassName="space-y-3"
-        >
-          <ChunkCitationList chunks={chunks} ariaLabelledBy={contentExcerptsId} />
-          <TechnicalDetails
-            summary="Indexing details"
-            items={chunks.map((chunk, index) => ({
-              id: chunk.id,
-              label: `Excerpt ${String(index + 1)}`,
-              value: `${chunk.id} · ${chunk.representationKind}`,
-              copyValue: chunk.id,
-            }))}
-          />
-        </InfoBlock>
-      ) : null}
+      <SummaryBlock chunks={chunks} />
+      <SourceBlock provenance={document.provenance} />
+      {version ? <SearchStatusBlock version={version} passageCount={chunks.length} /> : null}
+      {chunks.length > 0 ? <ExcerptsBlock chunks={chunks} /> : null}
       <InfoBlock title="Version history">
         {versions.length === 0 ? (
           <p className="text-sm text-fg-dim">New uploads of this document will appear here.</p>
@@ -519,6 +504,112 @@ function DocumentContextRail({
         )}
       </InfoBlock>
     </aside>
+  );
+}
+
+function SummaryBlock({ chunks }: { chunks: Props['activeVersionChunks'] }) {
+  const headingId = useId();
+  const description = bestChunkDescription(chunks);
+  return (
+    <InfoBlock
+      title="Summary"
+      headingId={headingId}
+      contentClassName="max-h-72 overflow-y-auto pr-1"
+      contentScrollable
+    >
+      {description ? (
+        <p className="break-words text-sm leading-6 text-fg-muted">{description}</p>
+      ) : (
+        <p className="text-sm text-fg-dim">
+          {chunks.length > 0
+            ? 'No summary yet. The excerpts below show what search can cite.'
+            : 'No extracted description is available yet.'}
+        </p>
+      )}
+    </InfoBlock>
+  );
+}
+
+function SourceBlock({ provenance }: { provenance: DocumentSummary['provenance'] }) {
+  const eventId = provenance.parentEventId ?? provenance.sourceEventId;
+  const sourceLabel =
+    provenance.source === 'manual' ? 'Manual upload' : statusLabel(`${provenance.source} capture`);
+  return (
+    <InfoBlock title="Source">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
+        <span>{sourceLabel}</span>
+        {eventId ? (
+          <EvidenceLink
+            eventId={eventId}
+            previewText={provenance.summary}
+            source={provenance.source}
+            occurredAt={provenance.occurredAt}
+            className="inline-flex h-7 items-center gap-1 rounded-sm border-0 bg-transparent px-1.5 text-xs font-medium text-fg-muted hover:bg-surface-2 hover:text-fg"
+          >
+            <Link2 aria-hidden="true" className="size-3.5" />
+            Source event
+          </EvidenceLink>
+        ) : null}
+      </div>
+    </InfoBlock>
+  );
+}
+
+function SearchStatusBlock({
+  version,
+  passageCount,
+}: {
+  version: VersionItem;
+  passageCount: number;
+}) {
+  return (
+    <InfoBlock title="Search status">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <CollectionStatus
+          value={version.processingStatus}
+          tone={processingTone(version.processingStatus)}
+        />
+        <span className="inline-flex items-center gap-1 text-xs text-fg-muted">
+          <FileText aria-hidden="true" className="size-3.5" />
+          {passageCount === 1 ? '1 passage' : `${String(passageCount)} passages`}
+        </span>
+      </div>
+      {version.processingStatus === 'failed' ? (
+        <p className="mt-2 text-xs leading-5 text-fg-muted">
+          The file is saved, but Ask and search can’t cite it until text extraction succeeds.
+        </p>
+      ) : null}
+      {version.processingError ? (
+        <TechnicalDetails
+          className="mt-2"
+          items={[
+            {
+              label: 'Processing error',
+              value: version.processingError,
+              copyValue: version.processingError,
+            },
+          ]}
+        />
+      ) : null}
+    </InfoBlock>
+  );
+}
+
+function ExcerptsBlock({ chunks }: { chunks: Props['activeVersionChunks'] }) {
+  const headingId = useId();
+  return (
+    <InfoBlock title="Content excerpts" headingId={headingId} contentClassName="space-y-3">
+      <ChunkCitationList chunks={chunks} ariaLabelledBy={headingId} />
+      <TechnicalDetails
+        summary="Indexing details"
+        items={chunks.map((chunk, index) => ({
+          id: chunk.id,
+          label: `Excerpt ${String(index + 1)}`,
+          value: `${chunk.id} · ${chunk.representationKind}`,
+          copyValue: chunk.id,
+        }))}
+      />
+    </InfoBlock>
   );
 }
 

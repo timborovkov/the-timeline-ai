@@ -29,8 +29,8 @@ export default function DocumentDetailLoading() {
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
           <Skeleton className="h-[72vh] min-h-96 w-full rounded-md" />
           <div className="space-y-6">
-            {['h-16', 'h-8', 'h-10', 'h-24'].map((height, index) => (
-              <div key={index} className="space-y-2">
+            {['h-16', 'h-8', 'h-10', 'h-24'].map((height) => (
+              <div key={height} className="space-y-2">
                 <Skeleton className="h-3 w-20" />
                 <Skeleton className={`${height} w-full rounded-sm`} />
               </div>

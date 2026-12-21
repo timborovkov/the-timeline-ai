@@ -1220,54 +1220,22 @@ function DocumentListItem({ document }: { document: DocumentItem }) {
         </CollectionRow.Title>
         {summary || usingFriendlyTitle ? (
           <CollectionRow.Subtitle>
-            {summary ? <span className="line-clamp-2">{summary}</span> : null}
-            {usingFriendlyTitle ? (
-              <span className="block truncate font-mono text-fg-dim" title={document.name}>
-                Stored as {truncateFilenameMiddle(document.name)}
-              </span>
-            ) : null}
+            <DocumentRowSubtitle
+              summary={summary}
+              storedName={usingFriendlyTitle ? document.name : null}
+            />
           </CollectionRow.Subtitle>
         ) : null}
         <CollectionRow.Metadata>
-          <MetaList
-            items={[
-              <span key="kind">{fileKind.label}</span>,
-              size ? (
-                <span key="size" className="font-mono">
-                  {size}
-                </span>
-              ) : null,
-              <span key="date" className="font-mono">
-                {optimistic ? 'Uploading now' : updatedAt}
-              </span>,
-              document.provenance.source === 'manual' ? null : sourceEventId ? (
-                <EvidenceLink
-                  key="source"
-                  eventId={sourceEventId}
-                  previewText={summary}
-                  source={document.provenance.source}
-                  occurredAt={document.provenance.occurredAt}
-                  className="-mx-1 inline-flex h-6 items-center gap-1 rounded-sm border-0 bg-transparent px-1 text-xs text-fg-muted hover:bg-surface-2 hover:text-fg"
-                >
-                  <source.icon aria-hidden="true" className="size-3" />
-                  {source.shortLabel}
-                </EvidenceLink>
-              ) : (
-                <span key="source" className="inline-flex items-center gap-1 text-fg-muted">
-                  <source.icon aria-hidden="true" className="size-3" />
-                  {source.shortLabel}
-                </span>
-              ),
-              document.visibility === 'team' ? null : (
-                <span key="visibility" className="inline-flex items-center gap-1 text-fg-muted">
-                  <Lock aria-hidden="true" className="size-3" />
-                  {statusLabel(document.visibility)}
-                </span>
-              ),
-              status && status !== 'embedded' ? (
-                <ProcessingStatus key="status" status={status} />
-              ) : null,
-            ]}
+          <DocumentRowMeta
+            document={document}
+            kindLabel={fileKind.label}
+            size={size}
+            updatedAt={updatedAt}
+            source={source}
+            sourceEventId={sourceEventId}
+            summary={summary}
+            status={status}
           />
         </CollectionRow.Metadata>
         <CollectionRow.Actions>
@@ -1277,6 +1245,7 @@ function DocumentListItem({ document }: { document: DocumentItem }) {
                 key={`${document.id}:${String(document.pinned)}`}
                 document={document}
                 title={title}
+                initialPinned={document.pinned}
               />
             )}
           </ItemActionGroup>
@@ -1286,8 +1255,98 @@ function DocumentListItem({ document }: { document: DocumentItem }) {
   );
 }
 
-function DocumentRowMenu({ document, title }: { document: DocumentItem; title: string }) {
-  const [pinned, setPinned] = useState(document.pinned);
+type DocumentPresentation = ReturnType<typeof documentListPresentation>;
+
+function DocumentRowSubtitle({
+  summary,
+  storedName,
+}: {
+  summary: DocumentPresentation['summary'];
+  storedName: string | null;
+}) {
+  return (
+    <>
+      {summary ? <span className="line-clamp-2">{summary}</span> : null}
+      {storedName ? (
+        <span className="block truncate font-mono text-fg-dim" title={storedName}>
+          Stored as {truncateFilenameMiddle(storedName)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function DocumentRowMeta({
+  document,
+  kindLabel,
+  size,
+  updatedAt,
+  source,
+  sourceEventId,
+  summary,
+  status,
+}: {
+  document: DocumentItem;
+  kindLabel: string;
+  size: DocumentPresentation['size'];
+  updatedAt: DocumentPresentation['updatedAt'];
+  source: DocumentPresentation['source'];
+  sourceEventId: DocumentPresentation['sourceEventId'];
+  summary: DocumentPresentation['summary'];
+  status: DocumentPresentation['status'];
+}) {
+  return (
+    <MetaList
+      items={[
+        <span key="kind">{kindLabel}</span>,
+        size ? (
+          <span key="size" className="font-mono">
+            {size}
+          </span>
+        ) : null,
+        <span key="date" className="font-mono">
+          {document.optimistic === true ? 'Uploading now' : updatedAt}
+        </span>,
+        document.provenance.source === 'manual' ? null : sourceEventId ? (
+          <EvidenceLink
+            key="source"
+            eventId={sourceEventId}
+            previewText={summary}
+            source={document.provenance.source}
+            occurredAt={document.provenance.occurredAt}
+            className="-mx-1 inline-flex h-6 items-center gap-1 rounded-sm border-0 bg-transparent px-1 text-xs text-fg-muted hover:bg-surface-2 hover:text-fg"
+          >
+            <source.icon aria-hidden="true" className="size-3" />
+            {source.shortLabel}
+          </EvidenceLink>
+        ) : (
+          <span key="source" className="inline-flex items-center gap-1 text-fg-muted">
+            <source.icon aria-hidden="true" className="size-3" />
+            {source.shortLabel}
+          </span>
+        ),
+        document.visibility === 'team' ? null : (
+          <span key="visibility" className="inline-flex items-center gap-1 text-fg-muted">
+            <Lock aria-hidden="true" className="size-3" />
+            {statusLabel(document.visibility)}
+          </span>
+        ),
+        status && status !== 'embedded' ? <ProcessingStatus key="status" status={status} /> : null,
+      ]}
+    />
+  );
+}
+
+function DocumentRowMenu({
+  document,
+  title,
+  initialPinned,
+}: {
+  document: DocumentItem;
+  title: string;
+  initialPinned: boolean;
+}) {
+  const [pinned, setPinned] = useState(initialPinned);
   const canSuggest = Boolean(document.currentVersion) && document.visibility === 'team';
   return (
     <span className="inline-flex items-center">
