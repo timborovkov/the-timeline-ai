@@ -2341,6 +2341,8 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
                 and(
                   eq(rawEvents.teamId, teamId),
                   eq(rawEvents.source, 'email'),
+                  // Restates the predicate of the partial unique index so Postgres can use it.
+                  sql`${rawEvents.sourceMetadata} ? 'message_id'`,
                   inArray(sql`${rawEvents.sourceMetadata} ->> 'message_id'`, probeIds),
                 ),
               );
@@ -2424,6 +2426,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
                 and(
                   eq(rawEvents.teamId, teamId),
                   eq(rawEvents.source, 'email'),
+                  sql`${rawEvents.sourceMetadata} ? 'message_id'`,
                   sql`(${rawEvents.sourceMetadata} ->> 'message_id') = ${input.messageId}`,
                 ),
               )

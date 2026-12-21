@@ -1773,6 +1773,8 @@ async function findEventBySlackEventId(
     .where(
       and(
         eq(rawEvents.source, 'slack'),
+        // Restates the predicate of the partial unique index so Postgres can use it.
+        sql`${rawEvents.sourceMetadata} ? 'slack_event_id'`,
         sql`${rawEvents.sourceMetadata} ->> 'slack_event_id' = ${slackEventId}`,
         sql`COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'`,
       ),

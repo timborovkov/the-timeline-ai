@@ -292,6 +292,8 @@ async function findDedupedEvent(
       and(
         eq(rawEvents.teamId, teamId),
         eq(rawEvents.source, 'ingest_webhook'),
+        // Restates the predicate of the partial unique index so Postgres can use it.
+        sql`${rawEvents.sourceMetadata} ? 'ingest_webhook_dedup_key'`,
         sql`${rawEvents.sourceMetadata} ->> 'ingest_webhook_dedup_key' = ${dedupKey}`,
       ),
     )

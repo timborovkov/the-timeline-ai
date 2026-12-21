@@ -38,6 +38,8 @@ export interface BillingOperatorSnapshot {
   planId: BillingPlanId;
   billingState: string;
   spendCapCents: number;
+  /** Currency of spendCapCents. Absent on snapshots written before it was recorded. */
+  spendCapCurrency?: 'EUR' | 'USD';
   compReason: string | null;
   compExpiresAt: string | null;
   priceOverride: TeamPriceOverride | null;
@@ -396,12 +398,16 @@ export async function checkoutDiscountId(input: {
   return input.provider.resolveDiscount({ code, productId: input.productId });
 }
 
-export function billingOperatorSnapshot(account: BillingOperatorAccount): BillingOperatorSnapshot {
+export function billingOperatorSnapshot(
+  account: BillingOperatorAccount & { teamSeatTerms: unknown },
+  now = new Date(),
+): BillingOperatorSnapshot {
   return {
     arrangement: account.arrangement === 'comped' ? 'comped' : 'standard',
     planId: account.planId,
     billingState: account.billingState,
     spendCapCents: account.spendCapCents,
+    spendCapCurrency: spendCapStoredInUsd(account, now) ? 'USD' : 'EUR',
     compReason: account.compReason ?? null,
     compExpiresAt: account.compExpiresAt ? account.compExpiresAt.toISOString() : null,
     priceOverride: account.priceOverride ?? null,

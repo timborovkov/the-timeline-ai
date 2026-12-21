@@ -118,14 +118,16 @@ and Slack. Users who want a note use `/note` on Telegram or
 `/timeline note` on Slack. Provider-created conversations appear in web chat
 history with a provider marker and can continue there.
 
-Web chat remains the thorough, source-linked research surface. External chat
+Web chat remains the source-linked surface, concise by default and expanded on
+request; internal ids appear only inside citation markers. External chat
 answers use the same visibility rules, retrieval tools, grounding requirements,
 and tool-call budget, but default to about 120 words and never expose internal
 Timeline citation or raw-event IDs. The shared runtime leaves every tool-using
-model step uncapped, then runs the external profile's 900-token ceiling only on
-a separate no-tool final-answer pass. If that presentation-only pass fails,
-returns empty, or is erased by deterministic formatting after a completed tool
-run, the formatter delivers the grounded draft and retains its model attribution
+model step uncapped, then applies the external profile's 900-token answer
+budget, plus headroom for the model's reasoning, only on a separate no-tool
+final-answer pass. If that presentation-only pass fails, returns empty, stops
+at its token limit, or is erased by deterministic formatting after a completed
+tool run, the formatter delivers the grounded draft and retains its model attribution
 instead of falsely reporting that the turn failed. Both the
 durable turn ledger and Telegram's legacy Redis answer cache reapply the
 formatter on delivery retry, so replies created before this policy are also

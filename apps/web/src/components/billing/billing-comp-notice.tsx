@@ -5,9 +5,13 @@ export function BillingCompNotice(props: {
   expired: boolean;
   reason: string | null;
   expiresOn: string | null;
+  subscriptionActive?: boolean;
 }) {
+  const comped = `Comped${props.expiresOn ? ` through ${props.expiresOn}` : ''}.`;
   const title = props.expired
     ? 'Comp ended. This workspace is on Free.'
-    : `Comped${props.expiresOn ? ` through ${props.expiresOn}` : ''}. No charge.`;
+    : props.subscriptionActive
+      ? `${comped} The previous subscription has not been stopped yet and may still charge.`
+      : `${comped} No charge.`;
   return <BillingStateBanner title={title} />;
 }

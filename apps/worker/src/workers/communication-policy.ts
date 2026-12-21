@@ -1,5 +1,5 @@
 /** Shared meaning for human communications; capture, attribution and permissions remain source-specific. */
-export const COMMUNICATION_POLICY_VERSION = 'communication-context-v91';
+export const COMMUNICATION_POLICY_VERSION = 'communication-context-v93';
 export const COMMUNICATION_REVIEW_FOCUS =
   'Review each task against its latest attributable message and current workspace row. When a temporary blocker has cleared and the latest supported status already matches that row, account for the task as existing and emit no status change. Treat an informal first-person commitment as real work when the speaker and deliverable are clear. A progress update can establish who the customer is and which concrete project the team is delivering even when the speaker rules out new tasks. For a request explicitly routed to a newly proposed project, include the task-to-project attachment with the exact routing clause and put both items in the same bundle. A separate project-to-customer link does not satisfy that attachment.';
 export function isHumanCommunication(source: string): boolean {
@@ -7,6 +7,10 @@ export function isHumanCommunication(source: string): boolean {
 }
 export const REPORTED_TASK_POLICY =
   'A concrete current problem in the team’s own work can establish a task before anyone requests a fix or commits to it. Cite the report and name the actual problem. Leave the assignee and deadline absent unless independently supported. A project name embedded in the name of the affected page or component is not an instruction to route the task to that project; omit the project unless the evidence establishes the work’s project association. A hypothetical, unrelated example, resolved incident or notification-only pulse does not establish new work. Match uniquely identified existing or pending work before proposing a create. When multiple plausible records could represent the same problem, leave the identity unresolved.';
+
+/** Extraction and the completeness audit both apply it, so the audit keeps reversal items. */
+export const DECISION_REVERSAL_RULE =
+  'Decision reversal rule: when the evidence clearly replaces, reverses or abandons exactly one listed accepted or proposed decision (for example "we are dropping X and going with Y instead"), return in the same bundle (1) a create object item for the new decision with proposedPayload.type="decision", status="accepted" and a localRef, and (2) an update object item targeting the old decision UUID with proposedPayload.status="superseded" and proposedPayload.supersededByRef set to that localRef (or supersededById when the replacement is an existing listed decision). Ground the superseded status with a literal quote of the replacing statement and the old decision name as subject. Do not add an object_relationship item for this link. Hypotheticals, questions, "maybe we should", and reconsidering without a chosen replacement change nothing. If two listed decisions could be the one replaced, change neither. Never mark a decision superseded without its replacement.';
 
 export const COMMUNICATION_CONTEXT_POLICY = [
   REPORTED_TASK_POLICY,
@@ -16,7 +20,8 @@ export const COMMUNICATION_CONTEXT_POLICY = [
   '- Company (targetKind=object, type=company): a named customer or account the team works with. A new company uses the default status open; client, active account or prospect describes the relationship, not a lifecycle status. Omit status unless the source requests a lifecycle change.',
   '- Project (type=project): a concrete project the team is delivering, planning or tracking. A company or project can be supported without the other and without a task.',
   '- Prospect: a real prospective engagement and its concrete project may be proposed for review with low confidence, a specific explanation, and project status=planning. Never claim a customer won or a project active without evidence. Hypothetical examples are not prospects; withdrawn or hypothetical engagements create nothing.',
-  '- Deal (type=deal; statuses open, qualified, proposal, won, lost) for a named commercial opportunity. A confirmed offer or proposal sent sets proposal, not won. follow_up for explicit reminders or follow-ups. Other tracked work stays a task.',
+  '- Deal (type=deal; statuses open, qualified, proposal, won, lost) for a named commercial opportunity. A confirmed offer or proposal sent sets proposal, not won. Do not create a new deal only to record an opportunity that ended before any engagement, such as a withdrawn bid or a tender another vendor won; an existing deal may still be updated to lost. follow_up for explicit reminders or follow-ups. Other tracked work stays a task.',
+  `- Decision (type=decision; statuses draft, proposed, accepted, superseded, rejected). ${DECISION_REVERSAL_RULE}`,
   '- Never create customers or projects from signatures, domains, subject words alone, industry news, platform names or unrelated mentions.',
   'Matching: reuse uniquely matching existing or pending records, including aliases and renamed projects; do not create duplicates. Preserve human-edited pending fields.',
   'Chronology: read messages in order. A supported later correction, completion or cancellation supersedes the earlier statement: resumed work supersedes a blocker, cancelled work needs no assignment, completed work is not reopened.',

@@ -5,6 +5,7 @@ import {
   explicitArchiveInstruction,
   explicitArchiveRetraction,
   explicitLifecycleState,
+  sharesDistinctiveWords,
 } from '@timeline/shared/suggestions';
 import {
   dateOnlyEventRange,
@@ -66,6 +67,7 @@ const RECORD_STATE_TERMS: Record<string, Record<string, readonly string[]>> = {
     draft: ['a draft'],
     proposed: ['proposed'],
     accepted: ['accepted'],
+    superseded: ['superseded', 'replaced', 'reversed', 'overturned'],
     rejected: ['rejected'],
   },
   hiring_loop: {
@@ -176,6 +178,14 @@ const RECORD_STATE_EVENTS: Record<
       ['accepted', 'accept'],
       ['approved', 'approve'],
     ],
+    superseded: [
+      ['replaced', 'replace'],
+      ['reversed', 'reverse'],
+      ['dropped', 'drop'],
+      ['scrapped', 'scrap'],
+      ['abandoned', 'abandon'],
+      ['overturned', 'overturn'],
+    ],
     rejected: [
       ['rejected', 'reject'],
       ['declined', 'decline'],
@@ -216,6 +226,25 @@ function declarativeRecordState(clause: string, identity: string, type: string) 
   }
   return undefined;
 }
+
+// A decision reversal rarely repeats the old decision's exact name, so the
+// "<Name> is <state>" grammar above cannot see it. These cues mark a sentence
+// that replaces a standing decision; hedges and denials keep it unverified.
+const SUPERSESSION_CUE =
+  /\b(?:instead|no longer|switch(?:ing|ed)? (?:from|to|over|back)|replac(?:e|es|ed|ing)|dropp(?:ing|ed)|scrap(?:ping|ped)?|revers(?:e|ed|ing)|overturn(?:ed|ing)?|abandon(?:ed|ing)?|chang(?:ed|ing) (?:our|my) minds?)\b/u;
+const SUPERSESSION_HEDGE =
+  /\b(?:maybe|might|could|perhaps|should we|considering|thinking about|what if|not sure|suggest|propose|if we)\b|\b(?:not|never|don['’]t|won['’]t|aren['’]t|isn['’]t) (?:be )?(?:switch|replac|dropp|drop|scrap|revers|overturn|abandon)|\?\s*$/u;
+
+function supersessionAssertion(sentence: string, labels: readonly string[]): boolean {
+  const clause = normalize(sentence);
+  return (
+    SUPERSESSION_CUE.test(clause) &&
+    !SUPERSESSION_HEDGE.test(clause) &&
+    sharesDistinctiveWords(clause, labels)
+  );
+}
+
+const REPLACEABLE_DECISION_STATUSES = new Set(['accepted', 'proposed']);
 
 export interface GroundedRelationship {
   rawEventIds: string[];
@@ -885,7 +914,7 @@ function affirmativeTaskHub(
   if (type === 'project') return affirmativeProjectMembership(clause, subject, hubName, true);
   const name = normalize(hubName);
   const deliverable = hubTaskSubject(subject, name);
-  const task = taskIdentityPattern(deliverable, true);
+  const task = hubTaskPattern(subject, name, true);
   const statement = normalize(clause);
   const position = statement.indexOf(name);
   if (!name || !task || position < 0) return false;
@@ -991,6 +1020,22 @@ function hubTaskSubject(subject: string, hub: string): string {
     : name;
 }
 
+/**
+ * Patterns for the task as titled and without its hub: a request can repeat
+ * the full title (“For Patient Portal, prepare the Patient Portal migration
+ * checklist”) or drop the hub it already names.
+ */
+function hubTaskPattern(subject: string, hub: string, allowRequestModifiers = false): string {
+  const patterns = [
+    ...new Set(
+      [hubTaskSubject(subject, hub), normalize(subject)]
+        .map((name) => taskIdentityPattern(name, allowRequestModifiers))
+        .filter(Boolean),
+    ),
+  ];
+  return patterns.length > 1 ? `(?:${patterns.join('|')})` : (patterns[0] ?? '');
+}
+
 /** The single sentence that groups this task under the project, if any. */
 function groupedProjectRequest(
   assertion: string,
@@ -1006,7 +1051,7 @@ function groupedProjectRequest(
       : original;
   const project = normalize(projectName);
   const deliverable = hubTaskSubject(subject, project);
-  const task = taskIdentityPattern(deliverable, true);
+  const task = hubTaskPattern(subject, project, true);
   if (!project || !task) return undefined;
   const literalProject = project.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const group = new RegExp(`^(?:separately, )?for (?:the )?${literalProject}[:,]\\s+`, 'iu');
@@ -1034,7 +1079,12 @@ function groupedProjectRequest(
     at < 0 ||
     sentences
       .slice(at + 1)
-      .some((next) => normalize(next).includes(project) || namesTask(normalize(next), deliverable))
+      .some(
+        (next) =>
+          normalize(next).includes(project) ||
+          namesTask(normalize(next), deliverable) ||
+          namesTask(normalize(next), normalize(subject)),
+      )
   )
     return undefined;
   return sentences[at];
@@ -1048,7 +1098,7 @@ function affirmativeProjectMembership(
 ): boolean {
   const statement = normalize(assertion);
   const project = normalize(name);
-  const task = taskIdentityPattern(allowTaskRouting ? hubTaskSubject(subject, project) : subject);
+  const task = allowTaskRouting ? hubTaskPattern(subject, project) : taskIdentityPattern(subject);
   if (
     !project ||
     !task ||
@@ -1301,7 +1351,13 @@ export function groundCommunicationBundles<T extends Item>(args: {
   verifiedPlannedDates?: Map<string, VerifiedClaim>;
   verifiedRelationships?: Map<string, GroundedRelationship>;
   verifiedTaskClaims?: Map<string, Partial<Record<MaintainedRecordField, VerifiedClaim>>>;
-  objects?: { id: string; type: string; name?: string; aliases?: string[] }[];
+  objects?: {
+    id: string;
+    type: string;
+    name?: string;
+    aliases?: string[];
+    status?: string | null;
+  }[];
 }): Bundle<T>[] {
   const sourceIds = new Set(args.sources.map((source) => source.id));
   const chronology = chronologicalLifecycleEvidence([
@@ -2027,6 +2083,24 @@ export function groundCommunicationBundles<T extends Item>(args: {
         return support;
       return { ...support, quote: enclosing, context: { rawEventId: prior.id, quote } };
     };
+    // A reversal names the old decision loosely ("dropping Postgres"), so the
+    // literal-name rule cannot hold; the status check below proves uniqueness.
+    const replacesDecision = (item: T, support: Support) => {
+      if (
+        item.operation !== 'update' ||
+        support.field !== 'status' ||
+        support.value !== 'superseded'
+      )
+        return false;
+      const target = args.objects?.find(
+        (object) => object.id === item.targetId && object.type === 'decision',
+      );
+      const labels = [target?.name ?? '', ...(target?.aliases ?? [])].filter(Boolean);
+      return (
+        labels.some((label) => normalize(label) === normalize(support.subject)) &&
+        supersessionAssertion(support.quote, labels)
+      );
+    };
     const verified = (item: T) => {
       if (
         args.conversationTaskEvidence &&
@@ -2272,6 +2346,7 @@ export function groundCommunicationBundles<T extends Item>(args: {
             !unsafe(support.quote) &&
             (item.targetKind === 'object_relationship' ||
               namesTaskQuote(item, support.quote, support.subject) ||
+              replacesDecision(item, support) ||
               (Boolean(contextValid) &&
                 ((support.field === 'assignee' && /\b(?:this|it|instead)\b/i.test(support.quote)) ||
                   (support.field === 'plannedDate' &&
@@ -2522,16 +2597,64 @@ export function groundCommunicationBundles<T extends Item>(args: {
         const negativeLinkPrefix = /^(?:please )?(?:do not|don['’]t|never) /i;
         const unlinkInstruction =
           /^(?:please )?(?:unlink|disconnect|detach) (.+?) from (.+?)[.!]?$/i;
+        const typedEndpoint = (name: string, object: NonNullable<typeof from>): boolean => {
+          const taskNoun = object.name
+            .toLowerCase()
+            .match(/[\p{L}\p{N}]+/gu)
+            ?.at(-1);
+          const type =
+            object.type === 'task'
+              ? `(?:task|item|deliverable${taskNoun && taskNoun.length > 3 ? `|${taskNoun}` : ''})`
+              : object.type === 'company'
+                ? '(?:company|customer|client)'
+                : object.type === 'project'
+                  ? 'project'
+                  : null;
+          return type !== null && new RegExp(`^(?:the|this|that) ${type}$`, 'i').test(name.trim());
+        };
+        /** Only one object of this type appears in the texts, and it is this one. */
+        const soleVisibleCandidate = (
+          object: NonNullable<typeof from>,
+          texts: string[],
+        ): boolean => {
+          const ids = new Set(
+            known
+              .filter(
+                (candidate) =>
+                  candidate.type === object.type &&
+                  candidate.name &&
+                  texts.some((text) =>
+                    candidate.type === 'task'
+                      ? namesTask(text, candidate.name ?? '')
+                      : [candidate.name, ...(candidate.aliases ?? [])].some(
+                          (name) => name && mentions(text, name),
+                        ),
+                  ),
+              )
+              .map((candidate) => candidate.id),
+          );
+          return ids.size === 1 && ids.has(object.id);
+        };
         const linkWasRetracted = (citation: Pick<Support, 'rawEventId' | 'quote' | 'subject'>) => {
           if (payload.kind !== 'related' || !from || !to) return false;
-          const matchesName = (reference: string, object: NonNullable<typeof from>) =>
+          const cited = args.sources.find((source) => source.id === citation.rawEventId)?.text;
+          // “That project” retracts the link only when one project is in view,
+          // the same rule that admits it as a link.
+          const namesEndpointIn = (
+            reference: string,
+            object: NonNullable<typeof from>,
+            laterText: string,
+          ): boolean =>
             [object.name, ...object.aliases].some((name) => {
               const label = normalize(name);
               return label === reference || `the ${label}` === reference;
-            });
+            }) ||
+            (typedEndpoint(reference, object) &&
+              soleVisibleCandidate(object, [cited ?? '', laterText]));
           let retracted = false;
           for (const { event, sentence, visible } of assertionsFromCitation(citation)) {
             if (!visible && (!event.id || !chronologyVetoIds.has(event.id))) continue;
+            const laterText: string = event.contentText;
             const command = normalize(sentence).replace(/^(?:actually|correction)[,:]? /i, '');
             const unlink = unlinkInstruction.exec(command);
             const match = unlink ?? linkInstruction.exec(command.replace(negativeLinkPrefix, ''));
@@ -2540,8 +2663,8 @@ export function groundCommunicationBundles<T extends Item>(args: {
             if (
               left &&
               right &&
-              ((matchesName(left, from) && matchesName(right, to)) ||
-                (matchesName(left, to) && matchesName(right, from)))
+              ((namesEndpointIn(left, from, laterText) && namesEndpointIn(right, to, laterText)) ||
+                (namesEndpointIn(left, to, laterText) && namesEndpointIn(right, from, laterText)))
             ) {
               const negative = Boolean(unlink) || negativeLinkPrefix.test(command);
               if (negative || visible) retracted = negative;
@@ -2775,23 +2898,6 @@ export function groundCommunicationBundles<T extends Item>(args: {
             const typedReference = (): boolean => {
               // A typed reference can combine admitted statements from the SAME source only.
               // It must be an explicit link instruction, with exactly one visible candidate.
-              const typedEndpoint = (name: string, object: NonNullable<typeof from>) => {
-                const taskNoun = object.name
-                  .toLowerCase()
-                  .match(/[\p{L}\p{N}]+/gu)
-                  ?.at(-1);
-                const type =
-                  object.type === 'task'
-                    ? `(?:task|item|deliverable${taskNoun && taskNoun.length > 3 ? `|${taskNoun}` : ''})`
-                    : object.type === 'company'
-                      ? '(?:company|customer|client)'
-                      : object.type === 'project'
-                        ? 'project'
-                        : null;
-                return (
-                  type !== null && new RegExp(`^(?:the|this|that) ${type}$`, 'i').test(name.trim())
-                );
-              };
               const other = (support.quote.match(/[^.!?\n]+[.!?]?/g) ?? []).flatMap((sentence) => {
                 const command = linkInstruction.exec(sentence.trim());
                 if (!command?.[1] || !command[2]) return [];
@@ -2810,24 +2916,9 @@ export function groundCommunicationBundles<T extends Item>(args: {
               })[0];
               if (!other) return false;
               const source = args.sources.find((source) => source.id === support.rawEventId);
-              const candidates = new Set(
-                known
-                  .filter(
-                    (candidate) =>
-                      candidate.type === other.type &&
-                      candidate.name &&
-                      source &&
-                      (candidate.type === 'task'
-                        ? namesTask(source.text, candidate.name)
-                        : [candidate.name, ...(candidate.aliases ?? [])].some((name) =>
-                            mentions(source.text, name),
-                          )),
-                  )
-                  .map((candidate) => candidate.id),
-              );
               return (
-                candidates.size === 1 &&
-                candidates.has(other.id) &&
+                Boolean(source) &&
+                soleVisibleCandidate(other, [source?.text ?? '']) &&
                 [
                   ...supports,
                   ...bundle.items
@@ -2941,6 +3032,40 @@ export function groundCommunicationBundles<T extends Item>(args: {
                 Number.isFinite(Date.parse(value)) &&
                 Date.parse(support.value) === Date.parse(value))),
         );
+      // A superseded decision is verified only when the replacing sentence names
+      // this decision and no other standing one, and its replacement resolves.
+      const supersessionCheck = (
+        old: { id: string; name?: string; aliases?: string[] },
+        support: Support,
+        enclosing: string | undefined,
+      ) => {
+        const labels = [old.name ?? '', ...(old.aliases ?? [])].filter(Boolean);
+        const others = (args.objects ?? []).filter(
+          (object) =>
+            object.id !== old.id &&
+            object.type === 'decision' &&
+            REPLACEABLE_DECISION_STATUSES.has(object.status ?? ''),
+        );
+        const ref = payload.supersededByRef;
+        const id = payload.supersededById;
+        const replacementResolves =
+          typeof ref === 'string'
+            ? bundle.items.filter(
+                (candidate) =>
+                  candidate.operation === 'create' &&
+                  candidate.proposedPayload.type === 'decision' &&
+                  candidate.proposedPayload.localRef === ref,
+              ).length === 1
+            : typeof id === 'string' && id !== old.id && others.some((object) => object.id === id);
+        const ambiguous = [support.quote, enclosing ?? ''].some((text) =>
+          others.some(
+            (object) =>
+              object.id !== id &&
+              sharesDistinctiveWords(text, [object.name ?? '', ...(object.aliases ?? [])]),
+          ),
+        );
+        return { labels, verified: replacementResolves && !ambiguous };
+      };
       function verifiedClaim(support: Support, value: unknown): VerifiedClaim | undefined {
         if (value !== null && typeof value !== 'string') return undefined;
         const source = args.sources.find((row) => row.id === support.rawEventId);
@@ -3039,12 +3164,25 @@ export function groundCommunicationBundles<T extends Item>(args: {
           if (!support) continue;
           const wanted = field === 'stage' ? normalize(proposed) : proposed;
           const enclosing = enclosingAssertion(support);
-          const quoted = recordState(support.quote, stateName, type, field);
-          const full = enclosing ? recordState(enclosing, stateName, type, field) : undefined;
+          const supersession =
+            type === 'decision' &&
+            field === 'status' &&
+            wanted === 'superseded' &&
+            item.operation === 'update' &&
+            target
+              ? supersessionCheck(target, support, enclosing)
+              : undefined;
+          const state = (text: string) =>
+            recordState(text, stateName, type, field) ??
+            (supersession && supersessionAssertion(text, supersession.labels)
+              ? { value: 'superseded', denied: false }
+              : undefined);
+          const quoted = state(support.quote);
+          const full = enclosing ? state(enclosing) : undefined;
           let latest: string | null | undefined;
           for (const { event, sentence, visible } of assertionsFromCitation(support)) {
             if (!visible && (!event.id || !chronologyVetoIds.has(event.id))) continue;
-            const claim = recordState(sentence, stateName, type, field);
+            const claim = state(sentence);
             if (!claim) continue;
             if (!claim.denied) latest = claim.value;
             else if (latest === claim.value || (latest === undefined && claim.value === wanted))
@@ -3061,7 +3199,8 @@ export function groundCommunicationBundles<T extends Item>(args: {
             quoted.value === wanted &&
             full &&
             !full.denied &&
-            full.value === wanted
+            full.value === wanted &&
+            (!supersession || supersession.verified)
           ) {
             const claim = verifiedClaim(support, proposed);
             if (claim) claims[field] = claim;
@@ -3212,6 +3351,9 @@ export function groundCommunicationBundles<T extends Item>(args: {
           )
         )
           delete payload.dueAt;
+        // Store the instant in UTC: the previous approval reader rejects numeric offsets.
+        const dueInstant = typeof payload.dueAt === 'string' ? Date.parse(payload.dueAt) : NaN;
+        if (Number.isFinite(dueInstant)) payload.dueAt = new Date(dueInstant).toISOString();
         const plannedValue = payload.plannedDate;
         const plannedDate = has('plannedDate', plannedValue === null ? 'unset' : plannedValue);
         if (
@@ -3463,6 +3605,17 @@ export function groundCommunicationBundles<T extends Item>(args: {
             ? 'archive_or_cancel'
             : 'update'
           : item.operation;
+      // Restating the target's current name changes nothing. Without this, an
+      // update whose real change failed verification survives as a no-op duplicate.
+      if (operation === 'update' && item.targetId) {
+        const target = args.objects?.find((object) => object.id === item.targetId);
+        const restates = (value: unknown) =>
+          typeof value === 'string' &&
+          !!target?.name &&
+          normalize(value) === normalize(target.name);
+        if (restates(payload.canonicalName)) delete payload.canonicalName;
+        if (restates(payload.name)) delete payload.name;
+      }
       if (operation === 'update' && Object.keys(payload).length === 0) return [];
       return [{ ...item, operation, proposedPayload: payload }];
     });

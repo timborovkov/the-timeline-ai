@@ -1995,6 +1995,32 @@ describe('billing runtime', () => {
     });
   });
 
+  it('settles a worker call whose provider output contains a NUL character', async () => {
+    const operationId = 'chat_structured:nul-output';
+    const result = await runWorkerBilling(
+      db,
+      TEAM_ID,
+      'chat_structured',
+      () =>
+        withAiMetering({ operationClass: 'chat_structured', operationId, model: 'chat-test' }, () =>
+          Promise.resolve({
+            value: { headline: 'Shipped\u0000 release' },
+            finish: { usage: { cost: 0.01 } },
+          }),
+        ),
+      { operationId },
+    );
+    expect(result).toEqual({ headline: 'Shipped\u0000 release' });
+    const [reservation] = await db
+      .select()
+      .from(billingUsageReservations)
+      .where(eq(billingUsageReservations.operationId, operationId));
+    expect(reservation?.state).toBe('settled');
+    expect(reservation?.metadata).toMatchObject({
+      provider_value: { headline: 'Shipped release' },
+    });
+  });
+
   it('settles a recovered worker call against the window the reservation started in', async () => {
     process.env.BILLING_CHARGES_ENABLED = 'true';
     resetEnvForTests();

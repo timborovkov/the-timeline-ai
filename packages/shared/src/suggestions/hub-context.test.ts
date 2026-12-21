@@ -9,6 +9,7 @@ import {
   mentionKeysForHub,
   qualifyWorkspaceContainerHubs,
   qualifyWorkspaceHubs,
+  recallRelatedDecisions,
   recallRelatedOpenWork,
   selectPromptObjects,
   stripAmbiguousLifecycleUpdates,
@@ -867,4 +868,39 @@ it('does not use a model project name to resolve a broad shared client mention',
     ],
   });
   expect(bundle?.items[0]?.proposedPayload.parentObjectId).toBeUndefined();
+});
+
+describe('recallRelatedDecisions', () => {
+  const decision = (id: string, name: string, status: string, type = 'decision') => ({
+    id,
+    type,
+    name,
+    aliases: [],
+    status,
+  });
+
+  it('recalls standing decisions that a reversal mentions loosely', () => {
+    const recalled = recallRelatedDecisions({
+      objects: [
+        decision('postgres', 'Use Postgres for analytics', 'accepted'),
+        decision('pricing', 'Raise annual pricing', 'accepted'),
+      ],
+      text: 'We are dropping Postgres and switching to ClickHouse instead.',
+    });
+
+    expect(recalled.map((row) => row.id)).toEqual(['postgres']);
+  });
+
+  it('skips decisions that are no longer standing and records that are not decisions', () => {
+    const recalled = recallRelatedDecisions({
+      objects: [
+        decision('superseded', 'Use Postgres for analytics', 'superseded'),
+        decision('rejected', 'Host Postgres ourselves', 'rejected'),
+        decision('task', 'Migrate Postgres backups', 'open', 'task'),
+      ],
+      text: 'We are dropping Postgres and switching to ClickHouse instead.',
+    });
+
+    expect(recalled).toEqual([]);
+  });
 });

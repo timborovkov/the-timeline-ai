@@ -18,7 +18,7 @@ Polar billing setup and required variables are documented in [Polar setup](setup
 | `postgres`                      | Database template | —                                               | (customer-operated service)                                                                                     |
 | `redis`                         | Database template | —                                               | (customer-operated service)                                                                                     |
 | `qdrant`                        | Docker image      | `qdrant/qdrant:v1.20.2`                         | (configured in Railway)                                                                                         |
-| `rustfs`                        | Docker image      | `rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a`                          | (configured in Railway)                                                                                         |
+| `rustfs`                        | Docker image      | `rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620`                          | (configured in Railway)                                                                                         |
 
 Railway provisions PostgreSQL and Redis from database templates. They remain customer-operated services rather than managed databases. Qdrant and RustFS are deployed as custom services using their official Docker images. Portable app Dockerfiles live under `docker/` for local/container-platform builds; keep the repo root free of an app `Dockerfile`; each service selects its image through `railway.json`.
 

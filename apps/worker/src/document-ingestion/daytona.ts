@@ -1,7 +1,11 @@
 import { Daytona, type Sandbox } from '@daytonaio/sdk';
 import { childLogger, getEnv } from '@timeline/shared';
 
-import { resolveDocumentExtractSnapshotName } from '#src/document-ingestion/document-extract-snapshot.js';
+import {
+  ensureDocumentExtractSnapshotActive,
+  isInactiveSnapshotError,
+  resolveDocumentExtractSnapshotName,
+} from '#src/document-ingestion/document-extract-snapshot.js';
 import {
   maxVisionPages,
   type SandboxOfficeExtractResult,
@@ -52,9 +56,19 @@ async function withSandbox<T>(fn: (sandbox: Sandbox) => Promise<T>): Promise<T> 
   const env = getEnv();
   const daytona = createDaytonaClient();
   const snapshot = await resolveDocumentExtractSnapshotName(env.DAYTONA_SNAPSHOT);
-  const sandbox = await daytona.create(daytonaSandboxCreateParams(snapshot), {
-    timeout: 120,
-  });
+  const createSandbox = () =>
+    daytona.create(daytonaSandboxCreateParams(snapshot), {
+      timeout: 120,
+    });
+  let sandbox: Sandbox;
+  try {
+    sandbox = await createSandbox();
+  } catch (err: unknown) {
+    // A long-running worker can outlive the startup activation check.
+    if (!isInactiveSnapshotError(err)) throw err;
+    await ensureDocumentExtractSnapshotActive(daytona, snapshot);
+    sandbox = await createSandbox();
+  }
   try {
     return await fn(sandbox);
   } finally {
