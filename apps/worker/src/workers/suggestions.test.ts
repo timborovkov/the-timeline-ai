@@ -12041,6 +12041,53 @@ describe('processSuggestionJob', () => {
     expect(enqueueSuggestionJob).toHaveBeenCalledOnce();
   });
 
+  it('keeps a later email that repeats earlier wording among the other thread decisions', async () => {
+    const ids = Array.from({ length: 4 * 24 + 1 }, () => crypto.randomUUID());
+    const root = ids[0];
+    const last = ids.at(-1);
+    if (!root || !last) throw new Error('Missing email thread fixtures');
+    const reviewId = crypto.randomUUID();
+    await db.insert(rawEvents).values(
+      ids.map((id, index) => ({
+        id,
+        teamId: TEAM_ID,
+        authorUserId: OWNER_ID,
+        source: 'email' as const,
+        visibility: 'team' as const,
+        occurredAt: new Date(REFERENCE_DATE.getTime() + 60_000 * index),
+        contentText: index === 1 || id === last ? 'Done.' : `Thread message ${String(index)}.`,
+        sourceMetadata: {
+          thread_root_id: root,
+          extracted_at: REFERENCE_DATE.toISOString(),
+          extraction_model_version: 'fixture',
+        },
+      })),
+    );
+    await db.insert(conversationReviews).values({
+      id: reviewId,
+      teamId: TEAM_ID,
+      source: 'email',
+      status: 'pending',
+      lastRawEventId: last,
+      conversationKey: `email:${TEAM_ID}:thread:${root}`,
+      quietUntil: new Date(0),
+    });
+    const chat = emptyModel();
+
+    await processSuggestionJob(
+      { db: db as never },
+      { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
+      {
+        getEnv: env,
+        models: { chat, modelId: MODEL_ID },
+        queue: { enqueue: vi.fn().mockResolvedValue({ enqueued: true, jobId: 'next' }) },
+      },
+    );
+
+    const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
+    expect(prompt).toContain(`- [${last} `);
+  });
+
   it('creates a correction proposal instead of mutating accepted conversation suggestions', async () => {
     const rawEventId = '6c723bec-696a-5c49-8c2d-e01f1dc8cef4';
     const reviewId = '46d67b60-846c-5f8b-a07d-18ab9d983f66';

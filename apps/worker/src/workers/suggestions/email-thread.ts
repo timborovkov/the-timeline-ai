@@ -94,8 +94,11 @@ export async function processEmailThreadPages(
             contentText: contentText ?? '',
           })) {
             // A reply's quoted history repeats bodies the thread already holds.
+            // Quoted parts carry an earlier time than their email; the email's
+            // own message is kept even when it repeats earlier wording.
             const body = statement.contentText.replace(/\s+/g, ' ').toLowerCase();
-            if (seenStatements.has(body)) continue;
+            const quoted = statement.occurredAt.getTime() < occurredAt.getTime();
+            if (quoted && seenStatements.has(body)) continue;
             seenStatements.add(body);
             threadChronology.push(statement);
           }
