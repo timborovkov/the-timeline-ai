@@ -25,6 +25,8 @@ import type { EmailThreadStatement } from '#src/workers/suggestions/sources/type
 const EMAIL_THREAD_PAGES_PER_JOB = 4;
 /** Later thread messages are context for stale changes, never proposal evidence. */
 const EMAIL_THREAD_STATEMENT_CHARS = 600;
+/** The newest statements decide what is stale; older ones give way on a long thread. */
+const EMAIL_THREAD_LOOKAHEAD_STATEMENTS = 40;
 
 export async function processEmailThreadPages(
   deps: SuggestionDeps,
@@ -76,6 +78,7 @@ export async function processEmailThreadPages(
     pagesReviewed++;
     if (!threadChronology) {
       threadChronology = [];
+      const seenStatements = new Set<string>();
       let after: RawEventRow | undefined;
       while (!after || laterThan(last, after)) {
         const events = await conversationReview.listEmailThreadEvents(deps.db, {
@@ -85,9 +88,17 @@ export async function processEmailThreadPages(
         const tail = events.at(-1);
         if (!tail) break;
         for (const { id, occurredAt, contentText } of events) {
-          threadChronology.push(
-            ...emailThreadStatements({ id, occurredAt, contentText: contentText ?? '' }),
-          );
+          for (const statement of emailThreadStatements({
+            id,
+            occurredAt,
+            contentText: contentText ?? '',
+          })) {
+            // A reply's quoted history repeats bodies the thread already holds.
+            const body = statement.contentText.replace(/\s+/g, ' ').toLowerCase();
+            if (seenStatements.has(body)) continue;
+            seenStatements.add(body);
+            threadChronology.push(statement);
+          }
         }
         after = tail;
       }
@@ -145,9 +156,9 @@ export async function processEmailThreadPages(
               linkedContext,
               completeEmailIds,
               reviewedLaterEmailIds,
-              emailChronologyLookahead: threadChronology.filter(
-                ({ id }) => !completeEmailIds.has(id) && !reviewedLaterEmailIds.has(id),
-              ),
+              emailChronologyLookahead: threadChronology
+                .filter(({ id }) => !completeEmailIds.has(id) && !reviewedLaterEmailIds.has(id))
+                .slice(-EMAIL_THREAD_LOOKAHEAD_STATEMENTS),
               reviewAnchorRawEventId: last.id,
               reviewAnchorQuietUntil: review.quietUntil,
             },

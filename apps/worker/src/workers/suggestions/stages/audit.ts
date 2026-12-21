@@ -279,9 +279,9 @@ export async function auditCommunicationDrafts(
     prompt: checkedPrompt,
   });
   const audited = auditSchema.parse(checked.object);
-  // Evidence whose quote is not in its cited row is discarded. A proposal or
-  // amendment left without evidence becomes unsupported; a no-action entry
-  // without evidence is dropped, since it proposes nothing.
+  // Evidence whose quote is not in its cited row is discarded. A proposal left
+  // without evidence becomes unsupported; a no-action entry without evidence is
+  // dropped, since it proposes nothing.
   const sourceText = new Map(citedSources.map((source) => [source.id, source.text]));
   const evidenced = <T extends { evidence: { rawEventId: string; quote: string }[] }>(
     coverage: T,
@@ -296,13 +296,22 @@ export async function auditCommunicationDrafts(
     ...draft,
     coverage: evidenced(draft.coverage),
   }));
-  audited.rejectedAmendments = audited.rejectedAmendments.map((decision) => ({
+  // A selected amendment whose quotes all fail the check is rejected rather than
+  // applied, so every candidate stays accounted for exactly once.
+  const checkedAmendments = audited.pendingAmendments.map((decision) => ({
     ...decision,
     coverage: evidenced(decision.coverage),
   }));
-  audited.pendingAmendments = audited.pendingAmendments
-    .map((decision) => ({ ...decision, coverage: evidenced(decision.coverage) }))
-    .filter((decision) => decision.coverage.evidence.length);
+  audited.pendingAmendments = checkedAmendments.filter(
+    (decision) => decision.coverage.evidence.length,
+  );
+  audited.rejectedAmendments = [
+    ...audited.rejectedAmendments.map((decision) => ({
+      ...decision,
+      coverage: evidenced(decision.coverage),
+    })),
+    ...checkedAmendments.filter((decision) => !decision.coverage.evidence.length),
+  ];
   for (const bundle of audited.bundles)
     for (const item of bundle.items) {
       item.coverage = evidenced(item.coverage);
