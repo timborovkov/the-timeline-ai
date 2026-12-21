@@ -1528,6 +1528,9 @@
   "apps/web/src/sentry.shared.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/sentry.server-tracing.test.ts": {
+    "group": "unit"
+  },
   "apps/worker/src/document-ingestion/daytona.test.ts": {
     "group": "unit"
   },
