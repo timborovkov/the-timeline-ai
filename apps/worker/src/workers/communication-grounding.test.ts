@@ -35,6 +35,8 @@ const run = (
     timezone?: string;
     taskTitle?: string;
     occurredAt?: Date;
+    emailEnvelopeSender?: string;
+    members?: { userId: string; name: string; email: string }[];
   } = {},
 ) =>
   groundCommunicationBundles({
@@ -62,9 +64,12 @@ const run = (
         authorUserId: options.source === 'meeting' ? null : alice,
         occurredAt: options.occurredAt ?? new Date('2026-06-01T10:00:00.000Z'),
         ...(options.speakerContext ? { speakerContext: options.speakerContext } : {}),
+        ...(options.emailEnvelopeSender
+          ? { emailEnvelopeSender: options.emailEnvelopeSender }
+          : {}),
       },
     ],
-    members: [
+    members: options.members ?? [
       { userId: alice, name: 'Alice', email: 'alice@example.test' },
       { userId: bob, name: 'Bob', email: 'bob@example.test' },
     ],
@@ -2670,6 +2675,38 @@ test('existing task updates ground against the known target rather than a displa
   expect(result[0]?.items[0]?.proposedPayload).toEqual({ assigneeUserId: alice });
 });
 
+test('an update that only restates the target name is dropped once its real change fails', () => {
+  const quote = 'The deadline for Review retention policy is 2026-06-12 at 09:00 UTC.';
+  const update = (payload: Record<string, unknown>) =>
+    groundCommunicationBundles({
+      bundles: [
+        {
+          title: 'Deadline',
+          confidence: 'high',
+          items: [
+            {
+              operation: 'update',
+              targetKind: 'task',
+              targetId: 'task',
+              title: 'Move deadline',
+              proposedPayload: payload,
+              grounding: [],
+            },
+          ],
+        },
+      ],
+      packet: quote,
+      sources: [{ id: event, text: quote }],
+      members: [],
+      hubs: [],
+      objects: [{ id: 'task', type: 'task', name: title }],
+      source: 'slack',
+    })[0]?.items ?? [];
+  // The uncited deadline is dropped; restating the current name is no change.
+  expect(update({ canonicalName: title, dueAt: '2026-06-12T09:00:00.000Z' })).toEqual([]);
+  expect(update({ name: 'review retention policy' })).toEqual([]);
+});
+
 for (const payload of [
   { assigneeUserId: bob, ownerUserId: alice },
   { assigneeName: 'Bob', assigneeUserId: alice },
@@ -4129,6 +4166,15 @@ test('grounds the day-only deadline of a direct courteous request while preservi
   }
 });
 
+test('a verified deadline with a UTC offset is stored in UTC', () => {
+  const text = 'Could someone review retention policy by Friday?';
+  const dueAt = '2026-06-05T00:00:00+03:00';
+  const [bundle] = run(text, { dueAt }, [support('dueAt', text, dueAt)], {
+    timezone: 'Europe/Helsinki',
+  });
+  expect(bundle?.items[0]?.proposedPayload.dueAt).toBe('2026-06-04T21:00:00.000Z');
+});
+
 test('normalizes an ordinary task deadline only for the same identified action and local day', () => {
   const base = {
     name: 'Send the launch checklist for the Juniper rollout',
@@ -4437,6 +4483,10 @@ test('a project name inside the task title still matches a request naming the pr
   const taskTitle = 'Prepare the Patient Portal migration checklist';
   for (const [quote, expected] of [
     ['Please prepare the migration checklist for Patient Portal.', 'Patient Portal'],
+    [
+      'For Patient Portal, please prepare the Patient Portal migration checklist.',
+      'Patient Portal',
+    ],
     ['Maybe prepare the migration checklist for Patient Portal.', undefined],
     ['Please prepare the migration checklist for Patient Portal or Care Portal.', undefined],
   ] as const) {
@@ -4449,6 +4499,40 @@ test('a project name inside the task title still matches a request naming the pr
       )[0]?.items[0]?.proposedPayload.createProjectName,
     ).toBe(expected);
   }
+});
+
+test('a grouped request repeating the full task title keeps the existing project', () => {
+  const taskTitle = 'Prepare the Patient Portal migration checklist';
+  const projectOf = (quote: string) =>
+    groundCommunicationBundles({
+      bundles: [
+        {
+          title: taskTitle,
+          confidence: 'high',
+          items: [
+            {
+              operation: 'create',
+              targetKind: 'task',
+              title: taskTitle,
+              proposedPayload: { canonicalName: taskTitle, parentObjectId: 'portal' },
+              grounding: [support('project', quote, 'portal', taskTitle)],
+            },
+          ],
+        },
+      ],
+      packet: quote,
+      sources: [{ id: event, text: quote }],
+      members: [],
+      source: 'slack',
+      hubs: [{ id: 'portal', type: 'project', name: 'Patient Portal' }],
+    })[0]?.items[0]?.proposedPayload.parentObjectId;
+  expect(
+    projectOf('For Patient Portal, please prepare the Patient Portal migration checklist.'),
+  ).toBe('portal');
+  expect(projectOf('For Patient Portal, please prepare the migration checklist.')).toBe('portal');
+  expect(
+    projectOf('For Patient Portal, please prepare the Patient Portal onboarding checklist.'),
+  ).toBeUndefined();
 });
 
 test('a citation naming the task without its verb still supports that task', () => {
@@ -4547,6 +4631,12 @@ test('a relationship citation can use “that project” when one project is in 
   ).toBe(false);
   expect(
     linked(
+      `${intro} Please draft the catalog import specification for Ordering Hub and link that project to Harbor Foods. Please unlink that project from Harbor Foods.`,
+      'link that project to Harbor Foods',
+    ),
+  ).toBe(false);
+  expect(
+    linked(
       'Harbor Foods is our new client. We are planning Ordering Hub and Pricing Desk. Please draft the catalog import specification and link that project to Harbor Foods.',
       'link that project to Harbor Foods',
     ),
@@ -4628,4 +4718,88 @@ test('a citation labelled with a project created alongside the task still suppor
   expect(projectOf(text, 'We are planning their Ordering Hub project.')).toBeUndefined();
   const hedged = text.replace('Please draft', 'Maybe draft');
   expect(projectOf(hedged, request.replace('Please draft', 'Maybe draft'))).toBeUndefined();
+});
+
+test('a new task without a cited owner takes the teammate a sentence addresses by name', () => {
+  const assigneeOf = (text: string, payload: Record<string, unknown> = {}, operation = 'create') =>
+    run(text, payload, [], { operation })[0]?.items[0]?.proposedPayload.assigneeUserId;
+  expect(assigneeOf('Bob, please review retention policy.')).toBe(bob);
+  expect(assigneeOf('Thanks for yesterday. Bob, please review retention policy by Friday.')).toBe(
+    bob,
+  );
+  for (const text of [
+    'Can Bob review retention policy?',
+    'Bob, can you review retention policy?',
+    "Bob, please don't review retention policy yet.",
+    'Bob, please review retention policy or the onboarding deck.',
+    'Bob, please review the onboarding deck.',
+    'Carol, please review retention policy.',
+    'Alice, please review retention policy.',
+    'Maya said: Bob, please review retention policy.',
+    'Bob, please review retention policy. Actually, Alice will review retention policy.',
+  ])
+    expect(assigneeOf(text)).toBeUndefined();
+  expect(assigneeOf('Bob, please review retention policy.', {}, 'update')).toBeUndefined();
+  // A drafted owner that agrees keeps its proof; a disagreeing or null one stays as drafted.
+  expect(assigneeOf('Bob, please review retention policy.', { assigneeUserId: bob })).toBe(bob);
+  expect(
+    assigneeOf('Bob, please review retention policy.', {
+      assigneeUserId: bob,
+      assigneeName: 'Bob',
+    }),
+  ).toBe(bob);
+  for (const payload of [
+    { assigneeName: 'Robert' },
+    { assigneeUserId: null },
+    { ownerUserId: bob },
+  ])
+    expect(assigneeOf('Bob, please review retention policy.', payload)).toBeUndefined();
+  const quote = 'Bob, please review retention policy.';
+  expect(
+    run(quote, { assigneeUserId: bob }, [
+      support('assignee', 'please review retention policy', bob, 'Recovery (Bob)'),
+    ])[0]?.items[0]?.proposedPayload.assigneeUserId,
+  ).toBe(bob);
+  expect(
+    run(quote, {}, [support('assignee', quote, alice)])[0]?.items[0]?.proposedPayload
+      .assigneeUserId,
+  ).toBeUndefined();
+  // Alice captured both forwards; the speaker is the forwarded sender.
+  const forwarded = (sender: string) =>
+    `FYI\n\nForwarded message 1:\nFrom: ${sender} <${sender.toLowerCase()}@example.test>\nTo: Alice <alice@example.test>\n\nAlice, please review retention policy.`;
+  expect(assigneeOf(forwarded('Bob'))).toBe(alice);
+  expect(assigneeOf(forwarded('Alice'))).toBeUndefined();
+  // An email speaks for its envelope sender, not the member who captured it.
+  const emailed = (sender: string) =>
+    run('Alice, please review retention policy.', {}, [], {
+      source: 'email',
+      emailEnvelopeSender: sender,
+    })[0]?.items[0]?.proposedPayload.assigneeUserId;
+  expect(emailed('bob@example.test')).toBe(alice);
+  expect(emailed('alice@example.test')).toBeUndefined();
+  // A listed teammate's full name, however many parts, addresses them.
+  const fullNames = [
+    { userId: alice, name: 'Alice', email: 'alice@example.test' },
+    { userId: bob, name: 'Bob Anders Lee', email: 'bob@example.test' },
+  ];
+  const named = (text: string) =>
+    run(text, {}, [], { members: fullNames })[0]?.items[0]?.proposedPayload.assigneeUserId;
+  expect(named('Bob Anders Lee, please review retention policy.')).toBe(bob);
+  expect(named('Bob Anders, please review retention policy.')).toBeUndefined();
+});
+
+test('a new task keeps a cited owner that a stray field or a person-named citation would lose', () => {
+  const quote = 'Bob will review retention policy.';
+  const assigneeOf = (
+    payload: Record<string, unknown>,
+    subject: string,
+    value = bob,
+    operation = 'create',
+  ) =>
+    run(quote, payload, [support('assignee', quote, value, subject)], { operation })[0]?.items[0]
+      ?.proposedPayload.assigneeUserId;
+  expect(assigneeOf({}, 'Bob')).toBe(bob);
+  expect(assigneeOf({ assigneeUserId: null, assigneeName: 'Bob_PLACEHOLDER' }, title)).toBe(bob);
+  expect(assigneeOf({}, 'Alice')).toBeUndefined();
+  expect(assigneeOf({}, 'Bob', bob, 'update')).toBeUndefined();
 });
