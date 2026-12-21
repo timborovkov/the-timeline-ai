@@ -94,7 +94,6 @@ import { uniqueChatTitle } from '#src/conversation-surfaces/titles.js';
 import { reconcileLinkArtifactsForRawEvent } from '#src/conversational/link-artifacts.js';
 import { documentSummarySourcesAreCurrent } from '#src/documents/visibility.js';
 import { dueDateRangeConditions } from '#src/due-date-filter.js';
-import { getEnv } from '#src/env.js';
 import { importedWorkEvents, relatedWorkReferences } from '#src/evidence-pack/work-references.js';
 import { UUID_RE } from '#src/identifiers.js';
 import { lockBoardImports, taskStatusSources } from '#src/integrations/import-sources.js';
@@ -4333,10 +4332,6 @@ export async function createObject(
         actorUserId: input.initialManualTaskCategory.actorUserId,
       }
     : null;
-  const taskCategoryAutomationEnabled =
-    input.type === 'task' &&
-    getEnv().TASK_CATEGORY_CLASSIFICATION_ENABLED &&
-    getEnv().TASK_CATEGORY_AUTO_ENQUEUE_ENABLED;
 
   const txResult = await db.transaction(async (tx) => {
     let primaryProject: { id: string; canonicalName: string } | null = null;
@@ -4365,7 +4360,6 @@ export async function createObject(
     const precomputedTaskCategory =
       taskPacket &&
       taskCategoryHash &&
-      getEnv().TASK_CATEGORY_CLASSIFICATION_ENABLED &&
       input.precomputedTaskCategory &&
       parsedPrecomputedCategory.success &&
       input.precomputedTaskCategory.inputHash === taskCategoryHash &&
@@ -4377,9 +4371,7 @@ export async function createObject(
         ? { ...input.precomputedTaskCategory, category: parsedPrecomputedCategory.data }
         : null;
     const categoryReady = initialManualTaskCategory !== null || precomputedTaskCategory !== null;
-    const categoryRequestPending = Boolean(
-      taskPacket && taskCategoryHash && !categoryReady && taskCategoryAutomationEnabled,
-    );
+    const categoryRequestPending = Boolean(taskPacket && taskCategoryHash && !categoryReady);
     const requestedCategoryHash = categoryRequestPending ? taskCategoryHash : null;
     const insertRows = await tx
       .insert(entities)
@@ -5038,9 +5030,6 @@ export async function updateObject(
         taskCategoryUpdatedAt: null,
       });
     } else if (current.type !== 'task' && nextType === 'task') {
-      const automationEnabled =
-        getEnv().TASK_CATEGORY_CLASSIFICATION_ENABLED &&
-        getEnv().TASK_CATEGORY_AUTO_ENQUEUE_ENABLED;
       Object.assign(next, {
         taskCategory: null,
         taskCategoryMode: 'automatic',
@@ -5051,7 +5040,7 @@ export async function updateObject(
         taskCategoryTaxonomyVersion: null,
         taskCategoryUpdatedAt: null,
       });
-      if (automationEnabled && nextArchivedAt === null) {
+      if (nextArchivedAt === null) {
         const packet = await taskCategoryPacketForRow(tx, scope.teamId, {
           id: current.id,
           canonicalName: (next.canonicalName as string | undefined) ?? current.canonicalName,

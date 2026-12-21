@@ -60,7 +60,6 @@ await vi.mock(
   () => import('#src/job-runner.js'),
 );
 
-const { resetEnvForTests } = await import('@timeline/shared/env');
 const { startTaskCategoryWorker } = await import('#src/workers/taskCategory.js');
 
 const LAST_ATTEMPT = {
@@ -72,10 +71,6 @@ const LAST_ATTEMPT = {
 describe('task category worker on its last attempt', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    delete process.env.TASK_CATEGORY_DISABLED;
-    delete process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED;
-    delete process.env.TASK_CATEGORY_WORKER_ENABLED;
-    resetEnvForTests();
     startTaskCategoryWorker({ db: {} as never });
   });
 

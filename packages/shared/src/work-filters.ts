@@ -49,21 +49,15 @@ type WorkFilterTimeInput = Date | WorkFilterTimeContext;
 
 const OBJECT_TYPE_SET = new Set<string>(OBJECT_TYPES);
 
-export function parseWorkFilters(
-  params: FilterSearchParams,
-  options: { taskCategoriesEnabled?: boolean } = {},
-): WorkFilterState {
+export function parseWorkFilters(params: FilterSearchParams): WorkFilterState {
   const type = validCsvValues(params.type, (value) => OBJECT_TYPE_SET.has(value));
   const due = firstParam(params.due);
   const priority = firstParam(params.priority);
-  const category =
-    options.taskCategoriesEnabled === false
-      ? ''
-      : validCsvValues(
-          params.category,
-          (value) =>
-            value === UNCATEGORIZED_FILTER_VALUE || TASK_CATEGORIES.includes(value as TaskCategory),
-        );
+  const category = validCsvValues(
+    params.category,
+    (value) =>
+      value === UNCATEGORIZED_FILTER_VALUE || TASK_CATEGORIES.includes(value as TaskCategory),
+  );
   return {
     q: firstParam(params.q),
     type,

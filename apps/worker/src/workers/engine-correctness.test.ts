@@ -33,8 +33,6 @@ const otherTeam = '22222222-2222-4222-8222-222222222222';
 const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 let pg: PGlite, db: Db;
 beforeEach(async () => {
-  process.env.IDENTITY_SEMANTIC_ENABLED = 'false';
-  resetEnvForTests();
   pg = new PGlite();
   await applyDbMigrations(pg);
   db = drizzle(pg) as unknown as Db;
@@ -440,8 +438,6 @@ describe('engine persistence contracts', () => {
   });
 
   it('keeps archived lexical and contextual identities for cleanup but excludes them from incoming proposals', async () => {
-    process.env.IDENTITY_SEMANTIC_ENABLED = 'true';
-    resetEnvForTests();
     const [archived] = await db
       .insert(entities)
       .values({
@@ -626,8 +622,6 @@ describe('engine persistence contracts', () => {
   });
 
   it('repairs a target beyond recent-context limits and keeps ordinary extraction eligible', async () => {
-    process.env.IDENTITY_SEMANTIC_ENABLED = 'true';
-    resetEnvForTests();
     // A task avoids the separate project/company semantic-resolution model call.
     const [task] = await db
       .insert(entities)
@@ -734,7 +728,6 @@ describe('engine persistence contracts', () => {
       chatStructured: chat,
       auditCommunication: controlledCommunicationAudit,
       modelId: 'fixture',
-      taskCategoryClassificationEnabled: false,
     };
     await processSuggestionJob(
       { db },

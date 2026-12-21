@@ -1425,8 +1425,6 @@ describe('suggestion scope', () => {
   }, 60_000);
 
   beforeEach(async () => {
-    process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED = 'true';
-    process.env.TASK_CATEGORY_AUTO_ENQUEUE_ENABLED = 'true';
     resetEnvForTests();
     await testDb.reset();
     queueFakes.enqueueTaskCategoryJob.mockClear();

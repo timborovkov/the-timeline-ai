@@ -1514,7 +1514,6 @@ describe('handleMcpRequest', () => {
     });
     const tools = buildAgentTools(scope, {
       toolMode: 'proposal_only',
-      taskCategoryClassificationEnabled: true,
       classifyTaskCategory: () =>
         Promise.resolve({
           category: 'marketing' as const,

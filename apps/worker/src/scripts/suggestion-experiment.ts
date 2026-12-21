@@ -108,7 +108,6 @@ if (!values.sync) {
   process.env.LANGSMITH_TRACING = 'true';
   process.env.LANGSMITH_TRACING_SAMPLING_RATE = '1';
   process.env.WORKSPACE_EVALUATION_TRACING_READY = 'false';
-  process.env.IDENTITY_SEMANTIC_ENABLED = 'false';
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = Boolean(
     execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim(),

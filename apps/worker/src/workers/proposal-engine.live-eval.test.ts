@@ -1007,7 +1007,6 @@ function requireLiveEnv(): void {
 function liveEnv() {
   return {
     OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
-    TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
     CROSS_SOURCE_EVIDENCE_MODE: 'off',
   } as never;
 }

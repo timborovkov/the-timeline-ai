@@ -12,16 +12,6 @@ const LANE_ID = '00000000-0000-4000-8000-000000000002';
 const PROJECT_ID = '00000000-0000-4000-8000-000000000003';
 
 describe('work filters', () => {
-  it('ignores direct category URL filters while the emergency UI control is disabled', () => {
-    const parsed = parseWorkFilters(
-      { category: 'engineering,uncategorized', project: PROJECT_ID },
-      { taskCategoriesEnabled: false },
-    );
-    expect(parsed.category).toBe('');
-    expect(parsed.project).toBe(PROJECT_ID);
-    expect(objectListFilterFromWorkFilters(parsed)).not.toHaveProperty('taskCategory');
-  });
-
   it('maps URL params to object filters with sentinels and date ranges', () => {
     const parsed = parseWorkFilters({
       q: ' audit ',

@@ -1,6 +1,5 @@
 import { Queue, type JobsOptions } from 'bullmq';
 
-import { getEnv } from '#src/env.js';
 import { driveExtractResumeJobIdentity } from '#src/integrations/google-drive-scheduling.js';
 import { defaultDigestWindow } from '#src/messaging/digest-window.js';
 import { tagOperatorJob } from '#src/platform-admin/runtime.js';
@@ -1353,14 +1352,6 @@ export async function enqueueTaskCategoryJob(
           data.afterTaskId ?? 'start',
         ])
       : bullmqCustomJobId(['task-category', data.teamId, data.taskId, data.inputHash]);
-  const env = getEnv();
-  const isBackfill = data.kind !== 'project_fanout' && data.trigger === 'backfill';
-  if (
-    !env.TASK_CATEGORY_CLASSIFICATION_ENABLED ||
-    (isBackfill ? !env.TASK_CATEGORY_BACKFILL_ENABLED : !env.TASK_CATEGORY_AUTO_ENQUEUE_ENABLED)
-  ) {
-    return { enqueued: false, jobId };
-  }
   const q = getTaskCategoryQueue();
   const existing = (await q.getJob(jobId)) as ExistingJobLike | null;
   if (existing) {

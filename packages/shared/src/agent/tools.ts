@@ -96,7 +96,6 @@ export interface AgentToolOptions {
   proposalOrigin?: AgentProposalOrigin | undefined;
   classifyTaskCategories?: TaskProposalBatchClassifier | undefined;
   classifyTaskCategory?: TaskProposalClassifier | undefined;
-  taskCategoryClassificationEnabled?: boolean | undefined;
   allowPinMutations?: boolean | undefined;
   /** Trusted request clock used by relative calendar/time reads. */
   currentDate?: Date | undefined;
@@ -2102,9 +2101,6 @@ export function buildAgentTools(scope: TeamScope, options: AgentToolOptions = {}
             },
             fallbackTitle: input.title,
             ...(options.classifyTaskCategory ? { classify: options.classifyTaskCategory } : {}),
-            ...(options.taskCategoryClassificationEnabled !== undefined
-              ? { enabled: options.taskCategoryClassificationEnabled }
-              : {}),
           });
           const suggestion = await scope.suggestions.createOrMergeSuggestionBundle({
             source: 'chat',
@@ -2355,9 +2351,6 @@ export function buildAgentTools(scope: TeamScope, options: AgentToolOptions = {}
             const enriched = await enrichTaskProposalCategories({
               proposals: taskProposals,
               ...(classify ? { classify } : {}),
-              ...(options.taskCategoryClassificationEnabled !== undefined
-                ? { enabled: options.taskCategoryClassificationEnabled }
-                : {}),
             });
             for (const [index, item] of items.entries()) {
               const proposedPayload = enriched.get(String(index));

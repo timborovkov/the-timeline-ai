@@ -1,5 +1,4 @@
 import { users } from '@timeline/db';
-import { getEnv } from '@timeline/shared/env';
 import { inArray } from 'drizzle-orm';
 import { Plus, Shapes } from 'lucide-react';
 import type { Metadata } from 'next';
@@ -156,7 +155,6 @@ export default async function ObjectsIndexPage({
                 detail={selectedObjectDetail}
                 pinned={selectedObjectPinned}
                 userId={userId}
-                taskCategoriesEnabled={getEnv().TASK_CATEGORY_UI_ENABLED}
                 members={memberOptions}
                 projects={projects.map((project) => ({
                   id: project.id,
@@ -214,9 +212,7 @@ async function loadObjectsIndexPage({
   const calendarSettings = await scope.calendar.getCalendarSettings();
   const filterTime = { now, timezone: calendarSettings.defaultTimezone };
   const params = await searchParams;
-  const filters = parseWorkFilters(params, {
-    taskCategoriesEnabled: getEnv().TASK_CATEGORY_UI_ENABLED,
-  });
+  const filters = parseWorkFilters(params);
   const categoryKeys = taskCategoryFilterKeys(filters);
   const categoryFilterBaseline =
     categoryKeys.length > 0

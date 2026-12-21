@@ -18,7 +18,6 @@ export function GET(): Response {
       supportEmail: getSupportEmail(),
       turnstileSiteKey: nonEmpty(env.TURNSTILE_SITE_KEY),
       requiresTurnstile: process.env.NODE_ENV === 'production',
-      taskCategoriesEnabled: env.TASK_CATEGORY_UI_ENABLED,
       publicPostHogKey: nonEmpty(env.NEXT_PUBLIC_POSTHOG_KEY),
       publicPostHogHost: nonEmpty(env.NEXT_PUBLIC_POSTHOG_HOST),
     },

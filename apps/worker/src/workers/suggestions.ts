@@ -125,7 +125,6 @@ interface SuggestionWorkerIO {
   enqueueSuggestionJob?: typeof queue.enqueueSuggestionJob;
   classifyTaskCategories?: typeof taskCategories.classifyTaskCategories;
   classifyTaskCategory?: typeof taskCategories.classifyTaskCategory;
-  taskCategoryClassificationEnabled?: boolean;
   evidencePackMode?: EvidenceMode;
   communicationPackModes?: Partial<Record<'telegram' | 'slack' | 'meeting', EvidenceMode>>;
   buildEvidencePack?: typeof evidencePacks.buildEvidencePack;
@@ -726,9 +725,6 @@ async function enrichTaskSuggestionItems(args: {
   const enriched = await taskCategories.enrichTaskProposalCategories({
     proposals,
     classify,
-    ...(args.io.taskCategoryClassificationEnabled !== undefined
-      ? { enabled: args.io.taskCategoryClassificationEnabled }
-      : {}),
   });
   return bundles.map((bundle, bundleIndex) => ({
     ...bundle,
@@ -1649,7 +1645,6 @@ export async function processSuggestionJob(
   const modelVersion = makeModelVersion(modelId);
   const effectiveIo: SuggestionWorkerIO = {
     ...io,
-    taskCategoryClassificationEnabled: env.TASK_CATEGORY_CLASSIFICATION_ENABLED,
     evidencePackMode: env.CROSS_SOURCE_EVIDENCE_MODE,
     communicationPackModes: {
       telegram: env.TELEGRAM_EVIDENCE_MODE,
@@ -3805,7 +3800,7 @@ async function createObjectCleanupSuggestionsForTeam(
   } | null = null;
   if (repairSubject && ['project', 'company'].includes(repairSubject.type)) {
     const candidates = await scope.engineMaintenance.identityCandidates(repairSubject);
-    if (getEnv().IDENTITY_SEMANTIC_ENABLED && getEnv().QDRANT_URL && getEnv().OPENROUTER_API_KEY) {
+    if (getEnv().QDRANT_URL && getEnv().OPENROUTER_API_KEY) {
       const semantic = await scope.engineMaintenance.semanticCandidates(
         repairSubject.canonicalName,
       );
@@ -3814,11 +3809,7 @@ async function createObjectCleanupSuggestionsForTeam(
     }
     for (const candidate of candidates)
       if (!mergeCandidates.some((row) => row.id === candidate.id)) mergeCandidates.push(candidate);
-    if (
-      getEnv().IDENTITY_SEMANTIC_ENABLED &&
-      candidates.length &&
-      (io.chatStructured || getEnv().OPENROUTER_API_KEY)
-    ) {
+    if (candidates.length && (io.chatStructured || getEnv().OPENROUTER_API_KEY)) {
       const evidence = await scope.engineMaintenance.identityEvidence([
         repairSubject.id,
         ...candidates.map((row) => row.id),
@@ -4089,8 +4080,7 @@ async function createObjectCleanupSuggestionsForTeam(
   const repairEnv = (io.getEnv ?? getEnv)();
   const loadIdentityEvidence =
     io.identityEvidence ?? ((ids: string[]) => scope.engineMaintenance.identityEvidence(ids, true));
-  const semanticReview =
-    repairEnv.IDENTITY_SEMANTIC_ENABLED && (io.chatStructured ?? repairEnv.OPENROUTER_API_KEY);
+  const semanticReview = io.chatStructured ?? repairEnv.OPENROUTER_API_KEY;
   const repairEvidence =
     repairSubject && semanticReview ? await loadIdentityEvidence([repairSubject.id]) : [];
 
@@ -5772,7 +5762,6 @@ async function runSuggestionExtraction(
   for (const bundle of modelBundles)
     for (const item of bundle.items) {
       if (
-        !getEnv().IDENTITY_SEMANTIC_ENABLED ||
         item.operation !== 'create' ||
         item.targetKind !== 'object' ||
         !['project', 'company'].includes(itemCreateType(item))
@@ -5790,11 +5779,7 @@ async function runSuggestionExtraction(
       const candidates = await scope.engineMaintenance.identityCandidates(subject, {
         includeArchived: false,
       });
-      if (
-        getEnv().IDENTITY_SEMANTIC_ENABLED &&
-        getEnv().QDRANT_URL &&
-        getEnv().OPENROUTER_API_KEY
-      ) {
+      if (getEnv().QDRANT_URL && getEnv().OPENROUTER_API_KEY) {
         for (const candidate of await scope.engineMaintenance.semanticCandidates(
           `${subject.canonicalName} ${text.slice(0, 2000)}`,
           { includeArchived: false },

@@ -151,10 +151,8 @@ export async function createSuggestionHarness(
         getEnv: () => ({
           ...getEnv(),
           OPENROUTER_API_KEY: 'synthetic-harness',
-          TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
         }),
         modelId,
-        taskCategoryClassificationEnabled: false,
         evidencePackMode: 'off',
         takeIngestProcessingSlot: () => Promise.resolve({ allowed: true, retryAfterMs: 0 }),
         enqueueSuggestionJob: (data) => {

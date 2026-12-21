@@ -13,7 +13,6 @@ export type PublicRuntime =
       supportEmail: string;
       turnstileSiteKey?: string;
       requiresTurnstile: boolean;
-      taskCategoriesEnabled: boolean;
     };
 
 const UNKNOWN: PublicRuntime = { status: 'unknown' };
@@ -21,18 +20,12 @@ const READY_FALLBACK: PublicRuntime = {
   status: 'ready',
   supportEmail: DEFAULT_SUPPORT_EMAIL,
   requiresTurnstile: true,
-  taskCategoriesEnabled: true,
 };
 
 type FetchResult = { ok: true; runtime: PublicRuntime } | { ok: false };
 
 function readNonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function applyTaskCategoryDataset(enabled: boolean) {
-  if (typeof document === 'undefined') return;
-  document.body.dataset.taskCategoriesEnabled = enabled ? 'true' : 'false';
 }
 
 function parsePublicRuntime(payload: unknown): PublicRuntime {
@@ -44,7 +37,6 @@ function parsePublicRuntime(payload: unknown): PublicRuntime {
     supportEmail,
     turnstileSiteKey: readNonEmptyString(record.turnstileSiteKey),
     requiresTurnstile: record.requiresTurnstile !== false,
-    taskCategoriesEnabled: record.taskCategoriesEnabled !== false,
   };
 }
 
@@ -66,9 +58,6 @@ const store = createBrowserResourceStore<PublicRuntime>({
   async load(previous) {
     const result = await fetchPublicRuntime();
     return result.ok ? result.runtime : previous.status === 'unknown' ? READY_FALLBACK : previous;
-  },
-  onChange(runtime) {
-    if (runtime.status === 'ready') applyTaskCategoryDataset(runtime.taskCategoriesEnabled);
   },
 });
 

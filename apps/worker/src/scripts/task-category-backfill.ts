@@ -3,7 +3,6 @@ import { pathToFileURL } from 'node:url';
 
 import { closeDb, getDb } from '@timeline/db';
 import { queue } from '@timeline/shared';
-import { getEnv } from '@timeline/shared/env';
 import { NIL_UUID, UUID_RE } from '@timeline/shared/identifiers';
 import { closeAllRedisConnections } from '@timeline/shared/redis';
 import { withTeam } from '@timeline/shared/team-scope';
@@ -17,13 +16,6 @@ const ESTIMATED_COST_USD_PER_TASK = 0.0002;
 const TASK_CATEGORY_BACKFILL_MAX_TASKS = 5_000;
 /** 5,000 tasks × $0.0002. Rejects a `--max-cost-usd` typo above one batch. */
 export const TASK_CATEGORY_BACKFILL_MAX_BATCH_COST_USD = 1;
-
-type TaskCategoryBackfillFlags = Pick<
-  ReturnType<typeof getEnv>,
-  | 'TASK_CATEGORY_CLASSIFICATION_ENABLED'
-  | 'TASK_CATEGORY_BACKFILL_ENABLED'
-  | 'TASK_CATEGORY_WORKER_ENABLED'
->;
 
 function argument(name: string): string | null {
   const index = process.argv.indexOf(name);
@@ -97,20 +89,6 @@ export function assertTaskCategoryBackfillCost(input: {
   }
 }
 
-export function assertTaskCategoryBackfillModeEnabled(
-  execute: boolean,
-  env: TaskCategoryBackfillFlags = getEnv(),
-): void {
-  if (!execute) return;
-  if (
-    !env.TASK_CATEGORY_CLASSIFICATION_ENABLED ||
-    !env.TASK_CATEGORY_BACKFILL_ENABLED ||
-    !env.TASK_CATEGORY_WORKER_ENABLED
-  ) {
-    throw new Error('Task category backfill execution is disabled by an operational kill switch');
-  }
-}
-
 export async function closeTaskCategoryBackfillResources(
   deps: {
     closeQueue?: () => Promise<void>;
@@ -139,7 +117,6 @@ async function main(): Promise<void> {
   const requestedOffset = Number(argument('--offset') ?? '0');
   const offset = Math.max(Number.isInteger(requestedOffset) ? requestedOffset : 0, 0);
   const execute = process.argv.includes('--enqueue') || process.argv.includes('--execute');
-  assertTaskCategoryBackfillModeEnabled(execute);
   if (execute && offset !== 0) {
     throw new Error(
       'Execute batches always resume at offset 0 because completed rows leave the candidate set',

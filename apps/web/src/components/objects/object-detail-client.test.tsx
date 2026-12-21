@@ -489,20 +489,6 @@ describe('ObjectDetailClient', () => {
     expect(html).not.toContain('updated details');
   });
 
-  it('does not render the task category field while the category UI is disabled', () => {
-    render(
-      objectDetailElement({
-        detail,
-        userId: 'user-1',
-        suggestions: [],
-        taskCategoriesEnabled: false,
-      }),
-    );
-
-    expect(screen.queryByText('Category')).toBeNull();
-    expect(screen.queryByRole('combobox', { name: 'Task category' })).toBeNull();
-  });
-
   it('does not render project or category controls for an archived task', () => {
     render(
       objectDetailElement({

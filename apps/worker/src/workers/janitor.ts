@@ -19,7 +19,6 @@ import {
 } from '@timeline/shared/billing';
 import { pruneDiagnosticReports } from '@timeline/shared/diagnostics/operator';
 import { flushDeferredEmailEnrichment } from '@timeline/shared/email';
-import { getEnv } from '@timeline/shared/env';
 import { pruneEvaluationTraces } from '@timeline/shared/evaluation-tracing/runtime';
 import { NIL_UUID } from '@timeline/shared/identifiers';
 import {
@@ -72,7 +71,6 @@ interface JanitorDeps {
   enqueueDocumentExtractJob?: (data: queue.DocumentExtractJobData) => Promise<void>;
   enqueueMeetingFinalizeJob?: (data: queue.MeetingFinalizeJobData) => Promise<void>;
   enqueueTaskCategoryJob?: (data: queue.TaskCategoryJobData) => Promise<unknown>;
-  taskCategoryEnabled?: boolean;
   taskCategoryAttemptLimit?: number;
   sweepOrphanDriveTransientExtracts?: (input: {
     db: Db;
@@ -115,21 +113,15 @@ export async function processJanitorTick(deps: JanitorDeps): Promise<JanitorTick
   const usage = createCostBearingPauseReader(deps.db);
   const documentVersionsRequeued = await sweepDocumentVersions(deps.db, enqueueDoc);
   const meetingsRequeued = await sweepMeetings(deps.db, enqueueMeeting, usage);
-  const taskCategoryEnabled =
-    deps.taskCategoryEnabled ??
-    (getEnv().TASK_CATEGORY_CLASSIFICATION_ENABLED &&
-      getEnv().TASK_CATEGORY_AUTO_ENQUEUE_ENABLED &&
-      getEnv().TASK_CATEGORY_WORKER_ENABLED);
-  const taskCategoriesRequeued = taskCategoryEnabled
-    ? await sweepTaskCategories(
-        deps.db,
-        enqueueTaskCategory,
-        deps.taskCategoryAttemptLimit ?? MAX_REQUEUES_PER_KIND,
-      )
-    : 0;
-  const taskCategoryFanoutsRequeued = taskCategoryEnabled
-    ? await sweepTaskCategoryProjectInvalidations(deps.db, enqueueTaskCategory)
-    : 0;
+  const taskCategoriesRequeued = await sweepTaskCategories(
+    deps.db,
+    enqueueTaskCategory,
+    deps.taskCategoryAttemptLimit ?? MAX_REQUEUES_PER_KIND,
+  );
+  const taskCategoryFanoutsRequeued = await sweepTaskCategoryProjectInvalidations(
+    deps.db,
+    enqueueTaskCategory,
+  );
   await expirePausedDerivedWork(deps.db, usage);
   const timelineMomentPinsDeleted = await sweepDeletedTimelineMomentPins(deps.db);
   const mcpOAuthDeleted = await sweepExpiredMcpOAuthCredentials(deps.db);

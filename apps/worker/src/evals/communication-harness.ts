@@ -345,10 +345,8 @@ export async function createCommunicationHarness() {
         getEnv: () => ({
           ...getEnv(),
           OPENROUTER_API_KEY: 'synthetic',
-          TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
         }),
         modelId: controls.modelId ?? TIMELINE_MODELS.suggestions.id,
-        taskCategoryClassificationEnabled: false,
         evidencePackMode: 'off',
         takeIngestProcessingSlot: () => Promise.resolve({ allowed: true, retryAfterMs: 0 }),
         enqueueSuggestionJob: (job) => {

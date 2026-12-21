@@ -4,27 +4,11 @@ import { describe, it } from 'bun:test';
 
 import {
   assertTaskCategoryBackfillCost,
-  assertTaskCategoryBackfillModeEnabled,
   enqueueTaskCategoryBackfillBatch,
   parseMaxQueueAgeSeconds,
   TASK_CATEGORY_BACKFILL_MAX_BATCH_COST_USD,
 } from '#src/scripts/task-category-backfill.js';
 describe('task category backfill script', () => {
-  it('allows a dry run while operational flags are disabled', () => {
-    const disabled = {
-      TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
-      TASK_CATEGORY_BACKFILL_ENABLED: false,
-      TASK_CATEGORY_WORKER_ENABLED: false,
-    };
-
-    expect(() => {
-      assertTaskCategoryBackfillModeEnabled(false, disabled);
-    }).not.toThrow();
-    expect(() => {
-      assertTaskCategoryBackfillModeEnabled(true, disabled);
-    }).toThrow('Task category backfill execution is disabled by an operational kill switch');
-  });
-
   it('bounds enqueue spend and allows a dry run without a cost cap', () => {
     expect(() => {
       assertTaskCategoryBackfillCost({

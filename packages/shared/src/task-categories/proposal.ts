@@ -1,4 +1,3 @@
-import { getEnv } from '#src/env.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { recordFromUnknown } from '#src/objects/row.js';
 import {
@@ -56,10 +55,8 @@ export async function enrichTaskProposalCategory(input: {
   proposedPayload: Record<string, unknown>;
   fallbackTitle: string;
   classify?: TaskProposalClassifier;
-  enabled?: boolean;
 }): Promise<Record<string, unknown>> {
   const payload = { ...input.proposedPayload };
-  if (!(input.enabled ?? getEnv().TASK_CATEGORY_CLASSIFICATION_ENABLED)) return payload;
   const packet = buildTaskCategoryPacket({
     title: typeof payload.canonicalName === 'string' ? payload.canonicalName : input.fallbackTitle,
     aliases: Array.isArray(payload.aliases)
@@ -84,12 +81,10 @@ export async function enrichTaskProposalCategories(input: {
     fallbackTitle: string;
   }[];
   classify?: TaskProposalBatchClassifier;
-  enabled?: boolean;
 }): Promise<Map<string, Record<string, unknown>>> {
   const payloads = new Map(
     input.proposals.map((proposal) => [proposal.key, { ...proposal.proposedPayload }]),
   );
-  if (!(input.enabled ?? getEnv().TASK_CATEGORY_CLASSIFICATION_ENABLED)) return payloads;
   const items = input.proposals.map((proposal) => {
     const payload = payloads.get(proposal.key) ?? {};
     return {
