@@ -328,4 +328,18 @@ describe('DocumentDetail', () => {
     expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeTruthy();
   });
+
+  it('shows the version summary in the Summary block ahead of chunk descriptions', () => {
+    renderDetail({
+      versions: versions([
+        {},
+        { summary: 'Launch packet the customer forwarded, with terms and readiness asks.' },
+      ]),
+    });
+
+    const summary = screen.getByRole('region', { name: 'Summary' });
+    expect(summary.textContent).toBe(
+      'Launch packet the customer forwarded, with terms and readiness asks.',
+    );
+  });
 });

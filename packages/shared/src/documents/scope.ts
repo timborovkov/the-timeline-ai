@@ -16,7 +16,20 @@ import type {
   ExtractedRepresentationKind,
 } from '@timeline/db/contracts/document-kinds';
 import type { EventVisibility as Visibility } from '@timeline/db/contracts/workspace-access';
-import { type SQL, and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import {
+  type SQL,
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import { assertTeamWriteCapacity } from '#src/billing/capacity.js';
 import { isBillingAdmissionError } from '#src/billing/errors.js';
@@ -188,6 +201,9 @@ export interface DocumentVersionRow {
   processingError: string | null;
   extractionModelVersion: string | null;
   embeddingModelVersion: string | null;
+  summary: string | null;
+  summaryModel: string | null;
+  summaryGeneratedAt: Date | null;
   createdAt: Date;
 }
 
@@ -849,6 +865,26 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     versionIds: string[],
   ): Promise<Map<string, string>> {
     if (versionIds.length === 0) return new Map();
+    const previews = new Map<string, string>();
+    const versionSummaries = await db
+      .select({ versionId: documentVersions.id, summary: documentVersions.summary })
+      .from(documentVersions)
+      .innerJoin(documents, eq(documents.id, documentVersions.documentId))
+      .where(
+        and(
+          eq(documentVersions.teamId, teamId),
+          inArray(documentVersions.id, versionIds),
+          isNotNull(documentVersions.summary),
+          documentVisibility,
+          isNull(documents.deletedAt),
+        ),
+      );
+    for (const row of versionSummaries) {
+      const text = row.summary?.trim().replace(/\s+/g, ' ');
+      if (text) previews.set(row.versionId, text);
+    }
+    const undescribed = versionIds.filter((id) => !previews.has(id));
+    if (undescribed.length === 0) return previews;
     const rows = await db
       .select({
         versionId: documentChunks.documentVersionId,
@@ -862,7 +898,7 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
       .where(
         and(
           eq(documentChunks.teamId, teamId),
-          inArray(documentChunks.documentVersionId, versionIds),
+          inArray(documentChunks.documentVersionId, undescribed),
           documentVisibility,
           isNull(documents.deletedAt),
         ),
@@ -874,7 +910,6 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
       if (existing) existing.push(row);
       else byVersion.set(row.versionId, [row]);
     }
-    const previews = new Map<string, string>();
     for (const [versionId, versionRows] of byVersion) {
       // Only model-written prose describes a document. Raw extracted text is
       // the document's opening lines (headings, markup, contact blocks), not

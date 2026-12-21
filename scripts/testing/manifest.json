@@ -1903,6 +1903,9 @@
   "packages/shared/src/documents/scope.test.ts": {
     "group": "integration"
   },
+  "packages/shared/src/documents/summary.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/email/client-ip.test.ts": {
     "group": "unit"
   },

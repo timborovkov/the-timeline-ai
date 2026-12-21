@@ -372,6 +372,85 @@ describe('processDocumentExtractJob — happy path', () => {
   });
 });
 
+describe('processDocumentExtractJob — summaries', () => {
+  async function summaryRow(versionId: string) {
+    const rows = await h.pg.query<{
+      processing_status: string;
+      summary: string | null;
+      summary_model: string | null;
+    }>(`SELECT processing_status, summary, summary_model FROM document_versions WHERE id = $1`, [
+      versionId,
+    ]);
+    return rows.rows[0];
+  }
+
+  it('stores a model-written summary for an uploaded document', async () => {
+    h = await makeHarness('Consulting agreement between Acme and Northwind for Q3 onboarding.');
+    const summarizeDocument = vi.fn(
+      (input: { name: string; chunks: readonly { text: string }[] }) =>
+        Promise.resolve({
+          summary: `Agreement covering ${String(input.chunks.length)} section of ${input.name}.`,
+          model: 'test/summary-model',
+        }),
+    );
+    const { versionId } = await createFinalisedDocument(h.db, {
+      name: 'agreement.txt',
+      contentType: 'text/plain',
+    });
+    await processDocumentExtractJob(
+      { db: h.db },
+      { documentVersionId: versionId, teamId: TEAM_ID },
+      { ...h.io, summarizeDocument },
+    );
+    expect(summarizeDocument).toHaveBeenCalledTimes(1);
+    expect(await summaryRow(versionId)).toEqual({
+      processing_status: 'chunked',
+      summary: 'Agreement covering 1 section of agreement.txt.',
+      summary_model: 'test/summary-model',
+    });
+  });
+
+  it('keeps the version searchable when the summary call fails', async () => {
+    h = await makeHarness('Quarterly plan.');
+    const summarizeDocument = vi.fn(() => Promise.reject(new Error('provider unavailable')));
+    const { versionId } = await createFinalisedDocument(h.db, {
+      name: 'plan.txt',
+      contentType: 'text/plain',
+    });
+    const result = await processDocumentExtractJob(
+      { db: h.db },
+      { documentVersionId: versionId, teamId: TEAM_ID },
+      { ...h.io, summarizeDocument },
+    );
+    expect(result.chunkCount).toBeGreaterThanOrEqual(1);
+    expect(h.enqueueEmbed).toHaveBeenCalled();
+    expect(h.enqueueSuggestions).toHaveBeenCalled();
+    expect(await summaryRow(versionId)).toEqual({
+      processing_status: 'chunked',
+      summary: null,
+      summary_model: null,
+    });
+  });
+
+  it('does not summarize captured files', async () => {
+    h = await makeHarness('Telegram attachment text.');
+    const summarizeDocument = vi.fn(() =>
+      Promise.resolve({ summary: 'Should not be stored.', model: 'test/summary-model' }),
+    );
+    const { versionId } = await createFinalisedCapturedFile(h.pg, {
+      name: 'attachment.txt',
+      contentType: 'text/plain',
+    });
+    await processDocumentExtractJob(
+      { db: h.db },
+      { documentVersionId: versionId, teamId: TEAM_ID },
+      { ...h.io, summarizeDocument },
+    );
+    expect(summarizeDocument).not.toHaveBeenCalled();
+    expect((await summaryRow(versionId))?.summary).toBeNull();
+  });
+});
+
 describe('processDocumentExtractJob — short-circuits', () => {
   it('skips a soft-deleted document without touching status or chunks', async () => {
     h = await makeHarness('content');

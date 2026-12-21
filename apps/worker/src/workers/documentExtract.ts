@@ -26,7 +26,12 @@ import {
   VISION_BUDGET_DEFERRED,
   VisionBudgetDeferredError,
 } from '@timeline/shared/billing';
-import { EXTRACTION_ATTEMPT_STALE_MS } from '@timeline/shared/documents';
+import {
+  type DocumentSummaryInput,
+  type DocumentSummaryResult,
+  EXTRACTION_ATTEMPT_STALE_MS,
+  generateDocumentSummary,
+} from '@timeline/shared/documents';
 import * as extractProtocol from '@timeline/shared/integrations/drive-extract-protocol';
 import { planDriveSync } from '@timeline/shared/integrations/google-drive-scheduling';
 import { UnrecoverableError, type Worker } from 'bullmq';
@@ -122,6 +127,11 @@ export interface DocumentExtractIO {
   }) => Promise<void>;
   /** Delete the uploaded Drive source bytes after resume is accepted. */
   deleteBlob: (objectKey: string) => Promise<void>;
+  /**
+   * Describe an uploaded version's extracted text for the Documents library.
+   * Optional and best-effort: extraction succeeds without it.
+   */
+  summarizeDocument?: (input: DocumentSummaryInput) => Promise<DocumentSummaryResult | null>;
 }
 
 /** 25 MiB in-memory cap; matches the transcribe worker. */
@@ -149,6 +159,10 @@ function defaultIO(): DocumentExtractIO {
     },
     enqueueSuggestions: queue.enqueueSuggestionJob,
     enqueueEmbed: queue.enqueueEmbedJob,
+    async summarizeDocument(input) {
+      if (!getEnv().OPENROUTER_API_KEY) return null;
+      return generateDocumentSummary(input);
+    },
     requireEnv() {
       const env = getEnv();
       if (!env.OPENROUTER_API_KEY) {
@@ -809,6 +823,9 @@ export async function processDocumentExtractJob(
         .set({
           processingStatus: 'chunked',
           processingError: null,
+          summary: null,
+          summaryModel: null,
+          summaryGeneratedAt: null,
           // Stamp both the code-rev tag AND the model id (when vision was
           // used) so the redocument-extract script can re-pick versions
           // whose extractor changed without forcing a full re-extract of
@@ -854,9 +871,47 @@ export async function processDocumentExtractJob(
     },
     'document chunked',
   );
-  if (document.fileKind === 'document')
+  if (document.fileKind === 'document') {
+    await storeDocumentSummary(deps.db, io, {
+      documentVersionId: version.id,
+      name: document.name,
+      chunks,
+    });
     await io.enqueueSuggestions?.({ scope: 'document', teamId, documentVersionId });
+  }
   return { documentVersionId, chunkCount: chunks.length };
+}
+
+/**
+ * Uploaded documents get a model-written description once their chunks are
+ * committed. A failure leaves the summary empty; the version stays searchable.
+ */
+async function storeDocumentSummary(
+  db: Db,
+  io: DocumentExtractIO,
+  input: DocumentSummaryInput,
+): Promise<void> {
+  if (!io.summarizeDocument) return;
+  try {
+    const result = await io.summarizeDocument(input);
+    if (!result) return;
+    await db
+      .update(documentVersions)
+      .set({
+        summary: result.summary,
+        summaryModel: result.model,
+        summaryGeneratedAt: new Date(),
+      })
+      .where(eq(documentVersions.id, input.documentVersionId));
+  } catch (err: unknown) {
+    log.warn(
+      {
+        documentVersionId: input.documentVersionId,
+        err: err instanceof Error ? err.name : 'unknown',
+      },
+      'document summary skipped',
+    );
+  }
 }
 
 export function startDocumentExtractWorker(

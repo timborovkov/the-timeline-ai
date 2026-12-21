@@ -53,6 +53,8 @@ interface VersionItem {
   contentType: string | null;
   processingStatus: string;
   processingError: string | null;
+  /** Model-written description of this version; null until generated. */
+  summary?: string | null;
   createdAt: string;
   uploadedByUserId: string | null;
 }
@@ -484,7 +486,7 @@ function DocumentContextRail({
 }) {
   return (
     <aside aria-label="Document context" className="min-w-0 space-y-6">
-      <SummaryBlock chunks={chunks} />
+      <SummaryBlock summary={version?.summary ?? null} chunks={chunks} />
       <SourceBlock provenance={document.provenance} />
       {version ? <SearchStatusBlock version={version} passageCount={chunks.length} /> : null}
       {chunks.length > 0 ? <ExcerptsBlock chunks={chunks} /> : null}
@@ -507,9 +509,16 @@ function DocumentContextRail({
   );
 }
 
-function SummaryBlock({ chunks }: { chunks: Props['activeVersionChunks'] }) {
+function SummaryBlock({
+  summary,
+  chunks,
+}: {
+  summary: string | null;
+  chunks: Props['activeVersionChunks'];
+}) {
   const headingId = useId();
-  const description = bestChunkDescription(chunks);
+  const versionSummary = summary?.trim() ?? '';
+  const description = versionSummary.length > 0 ? versionSummary : bestChunkDescription(chunks);
   return (
     <InfoBlock
       title="Summary"

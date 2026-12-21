@@ -859,8 +859,9 @@ Searchable, and row actions sit in the overflow menu. Processing labels
 distinguish Awaiting indexing from Searchable. The document page puts the
 preview beside one context rail: Summary, Source, Search status, Content
 excerpts and Version history. Rename and Delete go in the actions menu. Summary
-shows model-written prose only; raw extracted text appears only as excerpts,
-with markup stripped. User-facing counts say passages, with indexing
+and the library row description show model-written prose only: the version
+summary written after an upload is extracted, otherwise a chunk or visual
+description. Raw extracted text appears only as excerpts, with markup stripped. User-facing counts say passages, with indexing
 identifiers retained in technical details. Meeting transcripts precede technical identifiers.
 
 Approval actions use plain record/contact-detail/note labels and a visible Accept

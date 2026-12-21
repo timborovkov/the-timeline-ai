@@ -1058,6 +1058,13 @@
       "when": 1796083200009,
       "tag": "0143_moment_refresh_ignores_pipeline_stamps",
       "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1796083200010,
+      "tag": "0144_document_version_summaries",
+      "breakpoints": true
     }
   ]
 }
