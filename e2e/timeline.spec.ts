@@ -83,6 +83,15 @@ async function uploadTextDocument(page: Page, name: string, text: string): Promi
   await expect(page.getByRole('link', { name: literalPattern(name) })).toBeVisible();
 }
 
+async function setUploadVisibility(page: Page, visibility: 'private' | 'team'): Promise<void> {
+  const settings = page.getByRole('button', { name: /^Upload settings: visible to / });
+  await settings.click();
+  const picker = page.getByLabel('Default visibility for new documents and folders');
+  await picker.selectOption(visibility);
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+}
+
 async function openHomeCapture(page: Page) {
   await page.getByRole('button', { name: 'Capture', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Capture a moment' });
@@ -3338,26 +3347,28 @@ test.describe
     await expect(ownerPage).toHaveURL(/\/app\/documents\/[0-9a-f-]{36}$/i, { timeout: 30_000 });
     await expect(ownerPage.getByText(documentName).first()).toBeVisible();
     await expect(ownerPage.getByText('Version history')).toBeVisible();
-    await expect(ownerPage.getByText('v1', { exact: true })).toBeVisible();
-    await expect(ownerPage.getByText('current', { exact: true })).toBeVisible();
-    await expect(ownerPage.getByText('text/plain').first()).toBeVisible();
+    await expect(ownerPage.getByRole('link', { name: /^Preview v1 Current/ })).toBeVisible();
+    await expect(ownerPage.getByRole('button', { name: 'Download v1' })).toBeVisible();
+    await expect(ownerPage.getByText('Text document', { exact: true })).toBeVisible();
   });
   test('owner can rename and delete the uploaded document', async () => {
-    await ownerPage.getByRole('button', { name: 'Rename' }).click();
+    await ownerPage.getByRole('button', { name: `Actions for ${documentName}` }).click();
+    await ownerPage.getByRole('menuitem', { name: 'Rename' }).click();
     const renameDialog = ownerPage.getByRole('dialog', { name: 'Rename document' });
     await expect(renameDialog).toBeVisible();
     await renameDialog.getByLabel('Name').fill(renamedDocumentName);
     await renameDialog.getByRole('button', { name: 'Rename' }).click();
     await expect(ownerPage.getByText(renamedDocumentName).first()).toBeVisible();
 
-    await ownerPage.getByRole('link', { name: 'Back' }).click();
+    await ownerPage.getByRole('link', { name: folderName, exact: true }).click();
     await expect(
       ownerPage.getByRole('link', { name: literalPattern(renamedDocumentName) }),
     ).toBeVisible();
 
     await ownerPage.getByRole('link', { name: literalPattern(renamedDocumentName) }).click();
     await expect(ownerPage).toHaveURL(/\/app\/documents\/[0-9a-f-]{36}$/i, { timeout: 30_000 });
-    await ownerPage.getByRole('button', { name: 'Delete' }).click();
+    await ownerPage.getByRole('button', { name: `Actions for ${renamedDocumentName}` }).click();
+    await ownerPage.getByRole('menuitem', { name: 'Delete' }).click();
     const deleteDialog = ownerPage.getByRole('dialog', { name: 'Delete document?' });
     await expect(deleteDialog).toBeVisible();
     await deleteDialog.getByRole('button', { name: 'Delete document' }).click();
@@ -3365,18 +3376,14 @@ test.describe
     await expect(ownerPage.getByText(renamedDocumentName)).toHaveCount(0);
   });
   test('new uploads respect private and team visibility defaults', async () => {
-    await ownerPage
-      .getByLabel('Default visibility for new documents and folders')
-      .selectOption('private');
+    await setUploadVisibility(ownerPage, 'private');
     await uploadTextDocument(
       ownerPage,
       privateDocumentName,
       `Private document body for the E2E upload journey ${stamp}.`,
     );
 
-    await ownerPage
-      .getByLabel('Default visibility for new documents and folders')
-      .selectOption('team');
+    await setUploadVisibility(ownerPage, 'team');
     await uploadTextDocument(
       ownerPage,
       teamDocumentName,
@@ -3392,7 +3399,7 @@ test.describe
     await memberPage.getByRole('link', { name: literalPattern(teamDocumentName) }).click();
     await expect(memberPage).toHaveURL(/\/app\/documents\/[0-9a-f-]{36}$/i, { timeout: 30_000 });
     await expect(memberPage.getByText(teamDocumentName).first()).toBeVisible();
-    await expect(memberPage.getByText('v1', { exact: true })).toBeVisible();
+    await expect(memberPage.getByRole('link', { name: /^Preview v1 Current/ })).toBeVisible();
   });
 });
 
