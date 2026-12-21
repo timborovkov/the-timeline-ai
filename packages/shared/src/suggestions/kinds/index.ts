@@ -55,6 +55,16 @@ export type ProposalTargetKind = keyof typeof KINDS;
 
 export const PROPOSAL_KINDS: Readonly<Record<ProposalTargetKind, ProposalKindSpec>> = KINDS;
 
+/** Reason a proposal cannot apply because it names no target, or null when it can. */
+export function missingRequiredTargetReason(item: {
+  operation: ProposalOperation;
+  targetKind: ProposalTargetKind;
+  targetId?: string | null;
+}): string | null {
+  if (item.operation === 'create' || item.targetId) return null;
+  return PROPOSAL_KINDS[item.targetKind].missingTarget;
+}
+
 export function isProposalTargetKind(value: string): value is ProposalTargetKind {
   return Object.hasOwn(PROPOSAL_KINDS, value);
 }

@@ -2,35 +2,33 @@ export * from '#src/suggestions/identity-resolution.js';
 import { randomUUID } from 'node:crypto';
 
 import {
-  documents,
-  documentChunks,
-  engineMaintenanceRuns,
   agentSuggestionEvidence,
   agentSuggestionItems,
-  entityRelationships,
   agentSuggestions,
-  boardItems,
   boardItemChanges,
+  boardItems,
   boardLanes,
   boards as boardsTable,
   calendarEvents,
+  documentChunks,
+  documents,
+  engineMaintenanceRuns,
   entities,
+  entityRelationships,
+  notifications,
   objectChanges,
   objectIdentityFacets,
   objectNotes,
-  notifications,
   rawEvents,
   reconciliationEvidence,
   reconciliationOutputs,
   reconciliationProjectionOutbox,
   reconciliationRuns,
   teamMembers,
-  users,
-  type Db,
   teams,
+  users,
 } from '@timeline/db';
 import type { RelationshipKind } from '@timeline/db/contracts/object-kinds';
-import type { EventVisibility, TeamRole } from '@timeline/db/contracts/workspace-access';
 import {
   and,
   asc,
@@ -50,19 +48,17 @@ import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 
 import {
-  reconcileArtifactEvidence,
   type ArtifactAnchorInput,
   type ArtifactType,
   type EvidenceRole,
   type EvidenceStrength,
+  reconcileArtifactEvidence,
 } from '#src/artifacts/index.js';
 import { isBillingAdmissionError } from '#src/billing/errors.js';
-import type { BoardScope } from '#src/boards/index.js';
 import { assertBoardObjectType } from '#src/boards/qualification-policy.js';
 import { boardQualificationFacts } from '#src/boards/qualification.js';
 import type {
   CalendarEventWithRedaction,
-  CalendarScope,
   CreateCalendarEventInput,
   UpdateCalendarEventInput,
 } from '#src/calendar/index.js';
@@ -71,45 +67,56 @@ import {
   calendarEventMutationTargetId,
   type CalendarRecurrenceEditMode,
 } from '#src/calendar/locking.js';
-import { documentProposalEvidenceIsCurrent } from '#src/documents/visibility.js';
 import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import {
-  verifyNativeTrackerCompletion,
   verifyCompletedGithubTaskCreate,
+  verifyNativeTrackerCompletion,
 } from '#src/integrations/github-task-proposals.js';
 import { notionDateIsCurrent } from '#src/integrations/notion-project-dates.js';
 import { chatStructured as defaultChatStructured } from '#src/llm/chat.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
-import { isObjectNotFoundError, StaleWorkspaceStateError } from '#src/mutation-errors.js';
+import { StaleWorkspaceStateError } from '#src/mutation-errors.js';
 import {
-  readRecordFieldProvenance,
   type CreateObjectInput,
   type IdentityFacetInput,
   type ObjectPatch,
-  type ObjectScope,
   type ObjectType,
+  readRecordFieldProvenance,
 } from '#src/objects/index.js';
 import { recordFromUnknown } from '#src/objects/row.js';
 import { suggestedProjectIsUnusedCondition } from '#src/objects/suggested-projects.js';
 import {
   MAINTAINED_RECORD_FIELDS,
-  OBJECT_TYPES,
+  type MaintainedRecordField,
   maintainedRecordFields,
   normalizeDecisionStatus,
-  type MaintainedRecordField,
+  OBJECT_TYPES,
 } from '#src/objects/types.js';
 import { decodeCursor } from '#src/pagination.js';
 import {
   buildOutputDedupeKey,
   reconciliationDedupeKey,
-  validateSourceRefs,
   type SourceRef,
+  validateSourceRefs,
 } from '#src/reconciliation/core.js';
 import { sourcePayloadRefFromMetadata } from '#src/reconciliation/source-snapshot.js';
 import { likePattern } from '#src/sql-like.js';
-import type { SuggestionAcceptanceUnitOfWork } from '#src/suggestions/acceptance-transaction.js';
+import {
+  type DbOrTx,
+  log,
+  type SuggestionContext,
+  type SuggestionScopeDeps,
+} from '#src/suggestions/context.js';
 import { stableStringify, suggestionDedupeKey } from '#src/suggestions/dedupe-key.js';
+import {
+  ExpectedSuggestionApplyFailure,
+  isCanonicalObjectNameConflict,
+  isExpectedApplyFailure,
+  ProposalRevisionConflictError,
+  suggestionApplyFailureReason,
+  TransactionalSuggestionApplyFailure,
+} from '#src/suggestions/errors.js';
 import {
   explicitArchiveInstruction,
   explicitArchiveRetraction,
@@ -121,10 +128,10 @@ import { uuid } from '#src/suggestions/kinds/fields.js';
 import {
   canonicalProposalPayloadIssues,
   isProposalTargetKind,
+  missingRequiredTargetReason,
   normalizeProposalPayload,
   parseProposalPayload,
   PROPOSAL_KINDS,
-  type ProposalOperation,
   type ProposalTargetKind,
 } from '#src/suggestions/kinds/index.js';
 import {
@@ -138,14 +145,47 @@ import {
   objectUpdatePayload,
 } from '#src/suggestions/kinds/object.js';
 import {
+  captureItemsPredicate,
+  failedItemExistsPredicate,
+  nonFailedItemExistsPredicate,
+  pendingItemExistsPredicate,
+  rawEventSupportsAudience,
+  rawEventVisibilityPredicate,
+  reconciliationOutputVisibilityPredicate,
+  suggestionVisibilityPredicate,
+} from '#src/suggestions/predicates.js';
+import {
   coerceMemberIdFields,
   normalizeCalendarProposalAliases,
 } from '#src/suggestions/proposal-payload.js';
 import {
-  suggestionRejectionReason,
   type SuggestionRejectionReason,
+  suggestionRejectionReason,
 } from '#src/suggestions/rejection.js';
-import { ACTIONABLE_ITEM_STATUSES, type SuggestionItemStatus } from '#src/suggestions/status.js';
+import { ACTIONABLE_ITEM_STATUSES } from '#src/suggestions/status.js';
+import {
+  type ApprovalItemCounts,
+  type AutomaticApproval,
+  type CalendarResolutionEventSummary,
+  type CalendarResolutionHint,
+  type CreateSuggestionInput,
+  type DuplicatePendingApprovalPair,
+  type DuplicatePendingApprovalReconcileResult,
+  groundedRelationshipSchema,
+  type ItemStatus,
+  type Operation,
+  type ProjectionOutputTerminalStatus,
+  type RevisedSuggestionItem,
+  type SuggestionBundle,
+  type SuggestionEvidence,
+  type SuggestionEvidenceChange,
+  type SuggestionItem,
+  type SuggestionItemInput,
+  type SuggestionListStatus,
+  type SuggestionStatus,
+  type TargetKind,
+  type Visibility,
+} from '#src/suggestions/types.js';
 import { TASK_CATEGORY_TAXONOMY_VERSION, type TaskCategory } from '#src/task-categories/types.js';
 import { localDateFromInstant, localDateSpanToUtcRange } from '#src/time/index.js';
 import {
@@ -153,11 +193,7 @@ import {
   emailSenderLabel,
   telegramHandle,
 } from '#src/timeline/sender-identity.js';
-import {
-  intersectVisibilityEnvelopes,
-  rawEventIsActive,
-  rawEventVisibleToUser,
-} from '#src/visibility.js';
+import { intersectVisibilityEnvelopes, rawEventIsActive } from '#src/visibility.js';
 
 export { suggestionDedupeKey } from '#src/suggestions/dedupe-key.js';
 export {
@@ -184,25 +220,27 @@ export {
   loadLinkedWorkspaceHubsForRawEvent,
 } from '#src/suggestions/linked-hubs.js';
 export { canonicalProposalPayloadIssues, normalizeProposalPayload };
+export { type SuggestionScopeDeps, type SuggestionContext } from '#src/suggestions/context.js';
+export {
+  type SuggestionItemInput,
+  type SuggestionEvidenceInput,
+  type CreateSuggestionInput,
+  type SuggestionListStatus,
+  type ApprovalItemCounts,
+  type SuggestionBundle,
+  type SuggestionItem,
+  type SuggestionEvidenceChange,
+  type RevisedSuggestionItem,
+  type CalendarResolutionEventSummary,
+  type CalendarResolutionHint,
+  type SuggestionEvidence,
+  type DuplicatePendingApprovalPair,
+  type DuplicatePendingApprovalReconcileResult,
+} from '#src/suggestions/types.js';
 export {
   stampUniqueWorkItemAliasesOntoBundles,
   uniqueWorkItemAliasesFromText,
 } from '#src/suggestions/work-item-aliases.js';
-
-type Visibility = EventVisibility;
-type SuggestionStatus = 'pending' | 'partially_resolved' | 'accepted' | 'rejected' | 'superseded';
-type ItemStatus = SuggestionItemStatus;
-type Operation = ProposalOperation;
-type TargetKind = ProposalTargetKind;
-type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
-type DbOrTx = Db | DbTx;
-type ProjectionOutputTerminalStatus = 'applied' | 'rejected' | 'superseded' | 'failed';
-
-const EXPECTED_SUGGESTION_APPLY_FAILURE_CODE = 'TIMELINE_EXPECTED_SUGGESTION_APPLY_FAILURE';
-const PROPOSAL_REVISION_CONFLICT_CODE = 'TIMELINE_PROPOSAL_REVISION_CONFLICT';
-const PROPOSAL_REVISION_CONFLICT_MESSAGE =
-  'Proposal changed repeatedly while it was being revised. Try again.';
-const ENTITY_CANONICAL_NAME_UNIQUE_CONSTRAINT = 'entities_team_type_canonical_name_unq';
 const RECONCILIATION_APPROVAL_PROJECTION_VERSION = 'approval-projection-2026-06';
 const RECONCILIATION_APPROVAL_POLICY_VERSION = 'timeline-owned-approval-2026-06';
 const RECONCILIATION_APPROVAL_PLANNER_VERSION = 'legacy-suggestion-projection-2026-06';
@@ -217,18 +255,6 @@ const PROJECTABLE_OUTPUT_OPERATIONS: readonly Operation[] = [
   'archive_or_cancel',
   'merge',
 ];
-
-function isCanonicalObjectNameConflict(error: unknown): boolean {
-  let current = error;
-  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth += 1) {
-    const record = current as { code?: unknown; constraint?: unknown; cause?: unknown };
-    if (record.code === '23505' && record.constraint === 'entities_team_type_canonical_name_unq') {
-      return true;
-    }
-    current = record.cause;
-  }
-  return false;
-}
 
 interface VisibilityEnvelope {
   visibility: Visibility;
@@ -266,60 +292,6 @@ type ProjectionOutboxAction =
 interface SourceRefValidationMetadata {
   ok: true;
   source_ref_count: number;
-}
-
-class ExpectedSuggestionApplyFailure extends Error {
-  readonly code = EXPECTED_SUGGESTION_APPLY_FAILURE_CODE;
-
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = 'ExpectedSuggestionApplyFailure';
-  }
-}
-
-class ProposalRevisionConflictError extends Error {
-  readonly code = PROPOSAL_REVISION_CONFLICT_CODE;
-
-  constructor() {
-    super(PROPOSAL_REVISION_CONFLICT_MESSAGE);
-    this.name = 'ProposalRevisionConflictError';
-  }
-}
-
-class TransactionalSuggestionApplyFailure extends Error {
-  readonly claimedItem: typeof agentSuggestionItems.$inferSelect;
-  readonly preClaimUpdatedAt: string;
-  readonly failureReason: string;
-  readonly applyError: unknown;
-  constructor(
-    claimedItem: typeof agentSuggestionItems.$inferSelect,
-    preClaimUpdatedAt: string,
-    failureReason: string,
-    applyError: unknown,
-  ) {
-    super(failureReason, { cause: applyError });
-    this.name = 'TransactionalSuggestionApplyFailure';
-    this.claimedItem = claimedItem;
-    this.preClaimUpdatedAt = preClaimUpdatedAt;
-    this.failureReason = failureReason;
-    this.applyError = applyError;
-  }
-}
-
-function errorCode(err: unknown): unknown {
-  return err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
-}
-
-function errorConstraint(err: unknown): unknown {
-  return err && typeof err === 'object' ? (err as { constraint?: unknown }).constraint : undefined;
-}
-
-function errorCause(err: unknown): unknown {
-  return err && typeof err === 'object' ? (err as { cause?: unknown }).cause : undefined;
-}
-
-function errorMessageIncludes(err: unknown, value: string): boolean {
-  return err instanceof Error && err.message.includes(value);
 }
 
 function mostRestrictiveProjectionVisibility(envelopes: VisibilityEnvelope[]): VisibilityEnvelope {
@@ -387,250 +359,6 @@ function suggestionEvidenceMetadata(
   };
 }
 
-function isEntityCanonicalNameDuplicate(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  if (
-    errorCode(err) === '23505' &&
-    (errorConstraint(err) === ENTITY_CANONICAL_NAME_UNIQUE_CONSTRAINT ||
-      errorMessageIncludes(err, ENTITY_CANONICAL_NAME_UNIQUE_CONSTRAINT))
-  ) {
-    return true;
-  }
-  const cause = errorCause(err);
-  return cause ? isEntityCanonicalNameDuplicate(cause) : false;
-}
-
-function isExpectedApplyFailure(err: unknown): boolean {
-  return (
-    err instanceof z.ZodError || isEntityCanonicalNameDuplicate(err) || isObjectNotFoundError(err)
-  );
-}
-
-function suggestionApplyFailureReason(err: unknown): string {
-  if (isObjectNotFoundError(err)) {
-    return 'The target workspace object no longer exists. Reject this proposal or recreate it against a current object.';
-  }
-  if (isEntityCanonicalNameDuplicate(err)) {
-    return 'A workspace object with this name already exists. Reject this proposal or update the existing object instead.';
-  }
-  if (err instanceof z.ZodError) {
-    const missingPaths = new Set(
-      err.issues
-        .filter(
-          (issue) =>
-            issue.code === 'invalid_type' &&
-            issue.expected === 'string' &&
-            issue.message.includes('received undefined'),
-        )
-        .map((issue) => issue.path.join('.')),
-    );
-    if (missingPaths.has('startAt') || missingPaths.has('endAt')) {
-      return 'Calendar proposal is missing a start or end time. Reject it or revise the source details before accepting.';
-    }
-    if (missingPaths.has('canonicalName')) {
-      return 'Workspace memory proposal is missing a name. Reject it or revise the source details before accepting.';
-    }
-    if (err.issues.some((issue) => issue.path.join('.') === 'dueAt')) {
-      return 'This proposal has an invalid due date. Reject it or update the source details, then regenerate it.';
-    }
-    const issueText = err.issues
-      .map((issue) => {
-        const path = issue.path.length > 0 ? issue.path.join('.') : 'payload';
-        return `${path}: ${issue.message}`;
-      })
-      .join('; ');
-    return `Invalid suggestion payload: ${issueText}`;
-  }
-  return err instanceof Error ? err.message : 'Failed to apply suggestion';
-}
-
-export interface SuggestionScopeDeps {
-  db: Db;
-  teamId: string;
-  userId: string;
-  ensureMember: (role?: TeamRole) => Promise<TeamRole>;
-  requireTeamMember: (otherUserId: string) => Promise<void>;
-  objects: ObjectScope;
-  boards: BoardScope;
-  calendar: CalendarScope;
-  chatStructured?: typeof defaultChatStructured;
-  /** Pauses acceptance for race tests before application, outside pack evidence locks. */
-  beforeApplyItem?: (itemId: string) => Promise<void>;
-  acceptance: SuggestionAcceptanceUnitOfWork;
-  recordMaintenanceWorker?: boolean;
-  /** Team-visible object reads by the system principal, for verifying native tracker proposals. */
-  systemObjects: () => Pick<ObjectScope, 'getObject' | 'listObjects'>;
-}
-
-interface VerifiedTaskClaim {
-  rawEventId: string;
-  contextRawEventId?: string;
-  identityRawEventId?: string;
-  assertedAt: string;
-  value: string | null;
-}
-
-interface AutomaticApproval {
-  revision: string;
-  nativeStatus?: { rawEventId: string; assertedAt: Date };
-  relationship?: {
-    fromEntityId: string;
-    toEntityId: string;
-    kind: 'related' | 'child';
-  };
-}
-
-export interface SuggestionItemInput {
-  operation: Operation;
-  targetKind: TargetKind;
-  targetId?: string | null;
-  title: string;
-  description?: string | null;
-  dedupeKey: string;
-  proposedPayload: Record<string, unknown>;
-  evidenceRawEventIds?: string[];
-  relationshipEvidence?: z.infer<typeof groundedRelationshipSchema>;
-  plannedDateEvidence?: VerifiedTaskClaim;
-  taskFieldEvidence?: Partial<Record<MaintainedRecordField, VerifiedTaskClaim>>;
-}
-
-function missingRequiredTargetReason(
-  item: Pick<SuggestionItemInput, 'operation' | 'targetKind' | 'targetId'>,
-): string | null {
-  if (item.operation === 'create' || item.targetId) return null;
-  return PROPOSAL_KINDS[item.targetKind].missingTarget;
-}
-
-export interface SuggestionEvidenceInput {
-  rawEventId: string;
-  quote?: string | null;
-  metadata?: Record<string, unknown>;
-}
-
-export interface CreateSuggestionInput {
-  maintenanceLease?: { id: string; token: string } | undefined;
-  source: 'chat' | 'background';
-  title: string;
-  summary?: string | null;
-  reason?: string | null;
-  confidence?: 'low' | 'medium' | 'high';
-  dedupeKey: string;
-  visibility?: Visibility;
-  visibilityOwnerUserId?: string | null;
-  visibilityUserIds?: string[] | null;
-  metadata?: Record<string, unknown>;
-  evidence?: SuggestionEvidenceInput[];
-  reconciliationTrigger?: 'raw_event' | 'manual_repair';
-  items: SuggestionItemInput[];
-}
-
-export type SuggestionListStatus = 'pending' | 'resolved' | 'failed' | 'all';
-
-export interface ApprovalItemCounts {
-  pending: number;
-  failed: number;
-}
-
-export interface SuggestionBundle {
-  id: string;
-  source: 'chat' | 'background';
-  status: SuggestionStatus;
-  title: string;
-  summary: string | null;
-  reason: string | null;
-  confidence: string;
-  visibility: Visibility;
-  visibilityOwnerUserId: string | null;
-  visibilityUserIds: string[] | null;
-  metadata: Record<string, unknown>;
-  createdAt: Date;
-  updatedAt: Date;
-  items: SuggestionItem[];
-  evidence: SuggestionEvidence[];
-}
-
-export interface SuggestionItem {
-  id: string;
-  status: ItemStatus;
-  operation: Operation;
-  targetKind: TargetKind;
-  targetId: string | null;
-  resultId: string | null;
-  title: string;
-  description: string | null;
-  proposedPayload: Record<string, unknown>;
-  metadata: Record<string, unknown>;
-  failureReason: string | null;
-  supersededByItemId: string | null;
-  supersededReason: string | null;
-  calendarResolutionHint?: CalendarResolutionHint | null;
-  evidence?: SuggestionEvidence[];
-  evidenceStatus?: 'legacy' | 'current' | 'stale';
-  evidenceChanges?: SuggestionEvidenceChange[];
-}
-
-export interface SuggestionEvidenceChange {
-  rawEventId: string;
-  source: string | null;
-  savedQuote: string | null;
-  currentText: string | null;
-  occurredAt: Date | null;
-}
-
-export type RevisedSuggestionItem = Pick<
-  SuggestionItem,
-  'id' | 'status' | 'title' | 'description' | 'proposedPayload'
->;
-
-export interface CalendarResolutionEventSummary {
-  id: string;
-  title: string;
-  description: string | null;
-  startAt: Date;
-  endAt: Date;
-  timezone: string;
-  allDay: boolean;
-  location: string | null;
-  showAs: string;
-  visibility: Visibility;
-  rrule: string | null;
-}
-
-export type CalendarResolutionHint =
-  | { kind: 'new_event' }
-  | { kind: 'exact_duplicate_reuse'; event: CalendarResolutionEventSummary }
-  | { kind: 'semantic_update_candidate'; event: CalendarResolutionEventSummary }
-  | { kind: 'ambiguous_match'; events: CalendarResolutionEventSummary[] }
-  | { kind: 'target_event'; event: CalendarResolutionEventSummary }
-  | { kind: 'missing_target' };
-
-export interface SuggestionEvidence {
-  id: string;
-  rawEventId: string;
-  quote: string | null;
-  occurredAt: Date | null;
-  source: string | null;
-  senderName: string | null;
-  senderHandle: string | null;
-  senderTimelineName: string | null;
-  conversationName: string | null;
-  metadata: Record<string, unknown>;
-}
-
-export interface DuplicatePendingApprovalPair {
-  supersededItemId: string;
-  supersededSuggestionId: string;
-  survivorItemId: string;
-  survivorSuggestionId: string;
-  reason: string;
-}
-
-export interface DuplicatePendingApprovalReconcileResult {
-  scanned: number;
-  superseded: number;
-  pairs: DuplicatePendingApprovalPair[];
-}
-
 const LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CALENDAR_SUBJECT_STOPWORDS = new Set([
   'and',
@@ -659,13 +387,6 @@ const CALENDAR_SUBJECT_STOPWORDS = new Set([
 ]);
 const CALENDAR_SEMANTIC_MATCH_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const CALENDAR_MATCH_PAGE_SIZE = 200;
-
-const groundedRelationshipSchema = z.object({
-  rawEventIds: z.array(uuid).min(1),
-  fromName: z.string().min(1),
-  toName: z.string().min(1),
-  payload: z.record(z.string(), z.unknown()),
-});
 
 const suggestionRevisionSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -739,49 +460,6 @@ const calendarDedupeAdjudicationSchema = z.object({
 });
 
 type CalendarDedupeAdjudication = z.infer<typeof calendarDedupeAdjudicationSchema>;
-const log = childLogger('suggestions');
-
-function pendingItemExistsPredicate() {
-  return sql`EXISTS (
-    SELECT 1 FROM ${agentSuggestionItems}
-    WHERE ${agentSuggestionItems.suggestionId} = ${agentSuggestions.id}
-      AND ${agentSuggestionItems.status} = 'pending'
-  )`;
-}
-
-function failedItemExistsPredicate() {
-  return sql`EXISTS (
-    SELECT 1 FROM ${agentSuggestionItems}
-    WHERE ${agentSuggestionItems.suggestionId} = ${agentSuggestions.id}
-      AND ${agentSuggestionItems.status} = 'failed'
-  )`;
-}
-
-function nonFailedItemExistsPredicate() {
-  return sql`EXISTS (
-    SELECT 1 FROM ${agentSuggestionItems}
-    WHERE ${agentSuggestionItems.suggestionId} = ${agentSuggestions.id}
-      AND ${agentSuggestionItems.status} <> 'failed'
-  )`;
-}
-
-function suggestionVisibilityPredicate(teamId: string, userId: string) {
-  return and(
-    documentProposalEvidenceIsCurrent(teamId, agentSuggestions.metadata),
-    eq(agentSuggestions.teamId, teamId),
-    or(
-      eq(agentSuggestions.visibility, 'team'),
-      and(
-        eq(agentSuggestions.visibility, 'private'),
-        eq(agentSuggestions.visibilityOwnerUserId, userId),
-      ),
-      and(
-        eq(agentSuggestions.visibility, 'specific_users'),
-        sql`${userId}::uuid = ANY(${agentSuggestions.visibilityUserIds})`,
-      ),
-    ),
-  );
-}
 
 function itemPayloadKeys(item: typeof agentSuggestionItems.$inferSelect): Set<string> {
   return new Set(Object.keys(normalizeLifecyclePayload(item)));
@@ -1781,65 +1459,6 @@ function shouldSupersedePendingItem(args: {
   );
 }
 
-function rawEventVisibilityPredicate(teamId: string, userId: string) {
-  return and(eq(rawEvents.teamId, teamId), rawEventVisibleToUser(userId));
-}
-
-function rawEventSupportsAudience(
-  event: {
-    visibility: EventVisibility;
-    authorUserId: string | null;
-    visibilityOwnerUserId: string | null;
-    visibilityUserIds: string[] | null;
-  },
-  audience: {
-    visibility: EventVisibility;
-    visibilityOwnerUserId: string | null;
-    visibilityUserIds: string[] | null;
-  },
-): boolean {
-  if (audience.visibility === 'team') return event.visibility === 'team';
-  const audienceUserIds =
-    audience.visibility === 'private'
-      ? audience.visibilityOwnerUserId
-        ? [audience.visibilityOwnerUserId]
-        : []
-      : (audience.visibilityUserIds ?? []);
-  if (audienceUserIds.length === 0) return false;
-  if (event.visibility === 'team') return true;
-  const eventUserIds =
-    event.visibility === 'private'
-      ? [event.authorUserId, event.visibilityOwnerUserId].filter((id): id is string => !!id)
-      : (event.visibilityUserIds ?? []);
-  return audienceUserIds.every((id) => eventUserIds.includes(id));
-}
-
-function reconciliationOutputVisibilityPredicate(teamId: string, userId: string) {
-  const visibleEnvelope = or(
-    eq(reconciliationOutputs.visibility, 'team'),
-    and(
-      eq(reconciliationOutputs.visibility, 'private'),
-      eq(reconciliationOutputs.visibilityOwnerUserId, userId),
-    ),
-    and(
-      eq(reconciliationOutputs.visibility, 'specific_users'),
-      sql`${userId}::uuid = ANY(${reconciliationOutputs.visibilityUserIds})`,
-    ),
-  );
-  const visibleFloor = or(
-    eq(reconciliationOutputs.visibilityFloor, 'team'),
-    and(
-      eq(reconciliationOutputs.visibilityFloor, 'private'),
-      eq(reconciliationOutputs.visibilityFloorOwnerUserId, userId),
-    ),
-    and(
-      eq(reconciliationOutputs.visibilityFloor, 'specific_users'),
-      sql`${userId}::uuid = ANY(${reconciliationOutputs.visibilityFloorUserIds})`,
-    ),
-  );
-  return and(eq(reconciliationOutputs.teamId, teamId), visibleEnvelope, visibleFloor);
-}
-
 function oneDayAfter(date: string): string {
   const d = new Date(`${date}T00:00:00.000Z`);
   d.setUTCDate(d.getUTCDate() + 1);
@@ -2210,17 +1829,6 @@ function suggestionEvidenceSourceContext(
     };
   }
   return { senderName: null, senderHandle: null, conversationName: null };
-}
-
-export interface SuggestionContext extends SuggestionScopeDeps {
-  chatStructured: typeof defaultChatStructured;
-  teamMemberDirectoryPromise: Promise<{
-    labelsById: Map<string, string>;
-    refs: Map<string, Set<string>>;
-  }> | null;
-  boardLaneLabelsByBoardId: Map<string, Promise<Map<string, string>>>;
-  /** Accepts a prerequisite sibling item while another item is being applied. */
-  acceptSiblingItem: (itemId: string) => Promise<boolean>;
 }
 
 async function teamMemberDirectory(ctx: SuggestionContext): Promise<{
@@ -7952,22 +7560,6 @@ async function acceptObjectMergeSuggestionItem(
     op: 'accept_object_merge',
   });
   return { survivorId };
-}
-
-function captureItemsPredicate(ctx: SuggestionContext, itemIds: string[]) {
-  if (itemIds.length === 0) return sql`false`;
-  return exists(
-    ctx.db
-      .select({ id: agentSuggestionItems.id })
-      .from(agentSuggestionItems)
-      .where(
-        and(
-          eq(agentSuggestionItems.teamId, ctx.teamId),
-          eq(agentSuggestionItems.suggestionId, agentSuggestions.id),
-          inArray(agentSuggestionItems.id, itemIds),
-        ),
-      ),
-  );
 }
 
 async function listSuggestions(
