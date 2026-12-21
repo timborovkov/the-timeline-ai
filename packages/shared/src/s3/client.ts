@@ -2,6 +2,16 @@ import { S3Client } from '@aws-sdk/client-s3';
 
 import { getEnv } from '#src/env.js';
 
+/**
+ * The SDK's default flexible checksums sign a CRC32 into presigned PUT URLs
+ * before the body exists (the empty-body value), so browser uploads fail with
+ * 400, and S3-compatible stores do not all accept the checksum headers.
+ */
+const CHECKSUM_WHEN_REQUIRED = {
+  requestChecksumCalculation: 'WHEN_REQUIRED',
+  responseChecksumValidation: 'WHEN_REQUIRED',
+} as const;
+
 let _client: S3Client | undefined;
 let _presignClient: S3Client | undefined;
 
@@ -26,6 +36,7 @@ export function getS3Client(): S3Client {
       secretAccessKey: env.S3_SECRET_ACCESS_KEY,
     },
     forcePathStyle: env.S3_FORCE_PATH_STYLE ?? true,
+    ...CHECKSUM_WHEN_REQUIRED,
   });
   return _client;
 }
@@ -57,6 +68,7 @@ export function getS3PresignClient(): S3Client {
       secretAccessKey: env.S3_SECRET_ACCESS_KEY,
     },
     forcePathStyle: env.S3_FORCE_PATH_STYLE ?? true,
+    ...CHECKSUM_WHEN_REQUIRED,
   });
   return _presignClient;
 }
