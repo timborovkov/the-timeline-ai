@@ -33,17 +33,6 @@
         "rules": ["react-doctor/async-await-in-loop"]
       },
       {
-        "files": [
-          "src/components/audio-recorder.tsx",
-          "src/components/boards/kanban-board.tsx",
-          "src/components/calendar/calendar-view.tsx",
-          "src/components/collections/infinite-scroll.tsx",
-          "src/components/objects/object-detail-client.tsx",
-          "src/components/turnstile-widget.tsx"
-        ],
-        "rules": ["react-doctor/exhaustive-deps"]
-      },
-      {
         "files": ["src/components/search-bar.tsx"],
         "rules": ["react-doctor/async-defer-await"]
       },
