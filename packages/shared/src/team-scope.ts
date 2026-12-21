@@ -1481,6 +1481,8 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     }
   }
 
+  const semanticSearch = createSemanticSearch({ db, teamId, userId }, deps);
+
   // Phase 9 — document drive methods, spread in below. Document methods
   // share `ensureMember` / `requireTeamMember` so they participate in the
   // same membership-cache and team-isolation chokepoints.
@@ -1490,8 +1492,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     userId,
     ensureMember,
     requireTeamMember,
-    ...(deps.embed ? { embed: deps.embed } : {}),
-    ...(deps.qdrantSearch ? { qdrantSearch: deps.qdrantSearch } : {}),
+    semanticSearch,
   });
 
   const meetingScope = createMeetingScope({
@@ -1574,8 +1575,6 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     ensureMember,
     ...(billingProvider ? { provider: billingProvider } : {}),
   });
-
-  const semanticSearch = createSemanticSearch({ db, teamId, userId }, deps);
 
   const jobRecoveryScope = createJobRecoveryScope({
     db,

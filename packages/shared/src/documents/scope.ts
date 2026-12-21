@@ -41,13 +41,12 @@ import { buildDocumentObjectKey, sanitiseFilename } from '#src/documents/object-
 import { documentPresentation } from '#src/documents/presentation.js';
 import { documentVisibleToUser } from '#src/documents/visibility.js';
 import { UUID_RE } from '#src/identifiers.js';
-import type { EmbedResult } from '#src/llm/embed.js';
 import { childLogger } from '#src/logger.js';
 import { decodeCursor, pageWindow } from '#src/pagination.js';
 import { operatorContext, recordScopedReadAudit } from '#src/platform-admin/runtime.js';
 import type { SearchHit, SearchOpts } from '#src/qdrant/client.js';
 import type { QdrantOperationContext } from '#src/qdrant/operation.js';
-import { createSemanticSearch, type QdrantSearchFn } from '#src/qdrant/search.js';
+import type { SemanticSearch } from '#src/qdrant/search.js';
 import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
 import {
   payloadDigestFromMetadata,
@@ -106,8 +105,7 @@ export interface DocumentScopeDeps {
   userId: string;
   ensureMember: () => Promise<unknown>;
   requireTeamMember: (otherUserId: string) => Promise<void>;
-  embed?: (input: { text: string }) => Promise<EmbedResult>;
-  qdrantSearch?: QdrantSearchFn;
+  semanticSearch: SemanticSearch;
 }
 
 export type DocumentAction =
@@ -352,7 +350,7 @@ function mergeRankedSearchHits(pages: SearchHit[][], take: number): SearchHit[] 
 }
 
 export function createDocumentScope(deps: DocumentScopeDeps) {
-  const { db, teamId, userId, ensureMember, requireTeamMember } = deps;
+  const { db, teamId, userId, ensureMember, requireTeamMember, semanticSearch } = deps;
   const activeRawEventFilter = sql`COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'`;
 
   // Visibility predicates per-table — same shape as raw_events' visibility
@@ -927,8 +925,6 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     const value = record[key];
     return typeof value === 'string' && value.length > 0 ? value : null;
   }
-
-  const semanticSearch = createSemanticSearch({ db, teamId, userId }, deps);
 
   async function matchingDocumentIds(input: SearchDocumentChunksInput): Promise<string[]> {
     const name = input.name?.trim();
