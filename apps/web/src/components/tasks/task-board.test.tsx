@@ -565,8 +565,7 @@ describe('TaskBoard', () => {
       />,
     );
 
-    expect(screen.queryByRole('option', { name: 'Category' })).toBeNull();
-    expect(screen.queryByRole('combobox', { name: 'Bulk category' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set category' })).toBeNull();
     expect(screen.queryByRole('columnheader', { name: 'Category' })).toBeNull();
     expect(screen.queryByText('Needs category')).toBeNull();
   });
@@ -1427,10 +1426,29 @@ describe('TaskBoard', () => {
     expect(screen.queryByRole('button', { name: 'Status for Send proposal' })).toBeNull();
     expect(screen.queryByText(/GitHub/i)).toBeNull();
     await user.click(screen.getByRole('checkbox', { name: 'Select Send proposal' }));
+    await user.click(screen.getByRole('button', { name: 'Set status' }));
     expect(
-      screen.getByRole<HTMLOptionElement>('option', { name: /selection includes a synced task/i })
-        .disabled,
-    ).toBe(true);
+      await screen.findByText('A selected task’s status is controlled by an integration.'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('menuitem')).toBeNull();
+  });
+
+  it('lists in-progress work above open and closed work', () => {
+    renderBoard(
+      null,
+      [
+        task({ id: 'task-1', canonicalName: 'Open task', status: 'open' }),
+        task({ id: 'task-2', canonicalName: 'Done task', status: 'done' }),
+        task({ id: 'task-3', canonicalName: 'Active task', status: 'doing' }),
+      ],
+      'list',
+    );
+
+    const group = (status: string) =>
+      screen.getByRole('checkbox', { name: `Select all ${status} tasks` });
+    const following = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(group('In progress').compareDocumentPosition(group('Open')) & following).toBeTruthy();
+    expect(group('Open').compareDocumentPosition(group('Done')) & following).toBeTruthy();
   });
 
   it('bulk assigns selected tasks from list view', async () => {
@@ -1446,8 +1464,8 @@ describe('TaskBoard', () => {
 
     await user.click(screen.getByRole('checkbox', { name: 'Select Send proposal' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select Draft kickoff' }));
-    await user.selectOptions(screen.getByLabelText('Bulk assignee'), 'user-2');
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(screen.getByRole('button', { name: 'Set assignee' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Grace Hopper' }));
 
     await waitFor(() => {
       expect(fakes.updateObjectAction).toHaveBeenCalledWith({
@@ -1457,6 +1475,42 @@ describe('TaskBoard', () => {
       expect(fakes.updateObjectAction).toHaveBeenCalledWith({
         id: 'task-2',
         assigneeUserId: 'user-2',
+      });
+    });
+  });
+
+  it('bulk moves selected tasks to a project from list view', async () => {
+    const user = userEvent.setup();
+    render(
+      <TaskBoard
+        rows={[
+          task({ id: 'task-1', canonicalName: 'Send proposal' }),
+          task({ id: 'task-2', canonicalName: 'Draft kickoff' }),
+        ]}
+        columns={['backlog', 'open', 'doing', 'blocked', 'done', 'cancelled']}
+        selectedTaskId={null}
+        view="list"
+        members={[]}
+        projects={[{ id: 'project-new', label: 'Clover redesign' }]}
+        totalCount={2}
+        nextCursor={null}
+        initialProjectsHydrated
+      />,
+    );
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select Send proposal' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Draft kickoff' }));
+    await user.click(screen.getByRole('button', { name: 'Set project' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Clover redesign' }));
+
+    await waitFor(() => {
+      expect(fakes.setTaskProjectAction).toHaveBeenCalledWith({
+        id: 'task-1',
+        projectId: 'project-new',
+      });
+      expect(fakes.setTaskProjectAction).toHaveBeenCalledWith({
+        id: 'task-2',
+        projectId: 'project-new',
       });
     });
   });
@@ -1484,9 +1538,8 @@ describe('TaskBoard', () => {
     renderBoard(null, rows, 'list');
 
     await user.click(screen.getByRole('checkbox', { name: 'Select all Open tasks' }));
-    await user.selectOptions(screen.getByLabelText('Bulk field'), 'category');
-    await user.selectOptions(screen.getByLabelText('Bulk category'), 'engineering');
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    await user.click(screen.getByRole('button', { name: 'Set category' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Engineering' }));
 
     try {
       await waitFor(() => {

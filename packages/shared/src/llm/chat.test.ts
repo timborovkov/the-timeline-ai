@@ -157,6 +157,17 @@ describe('chatStructured', () => {
     });
   });
 
+  it('drops NUL characters the model emits so callers can store the object', async () => {
+    const result = await chatStructured(
+      {
+        schema: z.object({ headline: z.string(), tags: z.array(z.string()) }),
+        prompt: 'summarize',
+      },
+      { model: makeMockModel('{"headline":"Shipped\\u0000 release","tags":["a\\u0000b"]}') },
+    );
+    expect(result.object).toEqual({ headline: 'Shipped release', tags: ['ab'] });
+  });
+
   it('passes abortSignal through to provider fetches', async () => {
     const controller = new AbortController();
     const seenSignals: unknown[] = [];
@@ -650,6 +661,38 @@ describe('chatStructured', () => {
       { model: TIMELINE_MODELS.extraction.id, response_format: { type: 'json_schema' } },
       { model: TIMELINE_MODELS.extraction.id, response_format: { type: 'json_object' } },
     ]);
+  });
+
+  it('drops NUL characters from json_object fallback output before validating it', async () => {
+    let calls = 0;
+    const completion = (content: string) =>
+      new Response(
+        JSON.stringify({
+          id: `chatcmpl-${calls}`,
+          object: 'chat.completion',
+          created: 0,
+          model: TIMELINE_MODELS.extraction.id,
+          choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    const fetchStub: ProviderFetch = () => {
+      calls += 1;
+      return Promise.resolve(
+        calls === 1
+          ? completion('I cannot produce structured JSON.')
+          : completion(JSON.stringify({ headline: 'Shipped\u0000 release' })),
+      );
+    };
+
+    const result = await chatStructured(
+      { schema: z.object({ headline: z.string() }), prompt: 'summarize' },
+      { fetch: fetchStub },
+    );
+
+    expect(calls).toBe(2);
+    expect(result.object).toEqual({ headline: 'Shipped release' });
   });
 
   it('does not retry with a fallback model for auth failures', async () => {

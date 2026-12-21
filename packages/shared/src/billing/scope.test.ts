@@ -4864,6 +4864,58 @@ it('leaves an older Enterprise charge unavailable after downgrade unless its cur
   ).toMatchObject({ currency: 'USD', totalCents: 500 });
 });
 
+it('reads a settlement currency from its admission terms, not its stored provider output', async () => {
+  vi.setSystemTime(new Date('2026-11-24T12:00:00Z'));
+  const scope = createBillingScope({
+    db,
+    teamId: TEAM_ID,
+    userId: USER_ID,
+    ensureMember: () => Promise.resolve('owner'),
+  });
+  await scope.getAccount();
+  const operationId = 'presentation-seat-priced-admission';
+  const [admission] = await db
+    .insert(billingUsageReservations)
+    .values({
+      teamId: TEAM_ID,
+      operationId,
+      meterId: 'ai',
+      reservedNativeUnits: '300',
+      reservedChargeCents: 300,
+      state: 'settled',
+      admittedPlanId: 'team',
+      expiresAt: new Date(),
+      metadata: {
+        team_seat_pricing_at_admission: { includedUsageCents: 1200 },
+        provider_value: { text: 'x'.repeat(20000) },
+      },
+    })
+    .returning({ id: billingUsageReservations.id });
+  if (!admission) throw new Error('Missing billing reservation fixture');
+  await db.insert(billingUsageLedger).values({
+    teamId: TEAM_ID,
+    operationId,
+    kind: 'settlement',
+    meterId: 'ai',
+    nativeUnits: '300',
+    customerChargeCents: 300,
+    reservationId: admission.id,
+    metadata: { usage_at: '2026-11-23T12:00:00Z', discount_cents: 0, invoice_cents: 300 },
+  });
+  expect(
+    (await scope.getDashboard({ canManageBilling: true })).presentation?.charges.amounts,
+  ).toMatchObject({ currency: 'USD', totalCents: 300 });
+  await db
+    .update(billingUsageReservations)
+    .set({
+      metadata: { team_seat_pricing_at_admission: null, team_overage_cap_at_admission: 5000 },
+    })
+    .where(eq(billingUsageReservations.id, admission.id));
+  expect(
+    (await scope.getDashboard({ canManageBilling: true })).presentation?.charges.amounts,
+  ).toMatchObject({ currency: 'EUR', totalCents: 300 });
+});
+
 async function seedRecordedChargesTeam(): Promise<ReturnType<typeof createBillingScope>> {
   vi.setSystemTime(new Date('2026-11-24T12:00:00Z'));
   const scope = createBillingScope({

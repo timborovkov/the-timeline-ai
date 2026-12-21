@@ -1,3 +1,4 @@
+import { objectActivityRank } from '@timeline/shared/objects/types';
 import { TASK_STATUS_COLUMNS, taskDisplayStatus } from '@timeline/shared/task-statuses';
 
 const OBJECT_STATUS_OPTIONS: Record<string, readonly string[]> = {
@@ -24,4 +25,16 @@ export function statusOptionsForType(type: string, current?: string | null): str
   const shown = current ? displayStatusForType(type, current) : null;
   if (shown && !options.includes(shown)) options.push(shown);
   return options;
+}
+
+// Task lists read top-down by urgency: active work, then waiting work, then closed work.
+// Kanban keeps the workflow order from its columns.
+const TASK_LIST_STATUS_ORDER = ['doing', 'blocked', 'open', 'backlog'];
+
+export function taskListStatusRank(status: string): number {
+  const index = TASK_LIST_STATUS_ORDER.indexOf(status);
+  if (index >= 0) return index;
+  return objectActivityRank(status) === 1
+    ? TASK_LIST_STATUS_ORDER.length
+    : TASK_LIST_STATUS_ORDER.length + 1;
 }

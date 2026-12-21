@@ -344,6 +344,50 @@ describe('ObjectCleanupList', () => {
     expect(screen.queryByRole('status', { name: '1 object selected' })).toBeNull();
   });
 
+  it('bulk sets a field on every selected object', async () => {
+    const user = userEvent.setup();
+    render(
+      <ObjectCleanupList
+        rows={[
+          object({ id: 'object-1', canonicalName: 'Draft launch plan', status: 'open' }),
+          object({ id: 'object-2', canonicalName: 'Book venue', status: 'open' }),
+        ]}
+        typeLabels={{ task: 'Task' }}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Select Task' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Draft launch plan' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Book venue' }));
+    await user.click(screen.getByRole('button', { name: 'Set priority' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'P1' }));
+
+    await waitFor(() => {
+      expect(fakes.updateObjectAction).toHaveBeenCalledWith({ id: 'object-1', priority: 1 });
+      expect(fakes.updateObjectAction).toHaveBeenCalledWith({ id: 'object-2', priority: 1 });
+    });
+  });
+
+  it('explains fields that do not fit a mixed selection instead of skipping rows', async () => {
+    const user = userEvent.setup();
+    render(
+      <ObjectCleanupList
+        rows={[
+          object({ id: 'object-1', canonicalName: 'Draft launch plan', status: 'open' }),
+          object({ id: 'object-2', type: 'person', canonicalName: 'Ada', status: 'active' }),
+        ]}
+        typeLabels={{ task: 'Task', person: 'Person' }}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Select Task' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Draft launch plan' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Ada' }));
+    await user.click(screen.getByRole('button', { name: 'Set status' }));
+
+    expect(await screen.findByText('Select objects of one type to set status.')).toBeTruthy();
+    expect(screen.queryByRole('menuitem')).toBeNull();
+    expect(fakes.updateObjectAction).not.toHaveBeenCalled();
+  });
+
   it('does not expose a disabled merge action as a keyboard-activatable link', async () => {
     const user = userEvent.setup();
     render(
