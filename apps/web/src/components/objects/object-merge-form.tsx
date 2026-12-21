@@ -110,7 +110,6 @@ export function ObjectMergeForm({
         return;
       }
       router.push('/app/objects');
-      router.refresh();
     });
   }
 

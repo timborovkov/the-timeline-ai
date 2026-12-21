@@ -983,6 +983,9 @@
   "apps/web/src/components/objects/object-merge-route-modal.test.tsx": {
     "group": "unit"
   },
+  "apps/web/src/components/objects/object-peek-panel.test.tsx": {
+    "group": "dom"
+  },
   "apps/web/src/components/objects/object-pin-button.test.tsx": {
     "group": "dom"
   },
