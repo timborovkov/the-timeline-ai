@@ -5,7 +5,10 @@ import type { preparePendingTaskAmendments } from '#src/workers/suggestions/amen
 import type { RawEventRow } from '#src/workers/suggestions/common.js';
 import type { SuggestionJobState } from '#src/workers/suggestions/deps.js';
 import { packRawEventIds } from '#src/workers/suggestions/evidence.js';
-import { normalizeSuggestionItemPayload } from '#src/workers/suggestions/payload.js';
+import {
+  itemCanonicalName,
+  normalizeSuggestionItemPayload,
+} from '#src/workers/suggestions/payload.js';
 import { endpointKeyForItem } from '#src/workers/suggestions/relationships.js';
 import type { ExtractionSource } from '#src/workers/suggestions/sources/types.js';
 import type { finalizeProposalBundles } from '#src/workers/suggestions/stages/finalize.js';
@@ -91,13 +94,9 @@ export async function persistProposals(
     )
       throw new Error('Pending communication amendment changed during inference');
   }
-  const titleUses = new Map<string, number>();
+  const titles = bundles.filter((bundle) => bundle.items.length).map((bundle) => bundle.title);
   for (const [bundleIndex, bundle] of bundles.entries()) {
     if (bundle.items.length === 0) continue;
-    // A key without items is only as distinct as its title, and the store returns the
-    // first bundle unchanged for a second one with the same key and pack.
-    const earlierUses = titleUses.get(bundle.title) ?? 0;
-    titleUses.set(bundle.title, earlierUses + 1);
     if (source.isCurrent && !(await source.isCurrent(db))) {
       return { proposalsCreated, current: false };
     }
@@ -107,7 +106,16 @@ export async function persistProposals(
       conversationKey: source.dedupe.conversationKey,
       title: bundle.title,
       items: source.dedupe.includeItems ? bundle.items : null,
-      ...(earlierUses > 0 && !source.dedupe.includeItems ? { titleUse: earlierUses } : {}),
+      // A key without items is only as distinct as its title. When one run repeats a
+      // title, name the proposed records too, so neither bundle replaces the other.
+      ...(!source.dedupe.includeItems &&
+      titles.indexOf(bundle.title) !== titles.lastIndexOf(bundle.title)
+        ? {
+            records: bundle.items
+              .map((item) => `${item.targetKind}:${item.targetId ?? itemCanonicalName(item)}`)
+              .sort(),
+          }
+        : {}),
     });
     const evidence = evidenceByBundle[bundleIndex] ?? [];
     const groundedEvidenceIds = new Set(

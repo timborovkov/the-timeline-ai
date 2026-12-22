@@ -17,6 +17,7 @@ import {
   normalizeLifecyclePayload,
   objectTypeFromValue,
 } from '#src/suggestions/lifecycle-payload.js';
+import type { SuggestionItemInput } from '#src/suggestions/types.js';
 import { localDateFromInstant } from '#src/time/index.js';
 
 export function itemPayloadKeys(item: typeof agentSuggestionItems.$inferSelect): Set<string> {
@@ -789,5 +790,44 @@ export function shouldSupersedePendingItem(args: {
       samePendingCreateApprovalSubject(args) ||
       sameSemanticPendingItem(args)) &&
     (sameConversationReview(olderSuggestion, newerSuggestion) || sameSemanticPendingItem(args))
+  );
+}
+
+/**
+ * Whether a later revision of a conversation bundle restates an earlier pending item,
+ * even with new values. The bundle is keyed by its title and a review does not repeat
+ * pending work, so anything it does not restate stays pending. Links, notes, facets and
+ * board items are matched by identity after creation, in `reconcileNewSuggestionItems`.
+ */
+export function restatesPendingItem(
+  earlier: typeof agentSuggestionItems.$inferSelect,
+  next: SuggestionItemInput,
+): boolean {
+  if (earlier.dedupeKey === next.dedupeKey) return true;
+  const later = {
+    ...earlier,
+    operation: next.operation,
+    targetKind: next.targetKind,
+    targetId: next.targetId ?? null,
+    title: next.title,
+    proposedPayload: next.proposedPayload,
+    id: '',
+    resultId: null,
+  };
+  const recordPair = isObjectOrTaskItem(earlier) && isObjectOrTaskItem(later);
+  const calendarPair =
+    earlier.targetKind === 'calendar_event' && later.targetKind === 'calendar_event';
+  if (!recordPair && !calendarPair) return false;
+  if (earlier.targetId || later.targetId)
+    return (
+      earlier.targetId === later.targetId &&
+      (earlier.operation === 'archive_or_cancel' ||
+        later.operation === 'archive_or_cancel' ||
+        payloadKeysOverlap(earlier, later))
+    );
+  if (recordPair && pendingCreateIdentitiesConflict(earlier, later)) return false;
+  return (
+    normalizedExactApprovalName(createSubjectCandidates(earlier)[0] ?? '') ===
+    normalizedExactApprovalName(createSubjectCandidates(later)[0] ?? '')
   );
 }

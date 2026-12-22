@@ -31,6 +31,7 @@ import {
   normalizeSuggestionItemForStorage,
   objectTypesForItems,
 } from '#src/suggestions/payload-refs.js';
+import { restatesPendingItem } from '#src/suggestions/pending-identity.js';
 import {
   rawEventSupportsAudience,
   rawEventVisibilityPredicate,
@@ -52,11 +53,7 @@ import {
 import { loadBundle } from '#src/suggestions/read.js';
 import { refreshBundleStatus, supersedeObjectDependents } from '#src/suggestions/resolution.js';
 import { ACTIONABLE_ITEM_STATUSES } from '#src/suggestions/status.js';
-import type {
-  CreateSuggestionInput,
-  SuggestionBundle,
-  SuggestionItemInput,
-} from '#src/suggestions/types.js';
+import type { CreateSuggestionInput, SuggestionBundle } from '#src/suggestions/types.js';
 import { rawEventIsActive } from '#src/visibility.js';
 
 async function notifySuggestion(
@@ -277,7 +274,7 @@ export async function createOrMergeSuggestionBundle(
                 ),
               )
           )
-            .filter((item) => normalizedItems.some((next) => revisesItem(item, next)))
+            .filter((item) => normalizedItems.some((next) => restatesPendingItem(item, next)))
             .map((item) => item.id)
         : [];
     const evidencePackChanged = actionableChangedPackSuggestions.length > 0;
@@ -1017,27 +1014,4 @@ export async function createOrMergeSuggestionBundle(
   if (!loaded) throw new Error('Suggestion was not visible after creation');
   if (result.changed) await reconcileSuggestionArtifactsBestEffort(ctx, loaded);
   return loaded;
-}
-
-/**
- * Whether a revision restates an earlier pending item. A conversation bundle is keyed by
- * its title, and a later review does not repeat pending work, so an item the revision
- * does not mention stays pending instead of being withdrawn.
- */
-function revisesItem(
-  earlier: Pick<
-    typeof agentSuggestionItems.$inferSelect,
-    'dedupeKey' | 'targetKind' | 'targetId' | 'title' | 'proposedPayload'
-  >,
-  next: SuggestionItemInput,
-): boolean {
-  if (earlier.dedupeKey === next.dedupeKey) return true;
-  if (earlier.targetKind !== next.targetKind) return false;
-  if (earlier.targetId || next.targetId) return earlier.targetId === next.targetId;
-  return itemName(earlier) === itemName(next);
-}
-
-function itemName(item: { title: string; proposedPayload?: unknown }): string {
-  const { canonicalName } = recordFromUnknown(item.proposedPayload);
-  return (typeof canonicalName === 'string' ? canonicalName : item.title).trim().toLowerCase();
 }

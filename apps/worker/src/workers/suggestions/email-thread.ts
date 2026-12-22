@@ -88,16 +88,14 @@ export async function processEmailThreadPages(
         const tail = events.at(-1);
         if (!tail) break;
         for (const { id, occurredAt, contentText } of events) {
-          for (const statement of emailThreadStatements({
+          for (const { quoted, ...statement } of emailThreadStatements({
             id,
             occurredAt,
             contentText: contentText ?? '',
           })) {
-            // A reply's quoted history repeats bodies the thread already holds.
-            // Quoted parts carry an earlier time than their email; the email's
-            // own message is kept even when it repeats earlier wording.
+            // Quoted history repeats bodies the thread already holds. An email's own
+            // message is kept even when it repeats earlier wording.
             const body = statement.contentText.replace(/\s+/g, ' ').toLowerCase();
-            const quoted = statement.occurredAt.getTime() < occurredAt.getTime();
             if (quoted && seenStatements.has(body)) continue;
             seenStatements.add(body);
             threadChronology.push(statement);
@@ -230,16 +228,19 @@ export async function processEmailThreadPages(
 /** Each message of an email, split from its quoted history, at its original time. */
 function emailThreadStatements(
   event: Pick<RawEventRow, 'id' | 'occurredAt'> & { contentText: string },
-): EmailThreadStatement[] {
+): (EmailThreadStatement & { quoted: boolean })[] {
+  // The email's own message comes last; a quoted date the parser cannot read falls
+  // back to the email's time, so position, not time, tells them apart.
   return suggestions
     .chronologicalLifecycleEvidence([{ ...event, source: 'email' }])
-    .flatMap((part) =>
+    .flatMap((part, index, parts) =>
       part.contentText.trim()
         ? [
             {
               id: event.id,
               contentText: truncate(part.contentText.trim(), EMAIL_THREAD_STATEMENT_CHARS),
               occurredAt: part.occurredAt ?? event.occurredAt,
+              quoted: index < parts.length - 1,
             },
           ]
         : [],

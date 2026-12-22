@@ -202,6 +202,12 @@ export async function supersedeObjectDependents(
             eq(agentSuggestionItems.targetKind, 'identity_facet'),
             sql`lower(${agentSuggestionItems.proposedPayload} ->> 'entityRef') = ${normalizedRef}`,
           ),
+          // A revision's replacement decision lives in another bundle, so closing the old
+          // decision from this one could never be accepted. A rejected replacement keeps
+          // the closing item, which explains why it cannot apply.
+          item.status === 'superseded'
+            ? sql`lower(${agentSuggestionItems.proposedPayload} ->> 'supersededByRef') = ${normalizedRef}`
+            : undefined,
         ),
       ),
     );
