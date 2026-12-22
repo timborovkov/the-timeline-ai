@@ -259,12 +259,19 @@ export async function automaticApprovalRevision(
         eq(agentSuggestionEvidence.suggestionId, suggestion.id),
       ),
     );
+  const requiredSources = itemEvidenceRawEventIds(item.metadata);
+  // The bundle keeps its whole evidence pack. Every row must still be team-visible, but
+  // only the rows this item cites have to be sources that may authorize a change.
+  const authorizing =
+    native || nativeCreate || !requiredSources.length
+      ? sources
+      : sources.filter((source) => requiredSources.includes(source.id));
   if (
     !sources.length ||
     sources.length !== expectedEvidence.length ||
-    sources.some(
+    sources.some((source) => source.visibility !== 'team') ||
+    authorizing.some(
       (source) =>
-        source.visibility !== 'team' ||
         !(native || nativeCreate
           ? source.source === 'integration'
           : ['slack', 'telegram', 'email', 'meeting'].includes(source.source)) ||
@@ -272,7 +279,6 @@ export async function automaticApprovalRevision(
     )
   )
     return null;
-  const requiredSources = itemEvidenceRawEventIds(item.metadata);
   if (requiredSources.some((id) => !sources.some((source) => source.id === id))) return null;
   if (!requiredSources.length) {
     const siblings = await ctx.db
