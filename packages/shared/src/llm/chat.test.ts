@@ -9,7 +9,12 @@ import { resetEnvForTests } from '#src/env.js';
 import { normalizeExtractionModelOutput } from '#src/extract/model-output.js';
 import { EXTRACTION_SYSTEM_PROMPT } from '#src/extract/prompt.js';
 import { extractionResultSchema } from '#src/extract/schema.js';
-import { DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS, chatStructured, streamChat } from '#src/llm/chat.js';
+import {
+  STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS,
+  DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS,
+  chatStructured,
+  streamChat,
+} from '#src/llm/chat.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { normalizeMeetingSummaryOutput } from '#src/meetings/model-output.js';
 import { normalizeTaskCategoryModelJson } from '#src/task-categories/model-output.js';
@@ -141,6 +146,288 @@ describe('chatStructured', () => {
       .parse(requests[0]);
     expect(body.max_completion_tokens ?? body.max_tokens).toBe(12_000);
     expect(requests[0]).toMatchObject({ reasoning: { effort: 'low' } });
+  });
+
+  it('retries length-truncated structured JSON with a larger completion budget', async () => {
+    // Production extract/object-cleanup failures returned HTTP 200 with
+    // finish_reason=length and truncated JSON. Retrying json_object at the
+    // same cap cannot recover; a larger completion budget can.
+    const requests: unknown[] = [];
+    const truncatedFacts =
+      '{\n  "facts": [\n    {\n      "statement": "Alex opened a draft pull request.",\n      "confidence": 0.95,\n      "mentions": [\n        {"name": "Alex", "type": "person", "role": "subject"}\n      ]\n    },\n    {\n      "statement": "Alex mad';
+    const fetchStub: ProviderFetch = (_url, init) => {
+      if (typeof init?.body !== 'string') throw new Error('expected request body');
+      const parsed: unknown = JSON.parse(init.body);
+      requests.push(parsed);
+      const request = z
+        .object({
+          max_completion_tokens: z.number().optional(),
+          max_tokens: z.number().optional(),
+        })
+        .parse(parsed);
+      const maxOutputTokens = request.max_completion_tokens ?? request.max_tokens ?? 0;
+      if (maxOutputTokens <= DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: 'chatcmpl-truncated-json',
+              object: 'chat.completion',
+              created: 0,
+              model: TIMELINE_MODELS.extraction.id,
+              choices: [
+                {
+                  index: 0,
+                  message: { role: 'assistant', content: truncatedFacts },
+                  finish_reason: 'length',
+                },
+              ],
+              usage: {
+                prompt_tokens: 12,
+                completion_tokens: DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS,
+                total_tokens: 12 + DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS,
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'chatcmpl-complete-json',
+            object: 'chat.completion',
+            created: 0,
+            model: TIMELINE_MODELS.extraction.id,
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: JSON.stringify({
+                    facts: [
+                      {
+                        statement: 'Alex opened a draft pull request.',
+                        confidence: 0.95,
+                        mentions: [{ name: 'Alex', type: 'person', role: 'subject' }],
+                      },
+                    ],
+                  }),
+                },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: { prompt_tokens: 12, completion_tokens: 40, total_tokens: 52 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    };
+
+    const result = await chatStructured(
+      {
+        stage: 'extract.facts',
+        model: TIMELINE_MODELS.extraction.id,
+        schema: extractionResultSchema,
+        normalizeOutput: normalizeExtractionModelOutput,
+        prompt: 'Extract facts from: Alex opened a draft pull request.',
+        instructions: EXTRACTION_SYSTEM_PROMPT,
+      },
+      { fetch: fetchStub },
+    );
+
+    expect(result.object.facts[0]).toMatchObject({
+      statement: 'Alex opened a draft pull request.',
+    });
+    expect(result.model).toBe(TIMELINE_MODELS.extraction.id);
+    const budgets = requests.map((request) => {
+      const body = z
+        .object({
+          max_completion_tokens: z.number().optional(),
+          max_tokens: z.number().optional(),
+        })
+        .parse(request);
+      return body.max_completion_tokens ?? body.max_tokens;
+    });
+    expect(budgets[0]).toBe(DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS);
+    expect(budgets.some((budget) => (budget ?? 0) > DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS)).toBe(
+      true,
+    );
+  });
+
+  it('retries empty length-limited structured responses instead of treating them as model refusal', async () => {
+    const requests: unknown[] = [];
+    const fetchStub: ProviderFetch = (_url, init) => {
+      if (typeof init?.body !== 'string') throw new Error('expected request body');
+      const parsed: unknown = JSON.parse(init.body);
+      requests.push(parsed);
+      const request = z
+        .object({
+          max_completion_tokens: z.number().optional(),
+          max_tokens: z.number().optional(),
+        })
+        .parse(parsed);
+      const maxOutputTokens = request.max_completion_tokens ?? request.max_tokens ?? 0;
+      if (maxOutputTokens <= DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id: 'chatcmpl-empty-length',
+              object: 'chat.completion',
+              created: 0,
+              model: TIMELINE_MODELS.extraction.id,
+              choices: [
+                {
+                  index: 0,
+                  message: { role: 'assistant', content: '' },
+                  finish_reason: 'length',
+                },
+              ],
+              usage: {
+                prompt_tokens: 8,
+                completion_tokens: DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS,
+                total_tokens: 8 + DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS,
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'chatcmpl-empty-length-recovery',
+            object: 'chat.completion',
+            created: 0,
+            model: TIMELINE_MODELS.extraction.id,
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: JSON.stringify({ facts: [] }) },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    };
+
+    const result = await chatStructured(
+      {
+        stage: 'extract.facts',
+        model: TIMELINE_MODELS.extraction.id,
+        schema: extractionResultSchema,
+        normalizeOutput: normalizeExtractionModelOutput,
+        prompt: 'Extract facts from: Heading out for lunch.',
+        instructions: EXTRACTION_SYSTEM_PROMPT,
+      },
+      { fetch: fetchStub },
+    );
+
+    expect(result.object).toEqual({ facts: [] });
+    expect(requests.length).toBeGreaterThan(1);
+  });
+
+  it('moves to the fallback model when an answer is still cut off at the larger budget', async () => {
+    const requests: { model: string; budget: number | undefined }[] = [];
+    const fetchStub: ProviderFetch = (_url, init) => {
+      if (typeof init?.body !== 'string') throw new Error('expected request body');
+      const body = z
+        .object({
+          model: z.string(),
+          max_completion_tokens: z.number().optional(),
+          max_tokens: z.number().optional(),
+        })
+        .parse(JSON.parse(init.body));
+      requests.push({ model: body.model, budget: body.max_completion_tokens ?? body.max_tokens });
+      const recovered = body.model === TIMELINE_MODELS.structuredFallback.id;
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'chatcmpl-runaway',
+            object: 'chat.completion',
+            created: 0,
+            model: body.model,
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: recovered ? '{"facts":[]}' : '{"facts":[{"statement":"Alex mad',
+                },
+                finish_reason: recovered ? 'stop' : 'length',
+              },
+            ],
+            usage: { prompt_tokens: 4, completion_tokens: 8, total_tokens: 12 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    };
+
+    const result = await chatStructured(
+      {
+        stage: 'extract.facts',
+        model: TIMELINE_MODELS.extraction.id,
+        schema: extractionResultSchema,
+        normalizeOutput: normalizeExtractionModelOutput,
+        prompt: 'Extract facts from: Alex made a plan.',
+      },
+      { fetch: fetchStub },
+    );
+
+    expect(result.model).toBe(TIMELINE_MODELS.structuredFallback.id);
+    expect(requests).toEqual([
+      { model: TIMELINE_MODELS.extraction.id, budget: DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS },
+      { model: TIMELINE_MODELS.extraction.id, budget: STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS },
+      {
+        model: TIMELINE_MODELS.structuredFallback.id,
+        budget: STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS,
+      },
+    ]);
+  });
+
+  it('keeps a schema-valid structured object even when the provider reports finish_reason length', async () => {
+    const requests: unknown[] = [];
+    const fetchStub: ProviderFetch = (_url, init) => {
+      if (typeof init?.body !== 'string') throw new Error('expected request body');
+      requests.push(JSON.parse(init.body));
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'chatcmpl-valid-length',
+            object: 'chat.completion',
+            created: 0,
+            model: TIMELINE_MODELS.extraction.id,
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: JSON.stringify({ facts: [] }) },
+                finish_reason: 'length',
+              },
+            ],
+            usage: { prompt_tokens: 4, completion_tokens: 8, total_tokens: 12 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    };
+
+    const result = await chatStructured(
+      {
+        stage: 'extract.facts',
+        model: TIMELINE_MODELS.extraction.id,
+        schema: extractionResultSchema,
+        normalizeOutput: normalizeExtractionModelOutput,
+        prompt: 'Extract facts from: Heading out for lunch.',
+        instructions: EXTRACTION_SYSTEM_PROMPT,
+      },
+      { fetch: fetchStub },
+    );
+
+    expect(result.object).toEqual({ facts: [] });
+    expect(requests).toHaveLength(1);
   });
 
   it('returns the parsed object and the resolved model id', async () => {

@@ -334,6 +334,10 @@ export async function processExtractJob(
         normalizeOutput: extract.normalizeExtractionModelOutput,
         instructions: extract.EXTRACTION_SYSTEM_PROMPT,
         model: modelId,
+        // Extraction JSON plus DeepSeek reasoning share the completion budget.
+        // The 8k structured default truncated production facts mid-object.
+        maxOutputTokens: llm.STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS,
+        reasoningEffort: 'low',
       },
       { prompt },
       { chatStructured: io.chatStructured },
