@@ -5016,3 +5016,84 @@ it('gives the app shell every dashboard field except recorded charges', async ()
     await member.getDashboard({ canManageBilling: true }),
   );
 });
+
+describe('daily usage', () => {
+  it('buckets by usage day and adds up to the monthly counters', async () => {
+    vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
+    const scope = createBillingScope({
+      db,
+      teamId: TEAM_ID,
+      userId: USER_ID,
+      ensureMember: () => Promise.resolve('owner'),
+    });
+    const settle = (
+      operationId: string,
+      meterId: 'ai' | 'recall_minutes',
+      nativeUnits: number,
+      usageAt: string,
+    ) =>
+      scope.settle({
+        operationId,
+        meterId,
+        nativeUnits,
+        customerChargeCents: 0,
+        usageAt: new Date(usageAt),
+      });
+    await settle('ai-1', 'ai', 10.5, '2026-12-02T00:00:00Z');
+    await settle('ai-2', 'ai', 4, '2026-12-02T23:59:59Z');
+    await settle('ai-3', 'ai', 7, '2026-12-04T09:00:00Z');
+    await settle('ai-late', 'ai', 99, '2026-11-30T23:00:00Z');
+    // Ten of these thirty minutes belong to November.
+    await settle('meeting', 'recall_minutes', 30, '2026-11-30T23:50:00Z');
+    // Rows from before usage instants were recorded fall back to the ledger time.
+    await db.insert(billingUsageLedger).values({
+      teamId: TEAM_ID,
+      operationId: 'legacy-email',
+      kind: 'settlement',
+      meterId: 'email_units',
+      nativeUnits: '3',
+      occurredAt: new Date('2026-12-03T10:00:00Z'),
+    });
+
+    const usage = await scope.getDailyUsage();
+    expect(usage).toEqual({
+      periodYm: '2026-12',
+      daysInMonth: 31,
+      series: {
+        ai: [0, 14.5, 0, 7],
+        recall_minutes: [20, 0, 0, 0],
+        email_units: [0, 0, 3, 0],
+        accepted_sources: [0, 0, 0, 0],
+      },
+    });
+    const { meters } = await scope.getDashboard();
+    expect(meters.ai?.nativeUnits).toBe(21.5);
+    expect(meters.recall_minutes?.nativeUnits).toBe(20);
+  });
+
+  it('excludes other teams and requires an admin', async () => {
+    const otherTeam = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+    await pg.exec(`INSERT INTO teams (id, slug, name) VALUES ('${otherTeam}', 'other', 'Other')`);
+    await db.insert(billingUsageLedger).values({
+      teamId: otherTeam,
+      operationId: 'other-ai',
+      kind: 'settlement',
+      meterId: 'ai',
+      nativeUnits: '50',
+    });
+    const scopeAs = (role: 'admin' | 'member') =>
+      createBillingScope({
+        db,
+        teamId: TEAM_ID,
+        userId: USER_ID,
+        ensureMember: (minRole) =>
+          minRole === 'admin' && role !== 'admin'
+            ? Promise.reject(new Error('Requires admin role'))
+            : Promise.resolve(role),
+      });
+    expect((await scopeAs('admin').getDailyUsage()).series.ai.every((units) => units === 0)).toBe(
+      true,
+    );
+    await expect(scopeAs('member').getDailyUsage()).rejects.toThrow('Requires admin role');
+  });
+});

@@ -8,18 +8,10 @@ import {
 } from '@timeline/shared/billing/catalog';
 import type { PlanCapacityKind, PlanCapacityUsageRow } from '@timeline/shared/billing/status';
 
+import { METER_LABELS, meterAmountLabel } from '@/components/billing/billing-meter-labels';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import { formatDisplayCurrency, formatDisplayNumber } from '@/lib/regional-format';
 import { cn } from '@/lib/utils';
-
-const METER_LABELS: Record<BillingMeterId, string> = {
-  ai: 'AI',
-  recall_minutes: 'Meeting minutes',
-  email_units: 'Email',
-  storage_gb_month: 'Storage',
-  accepted_sources: 'Accepted sources',
-  member_days: 'Extra members',
-};
 
 const WORKSPACE_USAGE_METERS = [
   'ai',
@@ -44,14 +36,6 @@ function formatCapacityValue(row: PlanCapacityUsageRow, locale: string): string 
       : 'Not included';
   }
   return `${formatCapacityNumber(row.kind, row.used, locale)} of ${formatCapacityNumber(row.kind, row.limit, locale)}`;
-}
-
-function amountLabel(meter: BillingMeterId, nativeUnits: number, locale: string): string {
-  if (meter === 'ai')
-    return formatDisplayCurrency(usdCentsFromEurCents(nativeUnits), 'USD', locale, true);
-  if (meter === 'recall_minutes') return `${formatDisplayNumber(nativeUnits, locale)} min`;
-  if (meter === 'storage_gb_month') return formatStorageGb(nativeUnits);
-  return formatDisplayNumber(nativeUnits, locale);
 }
 
 function meterHint(
@@ -172,7 +156,7 @@ export function BillingUsageSummary({
                     {hint ? <p className="mt-1 text-xs text-fg-muted">{hint}</p> : null}
                   </div>
                   <span className="font-mono text-fg-muted">
-                    {amountLabel(row.meter, row.nativeUnits, locale)}
+                    {meterAmountLabel(row.meter, row.nativeUnits, locale)}
                   </span>
                   <span className="text-right font-mono text-fg">
                     {comped || recordedCharges === null
@@ -278,7 +262,7 @@ function UsageMeterCards({
             <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="sr-only">Used: </span>
               <span className="font-mono text-2xl tracking-tight text-fg">
-                {amountLabel(row.meter, row.nativeUnits, locale)}
+                {meterAmountLabel(row.meter, row.nativeUnits, locale)}
               </span>
               <span className="text-xs text-fg-muted">used</span>
             </p>

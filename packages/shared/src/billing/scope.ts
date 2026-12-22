@@ -59,6 +59,7 @@ import {
 } from '#src/billing/charge.js';
 import { BILLING_SYSTEM_USER_ID } from '#src/billing/context.js';
 import { assertStoredPolarIdentity } from '#src/billing/customer-identity.js';
+import { loadDailyUsage } from '#src/billing/daily-usage.js';
 import { FULL_MEMBER_ROLES } from '#src/billing/membership.js';
 import {
   applyMeteredDiscountCents,
@@ -878,6 +879,12 @@ export function createBillingScope(deps: BillingScopeDeps) {
         teamId,
         planId: effectiveBillingPlanId(account),
       });
+    },
+
+    /** Usage reports are limited to owners and admins. */
+    async getDailyUsage() {
+      await ensureMember('admin');
+      return loadDailyUsage(db, teamId, new Date());
     },
 
     /** The billing dashboard, with recorded charges summed from the period's settlements. */

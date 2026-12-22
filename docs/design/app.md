@@ -724,6 +724,10 @@ reuse. If the full-member roster exceeds the confirmed quantity, ask the billing
 administrator to review the subscription before adding members. An older payable
 Team quote can be resumed when its quantity and terms still match.
 
+The Usage page charts this month's usage per UTC day, one meter at a time, with
+the same figures in a table disclosure. Days follow when usage happened, so the
+bars add up to the monthly meter. Storage and extra members have no daily chart.
+
 Usage and Billing share the same typed summary. Billing settings keep plan
 controls, recorded charges and membership visible in distinct sections. Plan
 controls wrap on narrow screens. Customer-facing prices, allowances, usage
