@@ -22,7 +22,7 @@ import {
   reconciliationRuns,
   type Db,
 } from '@timeline/db';
-import { conversationReview, evidencePacks, llm, suggestions } from '@timeline/shared';
+import { conversationReview, evidencePacks, llm, type queue, suggestions } from '@timeline/shared';
 import { withTeam } from '@timeline/shared/team-scope';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
@@ -37,16 +37,24 @@ import {
 } from '#src/test/communication-audit.js';
 import { citeEvidencePackRows } from '#src/test/evidence-pack-citations.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
+import { eachTaskCategory } from '#src/test/task-categories.js';
+import { usableRawEventIds } from '#src/workers/suggestions/common.js';
+import { preserveDocumentPersonEmails } from '#src/workers/suggestions/create-identity.js';
 import {
-  assembleSuggestionPrompt,
-  preserveDocumentPersonEmails,
+  type SuggestionDepOverrides,
+  suggestionDeps,
+  type SuggestionJobState,
+} from '#src/workers/suggestions/deps.js';
+import {
   collapseRepeatedEventCreates,
   eventLocalCommitmentBundles,
   verifyEventLocalPlans,
-  processSuggestionJob as processRealSuggestionJob,
+} from '#src/workers/suggestions/event-local.js';
+import {
+  assembleSuggestionPrompt,
   SUGGESTION_PROMPT_MAX_INPUT_TOKENS,
-  usableRawEventIds,
-} from '#src/workers/suggestions.js';
+} from '#src/workers/suggestions/prompt.js';
+import { processSuggestionJob as processRealSuggestionJob } from '#src/workers/suggestions.js';
 
 // Other worker tests exercise identity resolution and persistence with a controlled
 // evidence reviewer. Evidence-specific tests below supply explicit verdicts.
@@ -67,15 +75,25 @@ const confirmFixtureClaims: typeof llm.chatStructured = (input) => {
 };
 
 // Draft fixtures that do not cite answer like a model citing the pack rows they quote.
-const processSuggestionJob = (...args: Parameters<typeof processRealSuggestionJob>) =>
-  processRealSuggestionJob(args[0], args[1], {
-    auditCommunication: controlledCommunicationAudit,
-    reviewProposalEvidence: confirmFixtureClaims,
-    ...args[2],
-    ...(args[2]?.chatStructured
-      ? { chatStructured: citeEvidencePackRows(args[2].chatStructured) }
-      : {}),
-  });
+const processSuggestionJob = (
+  { db }: { db: Db },
+  data: queue.SuggestionJobData,
+  overrides: SuggestionDepOverrides = {},
+  state?: SuggestionJobState,
+) =>
+  processRealSuggestionJob(
+    suggestionDeps(db, {
+      ...overrides,
+      models: {
+        audit: controlledCommunicationAudit,
+        reviewEvidence: confirmFixtureClaims,
+        ...overrides.models,
+        ...(overrides.models?.chat ? { chat: citeEvidencePackRows(overrides.models.chat) } : {}),
+      },
+    }),
+    data,
+    state,
+  );
 
 /**
  *
@@ -735,7 +753,8 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'object_cleanup', teamId: '__all__', triggeredBy: 'daily' },
-      { dispatchGlobalCleanup: true, enqueueSuggestionJob },
+      { queue: { enqueue: enqueueSuggestionJob } },
+      { dispatchGlobalCleanup: true },
     );
     const recovery = { scope: 'record_maintenance', teamId: TEAM_ID } as const;
     expect(enqueueSuggestionJob).toHaveBeenCalledOnce();
@@ -765,59 +784,61 @@ describe('processSuggestionJob', () => {
       { rawEventId: id, teamId: TEAM_ID },
       {
         getEnv: env,
-        chatStructured: vi.fn().mockResolvedValue({
-          model: MODEL_ID,
-          object: {
-            bundles: [
-              {
-                title: 'Cedar Labs rollout',
-                confidence: 'high',
-                items: [
-                  {
-                    operation: 'create',
-                    targetKind: 'object',
-                    title: 'Cedar Labs',
-                    proposedPayload: {
-                      type: 'company',
-                      canonicalName: 'Cedar Labs',
-                      localRef: 'cedar',
-                    },
-                    evidenceRawEventIds: [id],
-                    grounding: [],
-                  },
-                  {
-                    operation: 'create',
-                    targetKind: 'object',
-                    title: 'Northstar rollout',
-                    proposedPayload: {
-                      type: 'project',
-                      canonicalName: 'Northstar rollout',
-                      localRef: 'northstar',
-                    },
-                    evidenceRawEventIds: [id],
-                    grounding: [],
-                  },
-                  {
-                    operation: 'create',
-                    targetKind: 'object_relationship',
-                    title: 'Link Cedar Labs to Northstar rollout',
-                    proposedPayload: { kind: 'related', fromRef: 'cedar', toRef: 'northstar' },
-                    evidenceRawEventIds: [id],
-                    grounding: [
-                      {
-                        field: 'relationship',
-                        rawEventId: id,
-                        quote,
-                        subject: 'Cedar Labs',
-                        value: 'northstar',
+        models: {
+          chat: vi.fn().mockResolvedValue({
+            model: MODEL_ID,
+            object: {
+              bundles: [
+                {
+                  title: 'Cedar Labs rollout',
+                  confidence: 'high',
+                  items: [
+                    {
+                      operation: 'create',
+                      targetKind: 'object',
+                      title: 'Cedar Labs',
+                      proposedPayload: {
+                        type: 'company',
+                        canonicalName: 'Cedar Labs',
+                        localRef: 'cedar',
                       },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-        }),
+                      evidenceRawEventIds: [id],
+                      grounding: [],
+                    },
+                    {
+                      operation: 'create',
+                      targetKind: 'object',
+                      title: 'Northstar rollout',
+                      proposedPayload: {
+                        type: 'project',
+                        canonicalName: 'Northstar rollout',
+                        localRef: 'northstar',
+                      },
+                      evidenceRawEventIds: [id],
+                      grounding: [],
+                    },
+                    {
+                      operation: 'create',
+                      targetKind: 'object_relationship',
+                      title: 'Link Cedar Labs to Northstar rollout',
+                      proposedPayload: { kind: 'related', fromRef: 'cedar', toRef: 'northstar' },
+                      evidenceRawEventIds: [id],
+                      grounding: [
+                        {
+                          field: 'relationship',
+                          rawEventId: id,
+                          quote,
+                          subject: 'Cedar Labs',
+                          value: 'northstar',
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        },
       },
     );
     const pending = await db.select().from(agentSuggestionItems);
@@ -860,60 +881,62 @@ describe('processSuggestionJob', () => {
       { rawEventId: sourceId, teamId: TEAM_ID },
       {
         getEnv: env,
-        chatStructured: vi.fn().mockResolvedValue({
-          model: MODEL_ID,
-          object: {
-            bundles: [
-              {
-                title: 'Cedar Labs rollout',
-                confidence: 'high',
-                items: [
-                  {
-                    operation: 'create',
-                    targetKind: 'object',
-                    title: 'Northstar rollout',
-                    proposedPayload: {
-                      type: 'project',
-                      canonicalName: 'Northstar rollout',
-                      localRef: 'northstar',
-                      status: 'active',
-                    },
-                    evidenceRawEventIds: [sourceId],
-                    grounding: [
-                      {
-                        field: 'status',
-                        rawEventId: sourceId,
-                        quote: state,
-                        subject: 'Northstar rollout',
-                        value: 'active',
+        models: {
+          chat: vi.fn().mockResolvedValue({
+            model: MODEL_ID,
+            object: {
+              bundles: [
+                {
+                  title: 'Cedar Labs rollout',
+                  confidence: 'high',
+                  items: [
+                    {
+                      operation: 'create',
+                      targetKind: 'object',
+                      title: 'Northstar rollout',
+                      proposedPayload: {
+                        type: 'project',
+                        canonicalName: 'Northstar rollout',
+                        localRef: 'northstar',
+                        status: 'active',
                       },
-                    ],
-                  },
-                  {
-                    operation: 'create',
-                    targetKind: 'object_relationship',
-                    title: 'Link Cedar Labs to Northstar rollout',
-                    proposedPayload: {
-                      kind: 'related',
-                      fromEntityId: companyId,
-                      toRef: 'northstar',
+                      evidenceRawEventIds: [sourceId],
+                      grounding: [
+                        {
+                          field: 'status',
+                          rawEventId: sourceId,
+                          quote: state,
+                          subject: 'Northstar rollout',
+                          value: 'active',
+                        },
+                      ],
                     },
-                    evidenceRawEventIds: [sourceId],
-                    grounding: [
-                      {
-                        field: 'relationship',
-                        rawEventId: sourceId,
-                        quote: link,
-                        subject: 'Cedar Labs',
-                        value: 'northstar',
+                    {
+                      operation: 'create',
+                      targetKind: 'object_relationship',
+                      title: 'Link Cedar Labs to Northstar rollout',
+                      proposedPayload: {
+                        kind: 'related',
+                        fromEntityId: companyId,
+                        toRef: 'northstar',
                       },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-        }),
+                      evidenceRawEventIds: [sourceId],
+                      grounding: [
+                        {
+                          field: 'relationship',
+                          rawEventId: sourceId,
+                          quote: link,
+                          subject: 'Cedar Labs',
+                          value: 'northstar',
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        },
       },
     );
     await processSuggestionJob(
@@ -957,36 +980,38 @@ describe('processSuggestionJob', () => {
       { rawEventId: id, teamId: TEAM_ID },
       {
         getEnv: env,
-        chatStructured: vi.fn().mockResolvedValue({
-          model: MODEL_ID,
-          object: {
-            bundles: [
-              {
-                title: 'Northstar proposal delivered',
-                confidence: 'high',
-                items: [
-                  {
-                    operation: 'update',
-                    targetKind: 'object',
-                    targetId: deal.id,
-                    title: 'Northstar proposal delivered',
-                    proposedPayload: { status: 'proposal' },
-                    evidenceRawEventIds: [id],
-                    grounding: [
-                      {
-                        field: 'status',
-                        rawEventId: id,
-                        quote,
-                        subject: 'Northstar rollout',
-                        value: 'proposal',
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-        }),
+        models: {
+          chat: vi.fn().mockResolvedValue({
+            model: MODEL_ID,
+            object: {
+              bundles: [
+                {
+                  title: 'Northstar proposal delivered',
+                  confidence: 'high',
+                  items: [
+                    {
+                      operation: 'update',
+                      targetKind: 'object',
+                      targetId: deal.id,
+                      title: 'Northstar proposal delivered',
+                      proposedPayload: { status: 'proposal' },
+                      evidenceRawEventIds: [id],
+                      grounding: [
+                        {
+                          field: 'status',
+                          rawEventId: id,
+                          quote,
+                          subject: 'Northstar rollout',
+                          value: 'proposal',
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        },
       },
     );
     await processSuggestionJob(
@@ -1027,31 +1052,33 @@ describe('processSuggestionJob', () => {
         { rawEventId: id, teamId: TEAM_ID },
         {
           getEnv: env,
-          chatStructured: vi.fn().mockResolvedValue({
-            model: MODEL_ID,
-            object: {
-              bundles: [
-                {
-                  title: 'Analytics store decision changed',
-                  confidence: 'high',
-                  items: items.map((item) => ({
-                    ...item,
-                    evidenceRawEventIds: [id],
-                    grounding: [
-                      {
-                        field: 'status',
-                        rawEventId: id,
-                        quote,
-                        subject: item.subject,
-                        value: (item.proposedPayload as { status: string }).status,
-                      },
-                    ],
-                    subject: undefined,
-                  })),
-                },
-              ],
-            },
-          }),
+          models: {
+            chat: vi.fn().mockResolvedValue({
+              model: MODEL_ID,
+              object: {
+                bundles: [
+                  {
+                    title: 'Analytics store decision changed',
+                    confidence: 'high',
+                    items: items.map((item) => ({
+                      ...item,
+                      evidenceRawEventIds: [id],
+                      grounding: [
+                        {
+                          field: 'status',
+                          rawEventId: id,
+                          quote,
+                          subject: item.subject,
+                          value: (item.proposedPayload as { status: string }).status,
+                        },
+                      ],
+                      subject: undefined,
+                    })),
+                  },
+                ],
+              },
+            }),
+          },
         },
       );
     };
@@ -1200,25 +1227,27 @@ describe('processSuggestionJob', () => {
       { rawEventId: id, teamId: TEAM_ID },
       {
         getEnv: env,
-        chatStructured: vi.fn().mockResolvedValue({
-          model: MODEL_ID,
-          object: {
-            bundles: [
-              {
-                title: 'Unresolved defects',
-                confidence: 'high',
-                items: titles.map((title) => ({
-                  operation: 'create',
-                  targetKind: 'task',
-                  title,
-                  proposedPayload: { canonicalName: title },
-                  evidenceRawEventIds: [id],
-                  grounding: [],
-                })),
-              },
-            ],
-          },
-        }),
+        models: {
+          chat: vi.fn().mockResolvedValue({
+            model: MODEL_ID,
+            object: {
+              bundles: [
+                {
+                  title: 'Unresolved defects',
+                  confidence: 'high',
+                  items: titles.map((title) => ({
+                    operation: 'create',
+                    targetKind: 'task',
+                    title,
+                    proposedPayload: { canonicalName: title },
+                    evidenceRawEventIds: [id],
+                    grounding: [],
+                  })),
+                },
+              ],
+            },
+          }),
+        },
       },
     );
     const bundles = await withTeam(
@@ -1260,7 +1289,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -1319,7 +1348,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -1370,7 +1399,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -1423,7 +1452,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -1482,7 +1511,7 @@ describe('processSuggestionJob', () => {
         integrationId,
         externalObjectId: 'example-org/cedar-ai#88',
       },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -1556,8 +1585,8 @@ describe('processSuggestionJob', () => {
     const chat = emptyModel();
     const io = {
       getEnv: env,
-      chatStructured: chat,
-      takeIngestProcessingSlot: vi.fn().mockResolvedValue({ allowed: true }),
+      models: { chat },
+      queue: { takeIngestSlot: vi.fn().mockResolvedValue({ allowed: true }) },
     };
     const original = await capture('done', '2026-06-01T12:00:00Z');
     await processSuggestionJob({ db: db as never }, { rawEventId: original, teamId: TEAM_ID }, io);
@@ -1636,11 +1665,10 @@ describe('processSuggestionJob', () => {
         },
         {
           getEnv: env,
-          chatStructured: chat,
-          modelId: MODEL_ID,
-          takeIngestProcessingSlot: vi
-            .fn()
-            .mockResolvedValue({ allowed: false, retryAfterMs: 1_500 }),
+          models: { chat, modelId: MODEL_ID },
+          queue: {
+            takeIngestSlot: vi.fn().mockResolvedValue({ allowed: false, retryAfterMs: 1_500 }),
+          },
         },
       ),
     ).resolves.toEqual({ delayed: true, retryAfterMs: 1_500 });
@@ -1669,8 +1697,7 @@ describe('processSuggestionJob', () => {
           ({
             OPENROUTER_API_KEY: undefined,
           }) as never,
-        chatStructured: chat,
-        modelId: MODEL_ID,
+        models: { chat, modelId: MODEL_ID },
       },
     );
 
@@ -1727,7 +1754,7 @@ describe('processSuggestionJob', () => {
       await processSuggestionJob(
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
-        { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+        { getEnv: env, models: { chat, modelId: MODEL_ID } },
       );
     }
     expect(chat).not.toHaveBeenCalled();
@@ -1735,7 +1762,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: communicationId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     expect(chat).toHaveBeenCalled();
     expect((chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt ?? '').toContain(
@@ -1784,7 +1811,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -1827,7 +1854,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -1858,7 +1885,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -1880,7 +1907,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const call = chat.mock.calls[0]?.[0] as { prompt: string; instructions: string } | undefined;
@@ -1907,9 +1934,8 @@ describe('processSuggestionJob', () => {
         { rawEventId, teamId: TEAM_ID },
         {
           getEnv: env,
-          chatStructured: chat,
-          modelId: MODEL_ID,
-          buildEvidencePack: vi.fn().mockRejectedValue(new Error('private query failure')),
+          models: { chat, modelId: MODEL_ID },
+          evidence: { buildPack: vi.fn().mockRejectedValue(new Error('private query failure')) },
         },
       ),
     ).rejects.toThrow('private query failure');
@@ -1961,11 +1987,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      {
-        getEnv: env,
-        chatStructured: chat,
-        modelId: MODEL_ID,
-      },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const call = chat.mock.calls[0]?.[0] as {
@@ -2086,7 +2108,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt;
@@ -2165,11 +2187,7 @@ describe('processSuggestionJob', () => {
       processSuggestionJob(
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
-        {
-          getEnv: env,
-          chatStructured: chat,
-          modelId: MODEL_ID,
-        },
+        { getEnv: env, models: { chat, modelId: MODEL_ID } },
       ),
     ).rejects.toThrow('Suggestion evidence must reference visible events in this team');
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
@@ -2210,11 +2228,12 @@ describe('processSuggestionJob', () => {
       { teamId: TEAM_ID, rawEventId: anchorId },
       {
         getEnv: env,
-        chatStructured: chat,
-        modelId: MODEL_ID,
-        buildEvidencePack: vi
-          .fn()
-          .mockResolvedValue(twoSourcePack(anchorId, anchorText, supportId, supportText)),
+        models: { chat, modelId: MODEL_ID },
+        evidence: {
+          buildPack: vi
+            .fn()
+            .mockResolvedValue(twoSourcePack(anchorId, anchorText, supportId, supportText)),
+        },
       },
     );
     expect((await db.select().from(agentSuggestionItems)).map((item) => item.title)).toEqual([
@@ -2272,9 +2291,8 @@ describe('processSuggestionJob', () => {
         { rawEventId, teamId: TEAM_ID },
         {
           getEnv: env,
-          chatStructured: chat,
-          modelId: MODEL_ID,
-          buildEvidencePack: vi.fn().mockResolvedValue(pack),
+          models: { chat, modelId: MODEL_ID },
+          evidence: { buildPack: vi.fn().mockResolvedValue(pack) },
         },
       ),
     ).rejects.toThrow('Suggestion evidence must reference visible events in this team');
@@ -2311,11 +2329,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      {
-        getEnv: env,
-        chatStructured: chat,
-        modelId: MODEL_ID,
-      },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
     expect(prompt).toContain('# Cross-source evidence pack');
@@ -2358,11 +2372,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      {
-        getEnv: env,
-        chatStructured: chat,
-        modelId: MODEL_ID,
-      },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const call = chat.mock.calls[0]?.[0] as { prompt: string; instructions: string };
@@ -2420,11 +2430,7 @@ describe('processSuggestionJob', () => {
       processSuggestionJob(
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
-        {
-          getEnv: env,
-          chatStructured: chat,
-          modelId: MODEL_ID,
-        },
+        { getEnv: env, models: { chat, modelId: MODEL_ID } },
       ),
     ).rejects.toThrow('must cite evidence-pack rows');
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
@@ -2467,9 +2473,7 @@ describe('processSuggestionJob', () => {
 
   it('settles suggestion jobs that omit rawEventId instead of querying with undefined', async () => {
     await expect(
-      processSuggestionJob({ db: db as never }, { teamId: TEAM_ID } as never, {
-        getEnv: env,
-      }),
+      processSuggestionJob({ db: db as never }, { teamId: TEAM_ID } as never, { getEnv: env }),
     ).rejects.toBeInstanceOf(UnrecoverableError);
   });
 
@@ -2489,14 +2493,16 @@ describe('processSuggestionJob', () => {
       { db: db as never },
       { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'daily', objectId: project.id },
       {
-        identityEvidence: () =>
-          Promise.resolve([
-            {
-              objectId: project.id,
-              rawEventId: undefined as unknown as string,
-              text: 'Evidence row missing its raw event id.',
-            },
-          ]),
+        evidence: {
+          identityEvidence: () =>
+            Promise.resolve([
+              {
+                objectId: project.id,
+                rawEventId: undefined as unknown as string,
+                text: 'Evidence row missing its raw event id.',
+              },
+            ]),
+        },
       },
     );
   });
@@ -2590,7 +2596,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'manual' },
-      { chatStructured: noIdentityMatch() },
+      { models: { chat: noIdentityMatch() } },
     );
 
     const bundles = await withTeam(
@@ -2781,10 +2787,10 @@ describe('processSuggestionJob', () => {
       { db: db as never },
       { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'manual' },
       {
-        chatStructured: noIdentityMatch(),
-        reviewProposalEvidence: vi
-          .fn()
-          .mockResolvedValue({ model: MODEL_ID, object: { supported: [] } }),
+        models: {
+          chat: noIdentityMatch(),
+          reviewEvidence: vi.fn().mockResolvedValue({ model: MODEL_ID, object: { supported: [] } }),
+        },
       },
     );
 
@@ -2837,7 +2843,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'manual' },
-      { chatStructured: noIdentityMatch() },
+      { models: { chat: noIdentityMatch() } },
     );
 
     // A later scoped cleanup sees the pending merge from the manual scan.
@@ -2857,8 +2863,7 @@ describe('processSuggestionJob', () => {
       },
       {
         getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
-        chatStructured: noIdentityMatch(),
-        reviewProposalEvidence: reviewRelationship,
+        models: { chat: noIdentityMatch(), reviewEvidence: reviewRelationship },
       },
     );
     expect(reviewRelationship).not.toHaveBeenCalled();
@@ -2919,7 +2924,7 @@ describe('processSuggestionJob', () => {
         objectId: shortName.id,
         triggeredBy: 'memory_repair',
       },
-      { chatStructured: noIdentityMatch() },
+      { models: { chat: noIdentityMatch() } },
     );
 
     const bundles = await withTeam(
@@ -3002,7 +3007,7 @@ describe('processSuggestionJob', () => {
         objectId: shortName.id,
         triggeredBy: 'memory_repair',
       },
-      { chatStructured: noIdentityMatch() },
+      { models: { chat: noIdentityMatch() } },
     );
 
     const bundles = await withTeam(
@@ -3138,18 +3143,20 @@ describe('processSuggestionJob', () => {
 
     const review = {
       getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
-      identityEvidence: () => Promise.resolve([]),
-      reviewProposalEvidence: vi.fn(({ prompt }: { prompt: string }) => {
-        const passages = JSON.parse(prompt) as { index: number; source: string }[];
-        return Promise.resolve({
-          model: MODEL_ID,
-          object: {
-            supported: passages
-              .filter(({ source }) => source.includes(quote))
-              .map(({ index }) => ({ index, quote })),
-          },
-        });
-      }) as typeof llm.chatStructured,
+      evidence: { identityEvidence: () => Promise.resolve([]) },
+      models: {
+        reviewEvidence: vi.fn(({ prompt }: { prompt: string }) => {
+          const passages = JSON.parse(prompt) as { index: number; source: string }[];
+          return Promise.resolve({
+            model: MODEL_ID,
+            object: {
+              supported: passages
+                .filter(({ source }) => source.includes(quote))
+                .map(({ index }) => ({ index, quote })),
+            },
+          });
+        }) as typeof llm.chatStructured,
+      },
     };
     await processSuggestionJob(
       { db: db as never },
@@ -3339,9 +3346,8 @@ describe('processSuggestionJob', () => {
       { teamId: TEAM_ID, scope: 'object_cleanup', objectId: anchor.id },
       {
         getEnv: () => ({}) as never,
-        reviewProposalEvidence: chat,
-        chatStructured: noIdentityMatch(chat),
-        identityEvidence: () => Promise.resolve([]),
+        models: { reviewEvidence: chat, chat: noIdentityMatch(chat) },
+        evidence: { identityEvidence: () => Promise.resolve([]) },
       },
     );
     expect(chat).toHaveBeenCalledTimes(1);
@@ -3447,7 +3453,7 @@ describe('processSuggestionJob', () => {
       await processSuggestionJob(
         { db: db as never },
         { teamId: TEAM_ID, rawEventId },
-        { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+        { getEnv: env, models: { chat, modelId: MODEL_ID } },
       );
       const items = await db.select().from(agentSuggestionItems);
       expect(items.some((item) => item.targetId === personId && item.operation === 'update')).toBe(
@@ -3514,7 +3520,7 @@ describe('processSuggestionJob', () => {
       await processSuggestionJob(
         { db: db as never },
         { teamId: TEAM_ID, rawEventId },
-        { getEnv: env, chatStructured: chat, reviewProposalEvidence: review, modelId: MODEL_ID },
+        { getEnv: env, models: { chat, reviewEvidence: review, modelId: MODEL_ID } },
       );
       const items = await db.select().from(agentSuggestionItems);
       expect(items.map((item) => item.title)).toEqual([name]);
@@ -3600,12 +3606,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { teamId: TEAM_ID, rawEventId },
-      {
-        getEnv: env,
-        reviewProposalEvidence: chat,
-        chatStructured: chat,
-        modelId: MODEL_ID,
-      },
+      { getEnv: env, models: { reviewEvidence: chat, chat, modelId: MODEL_ID } },
     );
     const saved = await db.select().from(agentSuggestionItems);
     expect(saved.map((item) => item.title).sort()).toEqual([
@@ -3664,7 +3665,7 @@ describe('processSuggestionJob', () => {
         objectId: company.id,
         triggeredBy: 'memory_repair',
       },
-      { chatStructured: noIdentityMatch() },
+      { models: { chat: noIdentityMatch() } },
     );
 
     await expect(
@@ -3717,7 +3718,7 @@ describe('processSuggestionJob', () => {
         objectId: company.id,
         triggeredBy: 'memory_repair',
       },
-      { getEnv: () => ({}) as never, chatStructured: chat },
+      { getEnv: () => ({}) as never, models: { chat } },
     );
     expect(chat).not.toHaveBeenCalled();
 
@@ -3760,15 +3761,17 @@ describe('processSuggestionJob', () => {
 
     const review = {
       getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
-      identityEvidence: () => Promise.resolve([]),
-      reviewProposalEvidence: vi.fn().mockResolvedValue({
-        model: MODEL_ID,
-        object: {
-          supported: [
-            { index: 0, quote: 'Created task: Follow up on NVP Example Ltd pilot proposal' },
-          ],
-        },
-      }),
+      evidence: { identityEvidence: () => Promise.resolve([]) },
+      models: {
+        reviewEvidence: vi.fn().mockResolvedValue({
+          model: MODEL_ID,
+          object: {
+            supported: [
+              { index: 0, quote: 'Created task: Follow up on NVP Example Ltd pilot proposal' },
+            ],
+          },
+        }),
+      },
     };
     await processSuggestionJob(
       { db: db as never },
@@ -3951,10 +3954,7 @@ describe('processSuggestionJob', () => {
         ],
       },
     });
-    const io = {
-      getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
-      chatStructured: chat,
-    };
+    const io = { getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never, models: { chat } };
     await processSuggestionJob(
       { db: db as never },
       {
@@ -4067,9 +4067,7 @@ describe('processSuggestionJob', () => {
       objectId: company.id,
       triggeredBy: 'memory_repair',
     } as const;
-    await processSuggestionJob({ db: db as never }, job, {
-      getEnv: () => ({}) as never,
-    });
+    await processSuggestionJob({ db: db as never }, job, { getEnv: () => ({}) as never });
     const chat = vi.fn().mockResolvedValue({
       model: MODEL_ID,
       object: {
@@ -4084,7 +4082,7 @@ describe('processSuggestionJob', () => {
     });
     await processSuggestionJob({ db: db as never }, job, {
       getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
-      chatStructured: chat,
+      models: { chat },
     });
     expect(chat).toHaveBeenCalledTimes(1);
 
@@ -4501,7 +4499,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'manual' },
-      { chatStructured: noIdentityMatch() },
+      { models: { chat: noIdentityMatch() } },
     );
 
     const bundles = await withTeam(
@@ -4530,7 +4528,7 @@ describe('processSuggestionJob', () => {
       await processSuggestionJob(
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
-        { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID },
+        { getEnv: env, models: { chat: emptyModel(), modelId: MODEL_ID } },
       );
       const bundles = await withTeam(
         db as never,
@@ -4580,7 +4578,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const call = chat.mock.calls[0]?.[0] as { prompt: string; instructions: string } | undefined;
@@ -4645,7 +4643,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const call = chat.mock.calls[0]?.[0] as { prompt: string; instructions: string } | undefined;
@@ -4709,7 +4707,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt ?? '';
@@ -4730,7 +4728,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -4775,7 +4773,7 @@ describe('processSuggestionJob', () => {
       processSuggestionJob(
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
-        { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+        { getEnv: env, models: { chat, modelId: MODEL_ID } },
       ),
     ).rejects.toThrow();
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
@@ -4821,7 +4819,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const call = chat.mock.calls[0]?.[0] as { instructions: string } | undefined;
@@ -4914,13 +4912,11 @@ describe('processSuggestionJob', () => {
       if (!chunk) throw new Error('missing chunk');
       await processSuggestionJob({ db: db as never }, data, {
         getEnv: env,
-        chatStructured: chat,
-        modelId: MODEL_ID,
+        models: { chat, modelId: MODEL_ID },
       });
       await processSuggestionJob({ db: db as never }, data, {
         getEnv: env,
-        chatStructured: chat,
-        modelId: MODEL_ID,
+        models: { chat, modelId: MODEL_ID },
       });
       expect(chat).toHaveBeenCalledTimes(generation + 1);
       const pending = await scope.suggestions.listPendingSuggestions();
@@ -5038,9 +5034,7 @@ describe('processSuggestionJob', () => {
 
       await processSuggestionJob({ db: db as never }, data, {
         getEnv: env,
-        chatStructured: chat,
-        reviewProposalEvidence: reviewProposalEvidence as never,
-        modelId: MODEL_ID,
+        models: { chat, reviewEvidence: reviewProposalEvidence as never, modelId: MODEL_ID },
       });
 
       const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
@@ -5070,8 +5064,7 @@ describe('processSuggestionJob', () => {
       await expect(
         processSuggestionJob({ db: db as never }, data, {
           getEnv: env,
-          chatStructured: personModel([rawEventId]),
-          modelId: MODEL_ID,
+          models: { chat: personModel([rawEventId]), modelId: MODEL_ID },
         }),
       ).rejects.toThrow('must cite evidence-pack rows');
       expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
@@ -5132,7 +5125,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { teamId: TEAM_ID, rawEventId },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     const proposals = await db.select().from(agentSuggestionItems);
     const project = proposals.find(
@@ -5208,7 +5201,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { teamId: TEAM_ID, rawEventId },
-      { getEnv: env, chatStructured: noIdentityMatch(chat), modelId: MODEL_ID },
+      { getEnv: env, models: { chat: noIdentityMatch(chat), modelId: MODEL_ID } },
     );
     const proposals = await db.select().from(agentSuggestionItems);
     const project = proposals.find(
@@ -5248,7 +5241,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { teamId: TEAM_ID, rawEventId: nextEventId },
-      { getEnv: env, chatStructured: noIdentityMatch(chat), modelId: MODEL_ID },
+      { getEnv: env, models: { chat: noIdentityMatch(chat), modelId: MODEL_ID } },
     );
     const followups = (await db.select().from(agentSuggestionItems)).filter(
       (item) => item.status === 'pending' && item.targetKind === 'object',
@@ -5311,7 +5304,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { teamId: TEAM_ID, rawEventId },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     const proposal = (await db.select().from(agentSuggestionItems)).find(
       (item) => item.operation === 'create' && item.targetKind === 'object',
@@ -5396,7 +5389,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'object_cleanup', teamId: TEAM_ID, objectId: task.id },
-      { chatStructured: chat, modelId: MODEL_ID },
+      { models: { chat, modelId: MODEL_ID } },
     );
     expect(chat).toHaveBeenCalled();
     const proposal = (await db.select().from(agentSuggestionItems)).find(
@@ -5511,7 +5504,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'object_cleanup', teamId: TEAM_ID, objectId: task.id },
-      { chatStructured: chat, modelId: MODEL_ID },
+      { models: { chat, modelId: MODEL_ID } },
     );
     expect(chat).toHaveBeenCalled();
     const proposal = (await db.select().from(agentSuggestionItems)).find(
@@ -5594,7 +5587,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { teamId: TEAM_ID, rawEventId },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     const proposals = await db.select().from(agentSuggestionItems);
     expect(proposals.some((item) => item.targetId === archived.id)).toBe(false);
@@ -5655,7 +5648,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { teamId: TEAM_ID, rawEventId },
-      { getEnv: env, chatStructured: model, modelId: MODEL_ID },
+      { getEnv: env, models: { chat: model, modelId: MODEL_ID } },
     );
     expect((await db.select().from(agentSuggestionItems)).map((item) => item.targetKind)).toEqual([
       'task',
@@ -5759,7 +5752,7 @@ describe('processSuggestionJob', () => {
       threaded
         ? { scope: 'conversation_review', teamId: TEAM_ID, conversationReviewId: reviewId }
         : { teamId: TEAM_ID, rawEventId },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     const results = await db.select().from(agentSuggestionItems);
     const task = results.find((item) => item.targetKind === 'task');
@@ -5845,7 +5838,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { teamId: TEAM_ID, rawEventId },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     const newProposal = (await db.select().from(agentSuggestionItems)).find(
       (item) =>
@@ -5946,7 +5939,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { teamId: TEAM_ID, rawEventId },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     const newProposal = (await db.select().from(agentSuggestionItems)).find(
       (item) =>
@@ -6046,7 +6039,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { teamId: TEAM_ID, rawEventId },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     expect(semanticCalls).toBe(1);
     const proposals = await db.select().from(agentSuggestionItems);
@@ -6125,7 +6118,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
@@ -6240,7 +6233,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     expect(chat).toHaveBeenCalled();
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
@@ -6309,7 +6302,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const bundle = (
@@ -6367,7 +6360,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const call = chat.mock.calls[0]?.[0] as { prompt: string; instructions: string } | undefined;
@@ -6442,7 +6435,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const call = chat.mock.calls[0]?.[0] as { instructions: string } | undefined;
@@ -6540,12 +6533,12 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: firstRawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: secondRawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const relationshipItems = await db
@@ -6617,7 +6610,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
@@ -6696,7 +6689,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
@@ -6783,7 +6776,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: firstRawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     const [relationshipItem] = await db
       .select({ id: agentSuggestionItems.id })
@@ -6800,7 +6793,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: secondRawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const relationshipItems = await db
@@ -6862,7 +6855,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [bundle] = await withTeam(
@@ -6941,7 +6934,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [bundle] = await withTeam(
@@ -7026,7 +7019,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const scope = withTeam(db as never, TEAM_ID, OWNER_ID);
@@ -7126,7 +7119,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [bundle] = await withTeam(
@@ -7201,7 +7194,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [bundle] = await withTeam(
@@ -7264,7 +7257,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [bundle] = await withTeam(
@@ -7331,7 +7324,10 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, classifyTaskCategory, modelId: MODEL_ID },
+      {
+        getEnv: env,
+        models: { chat, classifyTasks: eachTaskCategory(classifyTaskCategory), modelId: MODEL_ID },
+      },
     );
 
     const [bundle] = await withTeam(
@@ -7427,7 +7423,10 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, classifyTaskCategory, modelId: MODEL_ID },
+      {
+        getEnv: env,
+        models: { chat, classifyTasks: eachTaskCategory(classifyTaskCategory), modelId: MODEL_ID },
+      },
     );
 
     const [bundle] = await withTeam(
@@ -7507,13 +7506,17 @@ describe('processSuggestionJob', () => {
       { rawEventId, teamId: TEAM_ID },
       {
         getEnv: env,
-        chatStructured: chat,
-        classifyTaskCategory: vi.fn().mockResolvedValue({
-          category: 'engineering',
-          confidence: 0.9,
-          model: 'task-category-model',
-        }),
-        modelId: MODEL_ID,
+        models: {
+          chat,
+          classifyTasks: eachTaskCategory(
+            vi.fn().mockResolvedValue({
+              category: 'engineering',
+              confidence: 0.9,
+              model: 'task-category-model',
+            }),
+          ),
+          modelId: MODEL_ID,
+        },
       },
     );
 
@@ -7628,13 +7631,17 @@ describe('processSuggestionJob', () => {
           : { rawEventId, teamId: TEAM_ID },
         {
           getEnv: env,
-          chatStructured: chat,
-          classifyTaskCategory: vi.fn().mockResolvedValue({
-            category: 'engineering',
-            confidence: 0.9,
-            model: 'task-category-model',
-          }),
-          modelId: MODEL_ID,
+          models: {
+            chat,
+            classifyTasks: eachTaskCategory(
+              vi.fn().mockResolvedValue({
+                category: 'engineering',
+                confidence: 0.9,
+                model: 'task-category-model',
+              }),
+            ),
+            modelId: MODEL_ID,
+          },
         },
       );
 
@@ -7721,13 +7728,17 @@ describe('processSuggestionJob', () => {
       { rawEventId, teamId: TEAM_ID },
       {
         getEnv: env,
-        chatStructured: chat,
-        classifyTaskCategory: vi.fn().mockResolvedValue({
-          category: 'engineering',
-          confidence: 0.88,
-          model: 'task-category-model',
-        }),
-        modelId: MODEL_ID,
+        models: {
+          chat,
+          classifyTasks: eachTaskCategory(
+            vi.fn().mockResolvedValue({
+              category: 'engineering',
+              confidence: 0.88,
+              model: 'task-category-model',
+            }),
+          ),
+          modelId: MODEL_ID,
+        },
       },
     );
 
@@ -7766,7 +7777,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { teamId: TEAM_ID, rawEventId },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID },
+      { getEnv: env, models: { chat: emptyModel(), modelId: MODEL_ID } },
     );
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
   });
@@ -7796,7 +7807,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID },
+      { getEnv: env, models: { chat: emptyModel(), modelId: MODEL_ID } },
     );
 
     expect(await db.select().from(agentSuggestionItems)).toEqual([]);
@@ -7850,7 +7861,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
@@ -7905,13 +7916,17 @@ describe('processSuggestionJob', () => {
       { rawEventId, teamId: TEAM_ID },
       {
         getEnv: env,
-        chatStructured: chat,
-        classifyTaskCategory: vi.fn().mockResolvedValue({
-          category: 'marketing',
-          confidence: 0.8,
-          model: 'task-category-model',
-        }),
-        modelId: MODEL_ID,
+        models: {
+          chat,
+          classifyTasks: eachTaskCategory(
+            vi.fn().mockResolvedValue({
+              category: 'marketing',
+              confidence: 0.8,
+              model: 'task-category-model',
+            }),
+          ),
+          modelId: MODEL_ID,
+        },
       },
     );
 
@@ -7970,13 +7985,17 @@ describe('processSuggestionJob', () => {
       { rawEventId, teamId: TEAM_ID },
       {
         getEnv: env,
-        chatStructured: chat,
-        classifyTaskCategory: vi.fn().mockResolvedValue({
-          category: 'engineering',
-          confidence: 0.9,
-          model: 'task-category-model',
-        }),
-        modelId: MODEL_ID,
+        models: {
+          chat,
+          classifyTasks: eachTaskCategory(
+            vi.fn().mockResolvedValue({
+              category: 'engineering',
+              confidence: 0.9,
+              model: 'task-category-model',
+            }),
+          ),
+          modelId: MODEL_ID,
+        },
       },
     );
 
@@ -8031,13 +8050,17 @@ describe('processSuggestionJob', () => {
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
       {
         getEnv: env,
-        chatStructured: firstChat,
-        classifyTaskCategory: vi.fn().mockResolvedValue({
-          category: 'engineering',
-          confidence: 0.9,
-          model: 'task-category-model',
-        }),
-        modelId: MODEL_ID,
+        models: {
+          chat: firstChat,
+          classifyTasks: eachTaskCategory(
+            vi.fn().mockResolvedValue({
+              category: 'engineering',
+              confidence: 0.9,
+              model: 'task-category-model',
+            }),
+          ),
+          modelId: MODEL_ID,
+        },
       },
     );
     const [initial] = await withTeam(
@@ -8067,7 +8090,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID },
+      { getEnv: env, models: { chat: emptyModel(), modelId: MODEL_ID } },
     );
 
     const [amended] = await withTeam(
@@ -8138,7 +8161,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, classifyTaskCategories, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, classifyTasks: classifyTaskCategories, modelId: MODEL_ID } },
     );
 
     expect(classifyTaskCategories).toHaveBeenCalledTimes(1);
@@ -8186,7 +8209,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, classifyTaskCategories, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, classifyTasks: classifyTaskCategories, modelId: MODEL_ID } },
     );
 
     const [bundle] = await withTeam(
@@ -8247,7 +8270,7 @@ describe('processSuggestionJob', () => {
       processSuggestionJob(
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
-        { getEnv: env, chatStructured: chat, classifyTaskCategories, modelId: MODEL_ID },
+        { getEnv: env, models: { chat, classifyTasks: classifyTaskCategories, modelId: MODEL_ID } },
       ),
     ).rejects.toThrow(/omitted a task proposal/);
     await expect(suggestionCounts(pg)).resolves.toEqual({ suggestions: 0, items: 0 });
@@ -8311,7 +8334,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [bundle] = await withTeam(
@@ -8371,7 +8394,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [bundle] = await withTeam(
@@ -8411,7 +8434,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     expect(chat).toHaveBeenCalledTimes(2);
     expect(await scope.suggestions.listPendingSuggestions()).toHaveLength(0);
@@ -8479,7 +8502,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     const [bundle] = await withTeam(
       db as never,
@@ -8543,7 +8566,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [bundle] = await withTeam(
@@ -8609,7 +8632,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [bundle] = await withTeam(
@@ -8669,7 +8692,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     await expect(
@@ -8717,7 +8740,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     await expect(
@@ -8765,7 +8788,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     await expect(
@@ -8813,7 +8836,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [bundle] = await withTeam(
@@ -8848,9 +8871,8 @@ describe('processSuggestionJob', () => {
       { rawEventId, teamId: TEAM_ID },
       {
         getEnv: env,
-        chatStructured: emptyModel(),
-        modelId: MODEL_ID,
-        enqueueSuggestionJob,
+        models: { chat: emptyModel(), modelId: MODEL_ID },
+        queue: { enqueue: enqueueSuggestionJob },
       },
     );
 
@@ -8893,9 +8915,8 @@ describe('processSuggestionJob', () => {
       { rawEventId, teamId: TEAM_ID },
       {
         getEnv: env,
-        chatStructured: chat,
-        modelId: MODEL_ID,
-        enqueueSuggestionJob,
+        models: { chat, modelId: MODEL_ID },
+        queue: { enqueue: enqueueSuggestionJob },
       },
     );
 
@@ -8931,12 +8952,20 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: newerId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+      {
+        getEnv: env,
+        models: { chat: emptyModel(), modelId: MODEL_ID },
+        queue: { enqueue: enqueueSuggestionJob },
+      },
     );
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: olderId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+      {
+        getEnv: env,
+        models: { chat: emptyModel(), modelId: MODEL_ID },
+        queue: { enqueue: enqueueSuggestionJob },
+      },
     );
 
     const [review] = await db.select().from(conversationReviews);
@@ -8980,7 +9009,11 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: olderId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+      {
+        getEnv: env,
+        models: { chat: emptyModel(), modelId: MODEL_ID },
+        queue: { enqueue: enqueueSuggestionJob },
+      },
     );
 
     const [review] = await db.select().from(conversationReviews);
@@ -9018,13 +9051,21 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: newerId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+      {
+        getEnv: env,
+        models: { chat: emptyModel(), modelId: MODEL_ID },
+        queue: { enqueue: enqueueSuggestionJob },
+      },
     );
     await db.delete(rawEvents).where(eq(rawEvents.id, newerId));
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: olderId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+      {
+        getEnv: env,
+        models: { chat: emptyModel(), modelId: MODEL_ID },
+        queue: { enqueue: enqueueSuggestionJob },
+      },
     );
 
     const [review] = await db.select().from(conversationReviews);
@@ -9081,7 +9122,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [review] = await db
@@ -9128,12 +9169,20 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: rootId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+      {
+        getEnv: env,
+        models: { chat: emptyModel(), modelId: MODEL_ID },
+        queue: { enqueue: enqueueSuggestionJob },
+      },
     );
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: replyId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+      {
+        getEnv: env,
+        models: { chat: emptyModel(), modelId: MODEL_ID },
+        queue: { enqueue: enqueueSuggestionJob },
+      },
     );
 
     const reviews = await db.select().from(conversationReviews);
@@ -9184,7 +9233,7 @@ describe('processSuggestionJob', () => {
         conversationReviewId: channelReview?.id ?? '00000000-0000-0000-0000-000000000000',
         teamId: TEAM_ID,
       },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -9235,7 +9284,11 @@ describe('processSuggestionJob', () => {
       await processSuggestionJob(
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
-        { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+        {
+          getEnv: env,
+          models: { chat: emptyModel(), modelId: MODEL_ID },
+          queue: { enqueue: enqueueSuggestionJob },
+        },
       );
     }
 
@@ -9266,7 +9319,7 @@ describe('processSuggestionJob', () => {
         conversationReviewId: channelReview?.id ?? '00000000-0000-0000-0000-000000000000',
         teamId: TEAM_ID,
       },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).toHaveBeenCalled();
@@ -9329,7 +9382,11 @@ describe('processSuggestionJob', () => {
       await processSuggestionJob(
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
-        { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+        {
+          getEnv: env,
+          models: { chat: emptyModel(), modelId: MODEL_ID },
+          queue: { enqueue: enqueueSuggestionJob },
+        },
       );
     }
 
@@ -9380,7 +9437,7 @@ describe('processSuggestionJob', () => {
         conversationReviewId: channelReview?.id ?? '00000000-0000-0000-0000-000000000000',
         teamId: TEAM_ID,
       },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).toHaveBeenCalled();
@@ -9439,9 +9496,8 @@ describe('processSuggestionJob', () => {
         { rawEventId, teamId: TEAM_ID },
         {
           getEnv: env,
-          chatStructured: emptyModel(),
-          modelId: MODEL_ID,
-          enqueueSuggestionJob: vi.fn().mockResolvedValue(undefined),
+          models: { chat: emptyModel(), modelId: MODEL_ID },
+          queue: { enqueue: vi.fn().mockResolvedValue(undefined) },
         },
       );
     }
@@ -9483,9 +9539,8 @@ describe('processSuggestionJob', () => {
         { rawEventId, teamId: TEAM_ID },
         {
           getEnv: env,
-          chatStructured: emptyModel(),
-          modelId: MODEL_ID,
-          enqueueSuggestionJob: vi.fn().mockResolvedValue(undefined),
+          models: { chat: emptyModel(), modelId: MODEL_ID },
+          queue: { enqueue: vi.fn().mockResolvedValue(undefined) },
         },
       );
     }
@@ -9520,7 +9575,7 @@ describe('processSuggestionJob', () => {
           (await channelReviewFor())?.id ?? '00000000-0000-0000-0000-000000000000',
         teamId: TEAM_ID,
       },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -9562,7 +9617,11 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: rootId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+      {
+        getEnv: env,
+        models: { chat: emptyModel(), modelId: MODEL_ID },
+        queue: { enqueue: enqueueSuggestionJob },
+      },
     );
     const channelReview = (await db.select().from(conversationReviews)).find(
       (review) => review.conversationKey === channelKey,
@@ -9580,7 +9639,7 @@ describe('processSuggestionJob', () => {
         conversationReviewId: channelReview?.id ?? '00000000-0000-0000-0000-000000000000',
         teamId: TEAM_ID,
       },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const prompts = (chat.mock.calls as [{ prompt: string }][]).map(([request]) => request.prompt);
@@ -9632,7 +9691,11 @@ describe('processSuggestionJob', () => {
       await processSuggestionJob(
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
-        { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+        {
+          getEnv: env,
+          models: { chat: emptyModel(), modelId: MODEL_ID },
+          queue: { enqueue: enqueueSuggestionJob },
+        },
       );
     }
     const channelReviewFor = async () =>
@@ -9647,7 +9710,11 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: laterId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+      {
+        getEnv: env,
+        models: { chat: emptyModel(), modelId: MODEL_ID },
+        queue: { enqueue: enqueueSuggestionJob },
+      },
     );
 
     const reopened = await channelReviewFor();
@@ -9673,7 +9740,7 @@ describe('processSuggestionJob', () => {
         conversationReviewId: reopened?.id ?? '00000000-0000-0000-0000-000000000000',
         teamId: TEAM_ID,
       },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).toHaveBeenCalled();
@@ -9719,7 +9786,11 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: rootId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID, enqueueSuggestionJob },
+      {
+        getEnv: env,
+        models: { chat: emptyModel(), modelId: MODEL_ID },
+        queue: { enqueue: enqueueSuggestionJob },
+      },
     );
 
     const [review] = await db
@@ -9790,7 +9861,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).toHaveBeenCalledOnce();
@@ -9890,7 +9961,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(await suggestionCounts(pg)).toEqual({ suggestions: 1, items: 1 });
@@ -9925,7 +9996,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID },
+      { getEnv: env, models: { chat: emptyModel(), modelId: MODEL_ID } },
     );
 
     const [review] = await db
@@ -9957,7 +10028,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -10011,29 +10082,31 @@ describe('processSuggestionJob', () => {
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
       {
         getEnv: env,
-        chatStructured: vi.fn().mockResolvedValue({
-          model: MODEL_ID,
-          object: {
-            bundles: [
-              {
-                title: 'Fix broken login page',
-                quote: report,
-                evidenceRawEventIds: [reportId],
-                confidence: 'high',
-                items: [
-                  {
-                    evidenceRawEventIds: [reportId],
-                    operation: 'create',
-                    targetKind: 'task',
-                    title: 'Fix broken login page',
-                    proposedPayload: { canonicalName: 'Fix broken login page' },
-                    grounding: [],
-                  },
-                ],
-              },
-            ],
-          },
-        }),
+        models: {
+          chat: vi.fn().mockResolvedValue({
+            model: MODEL_ID,
+            object: {
+              bundles: [
+                {
+                  title: 'Fix broken login page',
+                  quote: report,
+                  evidenceRawEventIds: [reportId],
+                  confidence: 'high',
+                  items: [
+                    {
+                      evidenceRawEventIds: [reportId],
+                      operation: 'create',
+                      targetKind: 'task',
+                      title: 'Fix broken login page',
+                      proposedPayload: { canonicalName: 'Fix broken login page' },
+                      grounding: [],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        },
       },
     );
     await processSuggestionJob(
@@ -10093,7 +10166,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
@@ -10154,7 +10227,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).toHaveBeenCalledOnce();
@@ -10216,7 +10289,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
@@ -10270,7 +10343,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [bundle] = await scope.suggestions.listPendingSuggestions();
@@ -10337,7 +10410,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
@@ -10393,7 +10466,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
@@ -10439,7 +10512,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).toHaveBeenCalledOnce();
@@ -10513,7 +10586,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     expect(await db.select().from(reconciliationRuns)).toHaveLength(1);
     expect(await db.select().from(reconciliationOutputs)).toHaveLength(1);
@@ -10590,9 +10663,11 @@ describe('processSuggestionJob', () => {
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
       {
         getEnv: env,
-        chatStructured: chat,
-        modelId: MODEL_ID,
-        auditCommunication: controlledCommunicationAuditForSource(promiseId),
+        models: {
+          chat,
+          modelId: MODEL_ID,
+          audit: controlledCommunicationAuditForSource(promiseId),
+        },
       },
     );
 
@@ -10677,7 +10752,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const call = chat.mock.calls[0]?.[0] as { instructions: string; prompt: string };
@@ -10735,7 +10810,7 @@ describe('processSuggestionJob', () => {
       processSuggestionJob(
         { db: db as never },
         { rawEventId, teamId: TEAM_ID },
-        { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+        { getEnv: env, models: { chat, modelId: MODEL_ID } },
       ),
     ).rejects.toThrow('must cite evidence-pack rows');
     expect(
@@ -10761,7 +10836,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
@@ -10867,7 +10942,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     await seedRawEvent(db as never, {
       id: secondId,
@@ -10888,7 +10963,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     // A changed evidence pack revises into a new suggestion and supersedes the stale item.
@@ -10970,7 +11045,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     await seedRawEvent(db as never, {
       id: secondId,
@@ -10991,7 +11066,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const rows = await db.select().from(agentSuggestionItems);
@@ -11060,7 +11135,7 @@ describe('processSuggestionJob', () => {
         conversationReviewId: reviewId,
         teamId: TEAM_ID,
       },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [item] = await db.select().from(agentSuggestionItems);
@@ -11129,7 +11204,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [item] = await db.select().from(agentSuggestionItems);
@@ -11181,7 +11256,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [item] = await db.select().from(agentSuggestionItems);
@@ -11248,7 +11323,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const [item] = await db.select().from(agentSuggestionItems);
@@ -11297,7 +11372,7 @@ describe('processSuggestionJob', () => {
         conversationReviewId: reviewId,
         teamId: TEAM_ID,
       },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
@@ -11382,7 +11457,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     await seedRawEvent(db as never, {
       id: secondId,
@@ -11403,7 +11478,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const rows = await db.select().from(agentSuggestionItems);
@@ -11446,7 +11521,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: privateRawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -11537,7 +11612,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
@@ -11582,7 +11657,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt;
     expect(prompt).toContain(request);
@@ -11728,7 +11803,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     // A claim the later correction contradicts never becomes a proposal.
     if (corrected) expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
@@ -11794,7 +11869,11 @@ describe('processSuggestionJob', () => {
     });
     const chat = emptyModel();
     const enqueueSuggestionJob = vi.fn().mockResolvedValue(undefined);
-    const io = { getEnv: env, chatStructured: chat, modelId: MODEL_ID, enqueueSuggestionJob };
+    const io = {
+      getEnv: env,
+      models: { chat, modelId: MODEL_ID },
+      queue: { enqueue: enqueueSuggestionJob },
+    };
     await processSuggestionJob({ db: db as never }, { rawEventId: late, teamId: TEAM_ID }, io);
     const [pending] = await db
       .select()
@@ -11872,9 +11951,8 @@ describe('processSuggestionJob', () => {
     const enqueueSuggestionJob = vi.fn().mockResolvedValue({ enqueued: true, jobId: 'next' });
     const io = {
       getEnv: env,
-      chatStructured: emptyModel(),
-      modelId: MODEL_ID,
-      enqueueSuggestionJob,
+      models: { chat: emptyModel(), modelId: MODEL_ID },
+      queue: { enqueue: enqueueSuggestionJob },
     };
     const job = {
       scope: 'conversation_review' as const,
@@ -11953,7 +12031,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     const [existing] = await db.select().from(agentSuggestions);
     await db
@@ -11972,7 +12050,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const rows = await db.select().from(agentSuggestions);
@@ -11995,7 +12073,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const replayedRows = await db.select().from(agentSuggestions);
@@ -12085,7 +12163,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     const [early] = await scope.suggestions.listPendingSuggestions();
     await expect(scope.suggestions.rejectSuggestionItem(early?.items[0]?.id ?? '')).resolves.toBe(
@@ -12110,7 +12188,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const rows = await db.select().from(agentSuggestions);
@@ -12175,7 +12253,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     const prompt = (chat.mock.calls[0]?.[0] as { prompt: string } | undefined)?.prompt;
@@ -12213,12 +12291,12 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: privateEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: specificEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).not.toHaveBeenCalled();
@@ -12255,12 +12333,12 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: inactivePrivateId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID },
+      { getEnv: env, models: { chat: emptyModel(), modelId: MODEL_ID } },
     );
     await processSuggestionJob(
       { db: db as never },
       { rawEventId: emptySpecificId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: emptyModel(), modelId: MODEL_ID },
+      { getEnv: env, models: { chat: emptyModel(), modelId: MODEL_ID } },
     );
 
     const skipped = await db
@@ -12288,7 +12366,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     await db.insert(facts).values({
       teamId: TEAM_ID,
@@ -12312,7 +12390,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).toHaveBeenCalledTimes(2);
@@ -12338,12 +12416,12 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
     await processSuggestionJob(
       { db: db as never },
       { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
     );
 
     expect(chat).toHaveBeenCalledOnce();

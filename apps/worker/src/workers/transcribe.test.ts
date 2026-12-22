@@ -11,6 +11,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 
 import { controlledCommunicationAudit } from '#src/test/communication-audit.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
+import { suggestionDeps } from '#src/workers/suggestions/deps.js';
 import { processSuggestionJob } from '#src/workers/suggestions.js';
 import {
   markTranscribeFailure,
@@ -518,15 +519,16 @@ describe('processTranscribeJob', () => {
 
     const enqueueConversationReview = vi.fn().mockResolvedValue(undefined);
     await processSuggestionJob(
-      { db: db as never },
-      { rawEventId: job.rawEventId, teamId: TEAM_ID },
-      {
+      suggestionDeps(db as never, {
         getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
-        chatStructured: vi.fn().mockResolvedValue({ object: { bundles: [] }, model: 'e2e' }),
-        auditCommunication: controlledCommunicationAudit,
-        modelId: 'telegram-media-test',
-        enqueueSuggestionJob: enqueueConversationReview,
-      },
+        models: {
+          chat: vi.fn().mockResolvedValue({ object: { bundles: [] }, model: 'e2e' }),
+          audit: controlledCommunicationAudit,
+          modelId: 'telegram-media-test',
+        },
+        queue: { enqueue: enqueueConversationReview },
+      }),
+      { rawEventId: job.rawEventId, teamId: TEAM_ID },
     );
     const [review] = await db.select().from(conversationReviews);
     expect(review?.lastRawEventId).toBe(job.rawEventId);
@@ -538,56 +540,57 @@ describe('processTranscribeJob', () => {
       .where(eq(conversationReviews.id, reviewId));
 
     await processSuggestionJob(
-      { db: db as never },
-      { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
-      {
+      suggestionDeps(db as never, {
         getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
-        chatStructured: vi.fn().mockResolvedValue({
-          object: {
-            bundles: [
-              {
-                title: 'Schedule lead meeting',
-                summary: 'The voice memo commits to scheduling the lead meeting.',
-                reason: 'The conversation evidence contains an explicit commitment.',
-                confidence: 'medium',
-                quote: "I'll schedule the lead meeting next Monday",
-                items: [
-                  {
-                    grounding: [],
-                    evidenceRawEventIds: [job.rawEventId],
-                    operation: 'create',
-                    targetKind: 'task',
-                    title: 'Schedule lead meeting',
-                    proposedPayload: {
-                      canonicalName: 'Schedule lead meeting',
-                    },
-                  },
-                  {
-                    grounding: [],
-                    evidenceRawEventIds: [job.rawEventId],
-                    operation: 'create',
-                    targetKind: 'calendar_event',
-                    title: 'Schedule lead meeting',
-                    proposedPayload: {
+        models: {
+          chat: vi.fn().mockResolvedValue({
+            object: {
+              bundles: [
+                {
+                  title: 'Schedule lead meeting',
+                  summary: 'The voice memo commits to scheduling the lead meeting.',
+                  reason: 'The conversation evidence contains an explicit commitment.',
+                  confidence: 'medium',
+                  quote: "I'll schedule the lead meeting next Monday",
+                  items: [
+                    {
+                      grounding: [],
+                      evidenceRawEventIds: [job.rawEventId],
+                      operation: 'create',
+                      targetKind: 'task',
                       title: 'Schedule lead meeting',
-                      startAt: '2026-06-01T00:00:00.000Z',
-                      endAt: '2026-06-02T00:00:00.000Z',
-                      startDate: '2026-06-01',
-                      endDate: '2026-06-02',
-                      timezone: 'UTC',
-                      allDay: true,
-                      visibility: 'team',
+                      proposedPayload: {
+                        canonicalName: 'Schedule lead meeting',
+                      },
                     },
-                  },
-                ],
-              },
-            ],
-          },
-          model: 'e2e',
-        }),
-        auditCommunication: controlledCommunicationAudit,
-        modelId: 'telegram-media-test',
-      },
+                    {
+                      grounding: [],
+                      evidenceRawEventIds: [job.rawEventId],
+                      operation: 'create',
+                      targetKind: 'calendar_event',
+                      title: 'Schedule lead meeting',
+                      proposedPayload: {
+                        title: 'Schedule lead meeting',
+                        startAt: '2026-06-01T00:00:00.000Z',
+                        endAt: '2026-06-02T00:00:00.000Z',
+                        startDate: '2026-06-01',
+                        endDate: '2026-06-02',
+                        timezone: 'UTC',
+                        allDay: true,
+                        visibility: 'team',
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+            model: 'e2e',
+          }),
+          audit: controlledCommunicationAudit,
+          modelId: 'telegram-media-test',
+        },
+      }),
+      { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
     );
 
     const bundles = await withTeam(

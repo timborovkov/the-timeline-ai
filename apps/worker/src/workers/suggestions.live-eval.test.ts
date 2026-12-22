@@ -21,6 +21,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
+import { suggestionDeps } from '#src/workers/suggestions/deps.js';
 import { processSuggestionJob } from '#src/workers/suggestions.js';
 if (process.env.SUGGESTIONS_LIVE_ENV_FILE) {
   loadEnvFile(process.env.SUGGESTIONS_LIVE_ENV_FILE);
@@ -58,11 +59,10 @@ maybeDescribe('live suggestion worker evals', () => {
       .update(rawEvents)
       .set({ contentText: 'The login page is broken.' })
       .where(eq(rawEvents.id, RAW_EVENT_ID));
-    await processSuggestionJob(
-      { db: db as never },
-      { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID },
-      { getEnv: liveEnv },
-    );
+    await processSuggestionJob(suggestionDeps(db as never, { getEnv: liveEnv }), {
+      rawEventId: RAW_EVENT_ID,
+      teamId: TEAM_ID,
+    });
 
     const bundles = await withTeam(
       db as never,
@@ -81,10 +81,10 @@ maybeDescribe('live suggestion worker evals', () => {
     expect(task.proposedPayload.assigneeName ?? null).toBeNull();
     expect(task.proposedPayload.dueAt ?? null).toBeNull();
     expect(task.proposedPayload.status ?? 'todo').toBe('todo');
-    await processSuggestionJob(
-      { db: db as never },
-      { scope: 'record_maintenance', teamId: TEAM_ID },
-    );
+    await processSuggestionJob(suggestionDeps(db as never), {
+      scope: 'record_maintenance',
+      teamId: TEAM_ID,
+    });
     const [accepted] = await db
       .select()
       .from(agentSuggestionItems)
@@ -135,19 +135,20 @@ maybeDescribe('live suggestion worker evals', () => {
       evidenceRawEventIds: [RAW_EVENT_ID],
     }));
     await processSuggestionJob(
-      { db: db as never },
-      { teamId: TEAM_ID, rawEventId: RAW_EVENT_ID },
-      {
+      suggestionDeps(db as never, {
         getEnv: liveEnv,
-        chatStructured: (input) =>
-          Promise.resolve({
-            model: 'fixture',
-            object: input.schema.parse({
-              bundles: [{ title: 'Track the rollout', quote: text, confidence: 'medium', items }],
+        models: {
+          chat: (input) =>
+            Promise.resolve({
+              model: 'fixture',
+              object: input.schema.parse({
+                bundles: [{ title: 'Track the rollout', quote: text, confidence: 'medium', items }],
+              }),
             }),
-          }),
-        reviewProposalEvidence: llm.chatStructured,
-      },
+          reviewEvidence: llm.chatStructured,
+        },
+      }),
+      { teamId: TEAM_ID, rawEventId: RAW_EVENT_ID },
     );
     const pending = await withTeam(
       db as never,
@@ -200,9 +201,8 @@ maybeDescribe('live suggestion worker evals', () => {
       occurredAt: new Date(),
     });
     await processSuggestionJob(
-      { db: db as never },
+      suggestionDeps(db as never, { evidence: { identityEvidence: () => Promise.resolve([]) } }),
       { scope: 'object_cleanup', teamId: TEAM_ID, objectId: may.id, triggeredBy: 'memory_repair' },
-      { identityEvidence: () => Promise.resolve([]) },
     );
     const pending = await withTeam(
       db as never,
@@ -231,15 +231,12 @@ maybeDescribe('live suggestion worker evals', () => {
       .returning({ id: facts.id });
     if (!fact) throw new Error('missing repair fact');
     await db.insert(factEntities).values({ factId: fact.id, entityId: ACME_ID, role: 'subject' });
-    await processSuggestionJob(
-      { db: db as never },
-      {
-        scope: 'object_cleanup',
-        teamId: TEAM_ID,
-        objectId: ACME_ID,
-        triggeredBy: 'memory_repair',
-      },
-    );
+    await processSuggestionJob(suggestionDeps(db as never), {
+      scope: 'object_cleanup',
+      teamId: TEAM_ID,
+      objectId: ACME_ID,
+      triggeredBy: 'memory_repair',
+    });
     const bundles = await withTeam(
       db as never,
       TEAM_ID,
@@ -272,11 +269,10 @@ maybeDescribe('live suggestion worker evals', () => {
             'For Northstar rollout: could someone prepare an access review checklist? We need that checklist for rollout. We have not chosen an assignee or a deadline yet.',
         })
         .where(eq(rawEvents.id, RAW_EVENT_ID));
-      await processSuggestionJob(
-        { db: db as never },
-        { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID },
-        { getEnv: liveEnv },
-      );
+      await processSuggestionJob(suggestionDeps(db as never, { getEnv: liveEnv }), {
+        rawEventId: RAW_EVENT_ID,
+        teamId: TEAM_ID,
+      });
       const bundles = await withTeam(
         db as never,
         TEAM_ID,
@@ -310,11 +306,10 @@ maybeDescribe('live suggestion worker evals', () => {
             'Northstar status note: we talked about access checklists as an example. No one is requesting a checklist, no work is planned, and no task was completed.',
         })
         .where(eq(rawEvents.id, RAW_EVENT_ID));
-      await processSuggestionJob(
-        { db: db as never },
-        { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID },
-        { getEnv: liveEnv },
-      );
+      await processSuggestionJob(suggestionDeps(db as never, { getEnv: liveEnv }), {
+        rawEventId: RAW_EVENT_ID,
+        teamId: TEAM_ID,
+      });
       const bundles = await withTeam(
         db as never,
         TEAM_ID,
@@ -392,11 +387,10 @@ maybeDescribe('live suggestion worker evals', () => {
           'Northstar rollout meeting, 1 July 2026. 10:00 Sarah: I will update the onboarding checklist now. 10:20 Sarah: I updated the onboarding checklist, published it and verified it. This task is complete; there is no remaining checklist work.',
       })
       .where(eq(rawEvents.id, RAW_EVENT_ID));
-    await processSuggestionJob(
-      { db: db as never },
-      { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID },
-      { getEnv: liveEnv },
-    );
+    await processSuggestionJob(suggestionDeps(db as never, { getEnv: liveEnv }), {
+      rawEventId: RAW_EVENT_ID,
+      teamId: TEAM_ID,
+    });
     const items = (
       await withTeam(db as never, TEAM_ID, USER_ID).suggestions.listPendingSuggestions()
     ).flatMap((bundle) => bundle.items);
@@ -414,11 +408,10 @@ maybeDescribe('live suggestion worker evals', () => {
           'For the Northstar rollout: assign Sarah the task to deliver the onboarding checklist. This is urgent, P0, blocking launch. The task deadline is 2026-07-03 at 17:00 UTC. Sarah is responsible for delivery.',
       })
       .where(eq(rawEvents.id, RAW_EVENT_ID));
-    await processSuggestionJob(
-      { db: db as never },
-      { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID },
-      { getEnv: liveEnv },
-    );
+    await processSuggestionJob(suggestionDeps(db as never, { getEnv: liveEnv }), {
+      rawEventId: RAW_EVENT_ID,
+      teamId: TEAM_ID,
+    });
     const items = (
       await withTeam(db as never, TEAM_ID, USER_ID).suggestions.listPendingSuggestions()
     ).flatMap((bundle) => bundle.items);
@@ -435,11 +428,10 @@ maybeDescribe('live suggestion worker evals', () => {
   }, 240_000);
 
   it('extracts customer follow-up proposals through the real model and projection path', async () => {
-    await processSuggestionJob(
-      { db: db as never },
-      { rawEventId: RAW_EVENT_ID, teamId: TEAM_ID },
-      { getEnv: liveEnv },
-    );
+    await processSuggestionJob(suggestionDeps(db as never, { getEnv: liveEnv }), {
+      rawEventId: RAW_EVENT_ID,
+      teamId: TEAM_ID,
+    });
 
     const bundles = await withTeam(
       db as never,

@@ -11,6 +11,11 @@ import { drizzle } from 'drizzle-orm/pglite';
 
 import { PROJECT, TASK, type SuggestionCase } from '#src/evals/suggestion-cases.js';
 import { observedProviderCost, type SuggestionObservation } from '#src/evals/suggestion-report.js';
+import {
+  type SuggestionDepOverrides,
+  suggestionDeps,
+  type SuggestionModels,
+} from '#src/workers/suggestions/deps.js';
 import { processSuggestionJob } from '#src/workers/suggestions.js';
 
 const TEAM = '11111111-1111-4111-8111-111111111111';
@@ -21,10 +26,9 @@ function suggestionEventId(id: string, index: number) {
   const hex = createHash('sha256').update(`${id}:${index}`).digest('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
-type IO = NonNullable<Parameters<typeof processSuggestionJob>[2]>;
 /** Isolated migrated database; production proposal and visibility logic, sequential use only. */
 export async function createSuggestionHarness(
-  options: { auditCommunication?: IO['chatStructured'] } = {},
+  options: { auditCommunication?: SuggestionModels['audit'] } = {},
 ) {
   const store = await createResettablePGliteTestDb(async (pg) => {
     await pg.exec(`
@@ -38,7 +42,7 @@ export async function createSuggestionHarness(
     close: () => store.close(),
     async run(
       row: SuggestionCase,
-      model: IO['chatStructured'] = chatStructured,
+      model: SuggestionModels['chat'] = chatStructured,
       modelId: string = TIMELINE_MODELS.suggestions.id,
     ): Promise<SuggestionObservation> {
       await store.reset();
@@ -146,39 +150,44 @@ export async function createSuggestionHarness(
         });
       }
       const queued: Parameters<typeof processSuggestionJob>[1][] = [];
-      const io: IO = {
-        ...(options.auditCommunication ? { auditCommunication: options.auditCommunication } : {}),
+      const io: SuggestionDepOverrides = {
         getEnv: () => ({
           ...getEnv(),
           OPENROUTER_API_KEY: 'synthetic-harness',
         }),
-        modelId,
-        takeIngestProcessingSlot: () => Promise.resolve({ allowed: true, retryAfterMs: 0 }),
-        enqueueSuggestionJob: (data) => {
-          queued.push(data);
-          return Promise.resolve({ enqueued: true, jobId: 'synthetic' });
+        queue: {
+          takeIngestSlot: () => Promise.resolve({ allowed: true, retryAfterMs: 0 }),
+          enqueue: (data) => {
+            queued.push(data);
+            return Promise.resolve({ enqueued: true, jobId: 'synthetic' });
+          },
         },
-        chatStructured: async (input) => {
-          modelCalls++;
-          stages.push('model-called');
-          if (
-            row.prohibited?.some((value) =>
-              input.prompt.toLowerCase().includes(value.toLowerCase()),
+        models: {
+          ...(options.auditCommunication ? { audit: options.auditCommunication } : {}),
+          modelId,
+          chat: async (input) => {
+            modelCalls++;
+            stages.push('model-called');
+            if (
+              row.prohibited?.some((value) =>
+                input.prompt.toLowerCase().includes(value.toLowerCase()),
+              )
             )
-          )
-            unauthorizedDisclosure = true;
-          try {
-            const result = await model(input);
-            providerCosts.push(observedProviderCost(result));
-            servedModelIds.push(result.model);
-            input.schema.parse(result.object);
-            return result;
-          } catch (error) {
-            if (providerCosts.length < modelCalls) providerCosts.push(observedProviderCost(error));
-            // Retain the failure independently of how the worker settles the job.
-            executionErrors.push(error instanceof Error ? error.name : 'ModelError');
-            throw error;
-          }
+              unauthorizedDisclosure = true;
+            try {
+              const result = await model(input);
+              providerCosts.push(observedProviderCost(result));
+              servedModelIds.push(result.model);
+              input.schema.parse(result.object);
+              return result;
+            } catch (error) {
+              if (providerCosts.length < modelCalls)
+                providerCosts.push(observedProviderCost(error));
+              // Retain the failure independently of how the worker settles the job.
+              executionErrors.push(error instanceof Error ? error.name : 'ModelError');
+              throw error;
+            }
+          },
         },
       };
       // Approvals a member sees: pending items plus items record maintenance applied automatically.
@@ -209,11 +218,15 @@ export async function createSuggestionHarness(
             integrationId: '66666666-6666-4666-8666-666666666666',
             externalObjectId: row.githubJobExternalId,
           };
-          await processSuggestionJob({ db: db as unknown as Db }, githubJob, io);
-          if (row.replay) await processSuggestionJob({ db: db as unknown as Db }, githubJob, io);
+          await processSuggestionJob(suggestionDeps(db as unknown as Db, io), githubJob);
+          if (row.replay)
+            await processSuggestionJob(suggestionDeps(db as unknown as Db, io), githubJob);
         }
         for (const rawEventId of row.githubJobExternalId ? [] : ids) {
-          await processSuggestionJob({ db: db as unknown as Db }, { rawEventId, teamId: TEAM }, io);
+          await processSuggestionJob(suggestionDeps(db as unknown as Db, io), {
+            rawEventId,
+            teamId: TEAM,
+          });
         }
         stages.push('events-dispatched');
         // Drain the worker's real scheduled review, advancing only the synthetic quiet window.
@@ -223,14 +236,13 @@ export async function createSuggestionHarness(
             .update(conversationReviews)
             .set({ quietUntil: new Date('2020-01-01') })
             .where(eq(conversationReviews.id, job.conversationReviewId));
-          await processSuggestionJob({ db: db as unknown as Db }, job, io);
-          if (row.replay) await processSuggestionJob({ db: db as unknown as Db }, job, io);
+          await processSuggestionJob(suggestionDeps(db as unknown as Db, io), job);
+          if (row.replay) await processSuggestionJob(suggestionDeps(db as unknown as Db, io), job);
         } else if (row.replay && !row.githubJobExternalId) {
-          await processSuggestionJob(
-            { db: db as unknown as Db },
-            { rawEventId: anchor, teamId: TEAM },
-            io,
-          );
+          await processSuggestionJob(suggestionDeps(db as unknown as Db, io), {
+            rawEventId: anchor,
+            teamId: TEAM,
+          });
         }
         stages.push('worker-returned');
       } catch (error) {

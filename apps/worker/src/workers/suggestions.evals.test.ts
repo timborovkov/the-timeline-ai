@@ -8,8 +8,10 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
+import { eachTaskCategory } from '#src/test/task-categories.js';
 import { COMMUNICATION_AUDIT_VERSION } from '#src/workers/communication-audit.js';
 import { COMMUNICATION_POLICY_VERSION } from '#src/workers/communication-policy.js';
+import { suggestionDeps } from '#src/workers/suggestions/deps.js';
 import { processSuggestionJob } from '#src/workers/suggestions.js';
 // Background proposal evals exercise the worker path that turns captured
 // conversations into approval-queue proposals. Success means the review window
@@ -181,9 +183,15 @@ describe('background proposal evals', () => {
     });
 
     await processSuggestionJob(
-      { db: db as unknown as Db },
+      suggestionDeps(db as unknown as Db, {
+        getEnv: env,
+        models: {
+          chat: chatStructured,
+          classifyTasks: eachTaskCategory(classifyTaskCategory),
+          modelId: MODEL_ID,
+        },
+      }),
       { scope: 'conversation_review', conversationReviewId: REVIEW_ID, teamId: TEAM_ID },
-      { getEnv: env, chatStructured, classifyTaskCategory, modelId: MODEL_ID },
     );
 
     expect(chatStructured).toHaveBeenCalledTimes(2);

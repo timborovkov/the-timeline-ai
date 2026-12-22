@@ -10,6 +10,7 @@ import { handleUpdate, type TelegramApi } from '@timeline/shared/telegram';
 import { controlledCommunicationAudit } from '../apps/worker/src/test/communication-audit.js';
 import { processEmbedJob } from '../apps/worker/src/workers/embed.js';
 import { processSuggestionJob } from '../apps/worker/src/workers/suggestions.js';
+import { suggestionDeps } from '../apps/worker/src/workers/suggestions/deps.js';
 import { processTranscribeJob } from '../apps/worker/src/workers/transcribe.js';
 import { newSignedInPage, signIn, signInFromCurrentPage, waitForPost } from './helpers.js';
 import { E2E_PREFIX, e2eOtherTeam, e2eSeedEvents, e2eTeam, e2eUsers } from './test-data.js';
@@ -285,39 +286,40 @@ async function processCapturedSuggestion(
 
   const taskTitle = commitmentTaskTitle(text);
   await processSuggestionJob(
-    { db },
-    { rawEventId, teamId: e2eTeam.id },
-    {
+    suggestionDeps(db, {
       getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
-      chatStructured: async () =>
-        ({
-          object: {
-            bundles: [
-              {
-                title: `Commitment: ${taskTitle}`,
-                summary: text,
-                reason: 'A captured note contains a clear commitment.',
-                confidence: 'medium',
-                quote: text,
-                items: [
-                  {
-                    operation: 'create',
-                    targetKind: 'task',
-                    title: taskTitle,
-                    proposedPayload: {
-                      canonicalName: taskTitle,
-                      ...taskPayload,
+      models: {
+        chat: async () =>
+          ({
+            object: {
+              bundles: [
+                {
+                  title: `Commitment: ${taskTitle}`,
+                  summary: text,
+                  reason: 'A captured note contains a clear commitment.',
+                  confidence: 'medium',
+                  quote: text,
+                  items: [
+                    {
+                      operation: 'create',
+                      targetKind: 'task',
+                      title: taskTitle,
+                      proposedPayload: {
+                        canonicalName: taskTitle,
+                        ...taskPayload,
+                      },
                     },
-                  },
-                ],
-              },
-            ],
-          },
-          model: 'e2e-suggestion-model',
-        }) as never,
-      auditCommunication: controlledCommunicationAudit,
-      modelId: 'e2e-suggestion-model',
-    },
+                  ],
+                },
+              ],
+            },
+            model: 'e2e-suggestion-model',
+          }) as never,
+        audit: controlledCommunicationAudit,
+        modelId: 'e2e-suggestion-model',
+      },
+    }),
+    { rawEventId, teamId: e2eTeam.id },
   );
   return rawEventId;
 }
@@ -331,37 +333,38 @@ async function processObjectUpdateSuggestion(input: {
   const db = getDb();
   const rawEventId = await waitForRawEventIdByText(input.text);
   await processSuggestionJob(
-    { db },
-    { rawEventId, teamId: e2eTeam.id },
-    {
+    suggestionDeps(db, {
       getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
-      chatStructured: async () =>
-        ({
-          object: {
-            bundles: [
-              {
-                title: `Object update: ${input.title}`,
-                summary: input.text,
-                reason: 'The source event describes a change to an existing object.',
-                confidence: 'high',
-                quote: input.text,
-                items: [
-                  {
-                    operation: 'update',
-                    targetKind: 'object',
-                    targetId: input.targetId,
-                    title: input.title,
-                    proposedPayload: input.proposedPayload,
-                  },
-                ],
-              },
-            ],
-          },
-          model: 'e2e-object-update',
-        }) as never,
-      auditCommunication: controlledCommunicationAudit,
-      modelId: 'e2e-object-update-model',
-    },
+      models: {
+        chat: async () =>
+          ({
+            object: {
+              bundles: [
+                {
+                  title: `Object update: ${input.title}`,
+                  summary: input.text,
+                  reason: 'The source event describes a change to an existing object.',
+                  confidence: 'high',
+                  quote: input.text,
+                  items: [
+                    {
+                      operation: 'update',
+                      targetKind: 'object',
+                      targetId: input.targetId,
+                      title: input.title,
+                      proposedPayload: input.proposedPayload,
+                    },
+                  ],
+                },
+              ],
+            },
+            model: 'e2e-object-update',
+          }) as never,
+        audit: controlledCommunicationAudit,
+        modelId: 'e2e-object-update-model',
+      },
+    }),
+    { rawEventId, teamId: e2eTeam.id },
   );
   return rawEventId;
 }
@@ -445,18 +448,21 @@ async function processTelegramVoiceSuggestion(transcript: string): Promise<strin
     },
   });
   await processSuggestionJob(
-    { db },
-    { rawEventId: job.rawEventId, teamId: e2eTeam.id },
-    {
+    suggestionDeps(db, {
       getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
-      chatStructured: async () => ({ object: { bundles: [] }, model: 'e2e' }) as never,
-      auditCommunication: controlledCommunicationAudit,
-      enqueueSuggestionJob: async (input) => {
-        scheduledSuggestionJobs.push(input);
-        return undefined as never;
+      models: {
+        chat: async () => ({ object: { bundles: [] }, model: 'e2e' }) as never,
+        audit: controlledCommunicationAudit,
+        modelId: 'e2e-telegram-suggestion-model',
       },
-      modelId: 'e2e-telegram-suggestion-model',
-    },
+      queue: {
+        enqueue: async (input) => {
+          scheduledSuggestionJobs.push(input);
+          return undefined as never;
+        },
+      },
+    }),
+    { rawEventId: job.rawEventId, teamId: e2eTeam.id },
   );
   const conversationJob = scheduledSuggestionJobs.find(
     (
@@ -480,38 +486,43 @@ async function processTelegramVoiceSuggestion(transcript: string): Promise<strin
     WHERE id = ${conversationJob.conversationReviewId}
   `;
   const taskTitle = commitmentTaskTitle(transcript);
-  await processSuggestionJob({ db }, conversationJob, {
-    getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
-    chatStructured: async () =>
-      ({
-        object: {
-          bundles: [
-            {
-              title: `Commitment: ${taskTitle}`,
-              summary: transcript,
-              reason: 'A Telegram voice note contains a clear commitment.',
-              confidence: 'medium',
-              quote: transcript,
-              items: [
+  await processSuggestionJob(
+    suggestionDeps(db, {
+      getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
+      models: {
+        chat: async () =>
+          ({
+            object: {
+              bundles: [
                 {
-                  operation: 'create',
-                  targetKind: 'task',
-                  title: taskTitle,
-                  proposedPayload: {
-                    canonicalName: taskTitle,
-                    metadata: { extracted_from_telegram_voice_e2e: true },
-                  },
+                  title: `Commitment: ${taskTitle}`,
+                  summary: transcript,
+                  reason: 'A Telegram voice note contains a clear commitment.',
+                  confidence: 'medium',
+                  quote: transcript,
+                  items: [
+                    {
+                      operation: 'create',
+                      targetKind: 'task',
+                      title: taskTitle,
+                      proposedPayload: {
+                        canonicalName: taskTitle,
+                        metadata: { extracted_from_telegram_voice_e2e: true },
+                      },
+                    },
+                  ],
                 },
               ],
             },
-          ],
-        },
-        model: 'e2e-telegram-conversation-review',
-      }) as never,
-    auditCommunication: controlledCommunicationAudit,
-    enqueueSuggestionJob: async () => undefined as never,
-    modelId: 'e2e-telegram-conversation-review-model',
-  });
+            model: 'e2e-telegram-conversation-review',
+          }) as never,
+        audit: controlledCommunicationAudit,
+        modelId: 'e2e-telegram-conversation-review-model',
+      },
+      queue: { enqueue: async () => undefined as never },
+    }),
+    conversationJob,
+  );
   return job.rawEventId;
 }
 

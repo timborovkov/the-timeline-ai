@@ -14,7 +14,7 @@ import {
   factEntities,
 } from '@timeline/db';
 import type { llm } from '@timeline/shared';
-import { withTeam, getEnv, suggestions } from '@timeline/shared';
+import { withTeam, getEnv, type queue, suggestions } from '@timeline/shared';
 import { runWithBillingContext } from '@timeline/shared/billing';
 import { resetEnvForTests } from '@timeline/shared/env';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
@@ -25,14 +25,26 @@ import type { z } from 'zod';
 import { controlledCommunicationAudit } from '#src/test/communication-audit.js';
 import { citeEvidencePackRows } from '#src/test/evidence-pack-citations.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
+import { type SuggestionDepOverrides, suggestionDeps } from '#src/workers/suggestions/deps.js';
 import { processSuggestionJob as processRealSuggestionJob } from '#src/workers/suggestions.js';
 
 // Draft fixtures that do not cite answer like a model citing the pack rows they quote.
-const processSuggestionJob = (...[deps, data, io]: Parameters<typeof processRealSuggestionJob>) =>
+const processSuggestionJob = (
+  { db }: { db: Db },
+  data: queue.SuggestionJobData,
+  overrides: SuggestionDepOverrides = {},
+) =>
   processRealSuggestionJob(
-    deps,
+    suggestionDeps(
+      db,
+      overrides.models?.chat
+        ? {
+            ...overrides,
+            models: { ...overrides.models, chat: citeEvidencePackRows(overrides.models.chat) },
+          }
+        : overrides,
+    ),
     data,
-    io?.chatStructured ? { ...io, chatStructured: citeEvidencePackRows(io.chatStructured) } : io,
   );
 
 // Real migrated persistence verifies pagination, evidence lifetime and destructive reset isolation.
@@ -276,10 +288,8 @@ describe('engine persistence contracts', () => {
       });
     const data = { scope: 'document' as const, teamId, documentVersionId: fixture.version.id };
     const io = {
-      chatStructured: chat,
-      auditCommunication: controlledCommunicationAudit,
       getEnv: () => getEnv(),
-      modelId: 'fixture',
+      models: { chat, audit: controlledCommunicationAudit, modelId: 'fixture' },
     };
     await processSuggestionJob({ db }, data, io);
     expect(
@@ -423,11 +433,7 @@ describe('engine persistence contracts', () => {
     await processSuggestionJob(
       { db },
       { teamId, rawEventId: required(event).id },
-      {
-        chatStructured: chat,
-        auditCommunication: controlledCommunicationAudit,
-        modelId: 'fixture',
-      },
+      { models: { chat, audit: controlledCommunicationAudit, modelId: 'fixture' } },
     );
     const items = (await scope().suggestions.listPendingSuggestions()).flatMap(
       (bundle) => bundle.items,
@@ -557,11 +563,7 @@ describe('engine persistence contracts', () => {
     await processSuggestionJob(
       { db },
       { teamId, rawEventId: required(event).id },
-      {
-        chatStructured: chat,
-        auditCommunication: controlledCommunicationAudit,
-        modelId: 'fixture',
-      },
+      { models: { chat, audit: controlledCommunicationAudit, modelId: 'fixture' } },
     );
     const proposals = (await scope().suggestions.listPendingSuggestions()).flatMap(
       (bundle) => bundle.items,
@@ -733,11 +735,7 @@ describe('engine persistence contracts', () => {
         }),
       });
     };
-    const io = {
-      chatStructured: chat,
-      auditCommunication: controlledCommunicationAudit,
-      modelId: 'fixture',
-    };
+    const io = { models: { chat, audit: controlledCommunicationAudit, modelId: 'fixture' } };
     await processSuggestionJob(
       { db },
       { scope: 'object_cleanup', teamId, objectId: required(task).id },
@@ -795,7 +793,7 @@ describe('engine persistence contracts', () => {
     await processSuggestionJob(
       { db },
       { scope: 'object_cleanup', teamId },
-      { chatStructured: model },
+      { models: { chat: model } },
     );
     const items = await db.select().from(agentSuggestionItems);
     expect(items.some((item) => item.targetKind === 'object_merge')).toBe(false);
@@ -870,7 +868,7 @@ describe('engine persistence contracts', () => {
       })
       .returning();
     const data = { scope: 'document' as const, teamId, documentVersionId: fixture.version.id };
-    const io = { chatStructured: model, getEnv: () => getEnv(), modelId: 'fixture' };
+    const io = { getEnv: () => getEnv(), models: { chat: model, modelId: 'fixture' } };
     await processSuggestionJob({ db }, data, io);
     await processSuggestionJob({ db }, data, io);
     const bundles = await db.select().from(agentSuggestions);
@@ -926,7 +924,7 @@ describe('engine persistence contracts', () => {
       expect(input.prompt).not.toContain('Private upload metadata');
       return model(input);
     };
-    const io = { chatStructured: checkedModel, getEnv: () => getEnv(), modelId: 'fixture' };
+    const io = { getEnv: () => getEnv(), models: { chat: checkedModel, modelId: 'fixture' } };
     // No public sharing evidence yet: do not permanently complete a skipped run.
     const failure = await processSuggestionJob({ db }, data, io).then(
       () => null,
@@ -982,7 +980,7 @@ describe('engine persistence contracts', () => {
     const error = await processSuggestionJob(
       { db },
       { scope: 'document', teamId, documentVersionId: fixture.version.id },
-      { chatStructured: stealingModel },
+      { models: { chat: stealingModel } },
     ).then(
       () => null,
       (failure: unknown) => failure,
@@ -1011,7 +1009,7 @@ describe('engine persistence contracts', () => {
     const error = await processSuggestionJob(
       { db },
       { scope: 'document', teamId, documentVersionId: fixture.version.id },
-      { chatStructured: changingModel },
+      { models: { chat: changingModel } },
     ).then(
       () => null,
       (failure: unknown) => failure,
@@ -1025,7 +1023,7 @@ describe('engine persistence contracts', () => {
     await processSuggestionJob(
       { db },
       { scope: 'document', teamId, documentVersionId: fixture.version.id },
-      { chatStructured: model },
+      { models: { chat: model } },
     );
     expect(await db.select().from(engineMaintenanceRuns)).toHaveLength(0);
   });
