@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { drizzle } from 'drizzle-orm/pglite';
 import type { ZodType } from 'zod';
 
+import { retrieveWorkspaceContext } from '#src/agent/retrieval.js';
 import type { ChatStructuredInput, ChatStructuredResult } from '#src/llm/chat.js';
 import type { EmbedResult } from '#src/llm/embed.js';
 import type { SearchHit, SearchOpts } from '#src/qdrant/client.js';
@@ -700,6 +701,24 @@ describe('withTeam timeline semantic search', () => {
         snippet: 'Acme renewal needs pricing by Friday.',
       }),
     ]);
+  });
+
+  it('embeds a workspace retrieval query once across the sources it searches', async () => {
+    const scope = scopeFor(OWNER);
+    const result = await retrieveWorkspaceContext(scope, {
+      query: 'Acme proposal',
+      includeDocuments: true,
+    });
+
+    expect(result.queriedDocuments).toBe(true);
+    expect(qdrantCalls.map((call) => call.opts.sourceKind)).toEqual(
+      expect.arrayContaining(['doc_chunk']),
+    );
+    expect(qdrantCalls.length).toBeGreaterThan(1);
+    expect(embeddedTexts).toEqual(['Acme proposal']);
+
+    await scopeFor(OWNER).timeline.searchEvents({ query: 'Acme proposal' });
+    expect(embeddedTexts).toEqual(['Acme proposal', 'Acme proposal']);
   });
 
   it('includes connected-tool integration events in default timeline search', async () => {

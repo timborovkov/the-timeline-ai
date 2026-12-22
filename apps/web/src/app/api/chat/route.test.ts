@@ -41,6 +41,7 @@ const fakes = vi.hoisted(() => ({
   fakeStreamChat: vi.fn(),
   fakePersistChatTurn: vi.fn(),
   fakeChatTurnRevision: vi.fn(),
+  fakeLatestChatMemorySummary: vi.fn(),
   fakeClaimChatApprovals: vi.fn(),
   fakeStartChatApprovalStep: vi.fn(),
   fakeFinishChatApprovalStep: vi.fn(),
@@ -105,6 +106,7 @@ await vi.mock(
       objects: {
         persistChatTurn: fakes.fakePersistChatTurn,
         chatTurnRevision: fakes.fakeChatTurnRevision,
+        latestChatMemorySummary: fakes.fakeLatestChatMemorySummary,
         claimChatApprovals: fakes.fakeClaimChatApprovals,
         startChatApprovalStep: fakes.fakeStartChatApprovalStep,
         finishChatApprovalStep: fakes.fakeFinishChatApprovalStep,
@@ -254,6 +256,13 @@ let capturedUiEnd:
       isAborted: boolean;
     }) => Promise<void>)
   | null = null;
+const CHAT_MEMORY_SUMMARY = {
+  summary: 'Earlier the user asked about the launch.',
+  coversThroughMessageId: 'm-earlier',
+  model: 'summarizer',
+  promptVersion: 'chat-memory-v1',
+};
+
 async function finishUi(text = 'Answer', parts: unknown[] = [], isContinuation = false) {
   await capturedUiEnd?.({
     responseMessage: {
@@ -402,7 +411,7 @@ beforeEach(() => {
   fakes.fakeResolveAgentModelId.mockReturnValue('agent-model');
   fakes.fakeBuildOpenRouterLanguageModel.mockReturnValue({ model: 'summarizer' });
   fakes.fakeCompressMessagesForContext.mockResolvedValue({
-    compressed: false,
+    newSummary: null,
     messages: [{ role: 'user', content: 'What happened?' }],
     openRouterUsd: 0,
   });
@@ -423,6 +432,7 @@ beforeEach(() => {
   );
   fakes.fakePersistChatTurn.mockResolvedValue('saved');
   fakes.fakeChatTurnRevision.mockResolvedValue(null);
+  fakes.fakeLatestChatMemorySummary.mockResolvedValue(null);
   fakes.fakeClaimChatApprovals.mockRejectedValue(new Error('Approval no longer available'));
   capturedSaveChunks = [];
   fakes.fakeCreateUIMessageStream.mockImplementation(
@@ -1738,9 +1748,33 @@ describe('POST /api/chat', () => {
     expect(releaseBillingReservation).not.toHaveBeenCalled();
   });
 
+  it('resumes from the session memory summary and saves the one it replaces', async () => {
+    const stored = { ...CHAT_MEMORY_SUMMARY, coversThroughMessageId: 'm-older' };
+    fakes.fakeLatestChatMemorySummary.mockResolvedValueOnce(stored);
+    fakes.fakeCompressMessagesForContext.mockResolvedValueOnce({
+      newSummary: CHAT_MEMORY_SUMMARY,
+      messages: [{ role: 'user', content: 'What happened?' }],
+      openRouterUsd: 0.02,
+    });
+
+    const response = await POST(request(validBody({ sessionId: SESSION_ID })));
+    expect(response.status).toBe(200);
+    expect(fakes.fakeLatestChatMemorySummary).toHaveBeenCalledWith(SESSION_ID);
+    expect(fakes.fakeCompressMessagesForContext).toHaveBeenCalledWith(
+      matchingObject({ storedSummary: stored }),
+    );
+    await finishUi();
+    expect(fakes.fakePersistChatTurn).toHaveBeenCalledWith(
+      SESSION_ID,
+      matchingObject({
+        metadata: matchingObject({ memory_summary: CHAT_MEMORY_SUMMARY }),
+      }),
+    );
+  });
+
   it('settles completed compression usage when the answer stream fails', async () => {
     fakes.fakeCompressMessagesForContext.mockResolvedValueOnce({
-      compressed: true,
+      newSummary: CHAT_MEMORY_SUMMARY,
       messages: [{ role: 'user', content: 'What happened?' }],
       openRouterUsd: 0.02,
     });
@@ -1777,7 +1811,7 @@ describe('POST /api/chat', () => {
 
   it('settles completed tool-round usage when a later model step errors', async () => {
     fakes.fakeCompressMessagesForContext.mockResolvedValueOnce({
-      compressed: true,
+      newSummary: CHAT_MEMORY_SUMMARY,
       messages: [{ role: 'user', content: 'What happened?' }],
       openRouterUsd: 0.02,
     });

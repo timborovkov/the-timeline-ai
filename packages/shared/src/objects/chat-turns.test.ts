@@ -192,6 +192,41 @@ describe('chat turn persistence and approval claims', () => {
       approval: { approved: false },
     });
   });
+  it('returns the newest saved memory summary only to the session owner', async () => {
+    const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
+    const session = await scope.createChatSession();
+    expect(await scope.latestChatMemorySummary(session.id)).toBeNull();
+    const answer = (id: string): UIMessage => ({
+      id,
+      role: 'assistant',
+      parts: [{ type: 'text', text: 'Noted.' }],
+    });
+    await scope.persistChatTurn(session.id, {
+      userMessage: user,
+      assistantMessage: answer('first-answer'),
+      metadata: { memory_summary: { summary: 'older', coversThroughMessageId: 'a' } },
+    });
+    await scope.persistChatTurn(session.id, {
+      userMessage: { ...user, id: 'second-user' },
+      assistantMessage: answer('second-answer'),
+      metadata: { memory_summary: { summary: 'newer', coversThroughMessageId: 'b' } },
+    });
+    await scope.persistChatTurn(session.id, {
+      userMessage: { ...user, id: 'third-user' },
+      assistantMessage: answer('third-answer'),
+    });
+
+    expect(await scope.latestChatMemorySummary(session.id)).toEqual({
+      summary: 'newer',
+      coversThroughMessageId: 'b',
+    });
+    expect(
+      await withTeam(db, TEAM_A, USER_MEMBER).objects.latestChatMemorySummary(session.id),
+    ).toBeNull();
+    await expect(
+      withTeam(db, TEAM_B, USER_OTHER_TEAM).objects.latestChatMemorySummary(session.id),
+    ).resolves.toBeNull();
+  });
   it('rejects approvals superseded by a newer turn', async () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const session = await scope.createChatSession();
