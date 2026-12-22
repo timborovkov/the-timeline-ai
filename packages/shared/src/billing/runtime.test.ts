@@ -1442,7 +1442,7 @@ describe('billing runtime', () => {
     admittedCap,
     includedCents = 50,
     settledCap = 500,
-    openRouterUsd = 1,
+    openRouterUsd = 2,
     chargeCents = 400,
     invoiceCents = admittedCap,
   } of [
@@ -1453,7 +1453,7 @@ describe('billing runtime', () => {
       admittedCap: 1000,
       includedCents: 0,
       settledCap: 1000,
-      openRouterUsd: 0.125,
+      openRouterUsd: 0.25,
       chargeCents: 50,
       invoiceCents: 50,
     },
@@ -1570,7 +1570,7 @@ describe('billing runtime', () => {
         { db, teamId: TEAM_ID, userId: USER_ID, operationClass: 'embedding' },
         () =>
           withAiMetering({ stage: 'test.call', operationId }, () =>
-            Promise.reject(Object.assign(new Error('provider failed'), { openRouterUsd: 4 })),
+            Promise.reject(Object.assign(new Error('provider failed'), { openRouterUsd: 8 })),
           ),
       ),
     ).rejects.toThrow('provider failed');
@@ -1666,7 +1666,7 @@ describe('billing runtime', () => {
             withAiMetering({ stage: 'test.call', operationClass: 'embedding', operationId }, () => {
               calls++;
               return Promise.reject(
-                Object.assign(new Error('provider failed'), { openRouterUsd: 2 }),
+                Object.assign(new Error('provider failed'), { openRouterUsd: 4 }),
               );
             }),
           { operationId },
@@ -2167,7 +2167,7 @@ describe('billing runtime', () => {
       await billing.patchReservationMetadata(operationId, {
         provider_completed: true,
         worker_settlement_pending: true,
-        openrouter_usd: 2,
+        openrouter_usd: 4,
       });
       await db
         .update(teamBillingAccounts)

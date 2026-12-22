@@ -37,7 +37,7 @@ export interface PlanCommercial {
 /** Native overage rates (paid self-serve). Free hard-stops at allowances. */
 export const OVERAGE_RATES = {
   /** Customer AI charge = provider EUR cost × multiplier (after FX). */
-  aiCustomerMultiplier: 4,
+  aiCustomerMultiplier: 2,
   recallCentsPerMinute: 3,
   emailCentsPerThousandUnits: 250,
   storageCentsPerGbMonth: 25,
@@ -263,8 +263,8 @@ function parseAmountToCents(raw: string, unit: 'euro' | 'dollar'): number {
 
 /**
  * Convert OpenRouter `usage.cost` (USD, already includes the OpenRouter fee)
- * into Timeline customer AI charge euro cents: FX then ×4. Do not apply an
- * extra OpenRouter markup on top of `usage.cost`.
+ * into Timeline customer AI charge euro cents: FX, then `aiCustomerMultiplier`.
+ * Do not apply an extra OpenRouter markup on top of `usage.cost`.
  */
 export function customerAiChargeCentsFromOpenRouterUsd(providerUsd: number): {
   providerCostCents: number;

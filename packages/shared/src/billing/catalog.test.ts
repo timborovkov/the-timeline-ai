@@ -88,7 +88,7 @@ describe('billing catalog', () => {
     expect(formatStorageGb(1)).toBe('1 GB');
     expect(formatStorageGb(25)).toBe('25 GB');
     expect(acceptedSourcesChargeCents(2_000)).toBe(100);
-    expect(OVERAGE_RATES.aiCustomerMultiplier).toBe(4);
+    expect(OVERAGE_RATES.aiCustomerMultiplier).toBe(2);
     expect(formatEuroFromCents(4_900)).toMatch(/€/);
     expect(usdCentsFromEurCents(368)).toBe(400);
     expect(eurCentsFromUsdCents(400)).toBe(368);
@@ -97,7 +97,7 @@ describe('billing catalog', () => {
   it('converts OpenRouter USD cost into customer AI charge cents', () => {
     const { providerCostCents, customerChargeCents } = customerAiChargeCentsFromOpenRouterUsd(1);
     expect(providerCostCents).toBe(92);
-    expect(customerChargeCents).toBe(368);
+    expect(customerChargeCents).toBe(184);
     expect(polarEventNameForMeter('ai')).toBe('timeline_ai_eur_cents');
     expect(polarEventNameForMeter('member_days')).toBe('timeline_extra_member_days');
   });
