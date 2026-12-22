@@ -74,7 +74,6 @@ export function quoteOccursIn(sourceText: string, quote: string): boolean {
 
 /** The payload fields each claim kind supports. A change to a listed field needs its claim. */
 const CLAIMED_FIELDS = {
-  assignee: ['assigneeUserId', 'assigneeName', 'ownerUserId', 'ownerName'],
   canonicalName: ['canonicalName'],
   dueAt: ['dueAt'],
   plannedDate: ['plannedDate'],
@@ -83,6 +82,12 @@ const CLAIMED_FIELDS = {
   status: ['status'],
 } as const satisfies Partial<Record<GroundingClaim['field'], readonly string[]>>;
 type ClaimedField = keyof typeof CLAIMED_FIELDS;
+/** An `assignee` claim names a person, so each role is checked against that person. */
+const PERSON_ROLES = {
+  assignee: ['assigneeUserId', 'assigneeName'],
+  owner: ['ownerUserId', 'ownerName'],
+} as const;
+type PersonRole = keyof typeof PERSON_ROLES;
 const RELATIONSHIP_CLAIMS = new Set<GroundingClaim['field']>([
   'relationship',
   'customer',
@@ -112,7 +117,7 @@ export function prepareProposalGrounding(input: {
   conversation: ConversationEvidence | null;
   pack: SourceEvidencePack;
   hubs: readonly { id: string; type: string; name: string }[];
-  memberIds: ReadonlySet<string>;
+  members: readonly { userId: string; name: string | null }[];
 }): ProposalGrounding {
   const { row, text, conversation } = input;
   const sources = new Map<string, { text: string; occurredAt: Date }>();
@@ -125,21 +130,38 @@ export function prepareProposalGrounding(input: {
     const source = sources.get(rawEventId);
     return source !== undefined && quoteOccursIn(source.text, quote);
   };
-  // A claim naming one listed member or project cannot support a payload that names another.
-  const namesAnother = (claim: GroundingClaim, payload: Record<string, unknown>) => {
-    if (!claim.value) return false;
-    const listed =
-      claim.field === 'assignee'
-        ? input.memberIds.has(claim.value)
-        : claim.field === 'project' &&
-          input.hubs.some((hub) => hub.id === claim.value && hub.type === 'project');
-    if (!listed) return false;
-    const named = (
-      claim.field === 'assignee'
-        ? [payload.assigneeUserId, payload.ownerUserId]
-        : [payload.parentObjectId]
-    ).filter((id) => typeof id === 'string');
-    return named.length > 0 && !named.includes(claim.value);
+  // A claim naming one listed project cannot support a payload that names another.
+  const namesAnother = (claim: GroundingClaim, payload: Record<string, unknown>) =>
+    claim.field === 'project' &&
+    typeof payload.parentObjectId === 'string' &&
+    payload.parentObjectId !== claim.value &&
+    input.hubs.some((hub) => hub.id === claim.value && hub.type === 'project');
+  const memberNames = new Map(
+    input.members.map((member) => [member.userId, (member.name ?? '').trim().toLowerCase()]),
+  );
+  /** The claim that supports this role's value: one person's claim never covers the other role. */
+  const roleClaim = (
+    supported: GroundingClaim[],
+    payload: Record<string, unknown>,
+    role: PersonRole,
+  ) => {
+    const values = PERSON_ROLES[role].map((key) => payload[key]);
+    const stated = values.filter((value) => typeof value === 'string');
+    const other = role === 'owner' ? 'assignee' : 'owner';
+    const onlyRole = PERSON_ROLES[other].every((key) => payload[key] === undefined);
+    return supported.find((claim) => {
+      if (claim.field !== 'assignee') return false;
+      const name = claim.value === undefined ? undefined : memberNames.get(claim.value);
+      if (name === undefined) return onlyRole;
+      // Clearing both roles on one person's withdrawal would also clear the other person.
+      if (!stated.length) return onlyRole;
+      return stated.every(
+        (value) =>
+          value === claim.value ||
+          name === value.trim().toLowerCase() ||
+          name.split(/\s+/u).includes(value.trim().toLowerCase()),
+      );
+    });
   };
   const verifiedClaims = (item: SuggestionItemOutput) =>
     (item.grounding ?? []).filter(
@@ -188,10 +210,21 @@ export function prepareProposalGrounding(input: {
           const { grounding: _grounding, ...payload } = item.proposedPayload;
           const target = objects.find((object) => object.id === item.targetId);
           if (item.targetKind === 'object_relationship') {
-            const evidence = supported.filter((claim) => RELATIONSHIP_CLAIMS.has(claim.field));
-            if (!evidence.length) return [];
             const fromName = nameOf(bundle, 'from', payload);
             const toName = nameOf(bundle, 'to', payload);
+            // A claim naming one listed record supports only a link that ends at it.
+            const evidence = supported.filter((claim) => {
+              if (!RELATIONSHIP_CLAIMS.has(claim.field)) return false;
+              const named =
+                input.hubs.find((hub) => hub.id === claim.value)?.name ??
+                objects.find((object) => object.id === claim.value)?.canonicalName;
+              return (
+                named === undefined ||
+                [payload.fromEntityId, payload.toEntityId].includes(claim.value) ||
+                [fromName, toName].some((end) => end?.toLowerCase() === named.toLowerCase())
+              );
+            });
+            if (!evidence.length) return [];
             if (item.auditId && fromName && toName)
               claims.relationships.set(item.auditId, {
                 rawEventIds: [...new Set(evidence.map((claim) => claim.rawEventId))],
@@ -213,9 +246,10 @@ export function prepareProposalGrounding(input: {
           if (
             workCreate &&
             assignee?.value &&
-            input.memberIds.has(assignee.value) &&
-            payload.assigneeUserId === undefined &&
-            payload.assigneeName === undefined
+            memberNames.has(assignee.value) &&
+            Object.values(PERSON_ROLES)
+              .flat()
+              .every((key) => payload[key] === undefined)
           )
             payload.assigneeUserId = assignee.value;
           const project = has('project');
@@ -227,6 +261,15 @@ export function prepareProposalGrounding(input: {
             payload.createProjectName === undefined
           )
             payload.parentObjectId = project.value;
+          const roles = {
+            assignee: roleClaim(supported, payload, 'assignee'),
+            owner: roleClaim(supported, payload, 'owner'),
+          };
+          for (const role of ['assignee', 'owner'] as const)
+            if (!roles[role])
+              for (const key of PERSON_ROLES[role])
+                if (payload[key] !== null || item.operation !== 'create')
+                  Reflect.deleteProperty(payload, key);
           for (const [field, keys] of Object.entries(CLAIMED_FIELDS) as [
             ClaimedField,
             readonly string[],
@@ -289,7 +332,7 @@ export function prepareProposalGrounding(input: {
               {};
             for (const field of maintainedRecordFields(type)) {
               if (field === 'canonicalName' && item.operation === 'create') continue;
-              const claim = has(field === 'assigneeUserId' ? 'assignee' : field);
+              const claim = field === 'assigneeUserId' ? roles.assignee : has(field);
               const evidence = claim && verified(claim, payload[field]);
               if (evidence && payload[field] !== undefined) fieldClaims[field] = evidence;
             }

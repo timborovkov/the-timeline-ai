@@ -17,12 +17,19 @@ const ACME = '33333333-3333-4333-8333-333333333333';
 const TASK = '44444444-4444-4444-8444-444444444444';
 const ALICE = '55555555-5555-4555-8555-555555555555';
 const BOB = '66666666-6666-4666-8666-666666666666';
+const MEMBERS = [
+  { userId: ALICE, name: 'Alice Smith' },
+  { userId: BOB, name: 'Bob Jones' },
+];
 const ANCHOR_AT = new Date('2026-06-02T09:00:00Z');
 const EARLIER_AT = new Date('2026-06-01T09:00:00Z');
 const ANCHOR_TEXT = 'Bob will send the Acme renewal quote by Friday. Acme is our customer.';
 const EARLIER_TEXT = 'Could someone maybe look at the onboarding deck at some point?';
 
-function grounding(objects: CleanupObjectRow[] = [], memberIds: string[] = []) {
+function grounding(
+  objects: CleanupObjectRow[] = [],
+  members: { userId: string; name: string | null }[] = [],
+) {
   const ground = prepareProposalGrounding({
     row: { id: ANCHOR, occurredAt: ANCHOR_AT } as RawEventRow,
     text: ANCHOR_TEXT,
@@ -31,7 +38,7 @@ function grounding(objects: CleanupObjectRow[] = [], memberIds: string[] = []) {
       packSources: [{ rawEventId: EARLIER, contentText: EARLIER_TEXT, occurredAt: EARLIER_AT }],
     } as unknown as SourceEvidencePack,
     hubs: [{ id: ACME, type: 'company', name: 'Acme' }],
-    memberIds: new Set(memberIds),
+    members,
   });
   return (bundles: SuggestionBundleOutput[]) => ground.ground(objects, bundles);
 }
@@ -102,7 +109,7 @@ test('a cancellation needs a verified status claim and keeps the record as cance
 test('a claim naming one member does not ground an assignment to another', () => {
   const { bundles, claims } = grounding(
     [],
-    [ALICE, BOB],
+    MEMBERS,
   )([
     bundle(
       task({
@@ -123,6 +130,66 @@ test('a claim naming one member does not ground an assignment to another', () =>
     canonicalName: 'Send the Acme renewal quote',
   });
   expect(claims.taskClaims.size).toBe(0);
+});
+
+test('one person’s claim covers only the role that names them', () => {
+  const claim = {
+    field: 'assignee' as const,
+    rawEventId: ANCHOR,
+    quote: 'Bob will send the Acme renewal quote',
+    value: BOB,
+    verdict: 'supported' as const,
+  };
+  const kept = (payload: Record<string, unknown>, update = false) =>
+    grounding(
+      [{ id: TASK, type: 'task', canonicalName: 'Quote' } as CleanupObjectRow],
+      MEMBERS,
+    )([
+      bundle(
+        task({
+          ...(update ? { operation: 'update' as const, targetId: TASK } : {}),
+          proposedPayload: payload,
+          grounding: [claim],
+        }),
+      ),
+    ]).bundles[0]?.items[0]?.proposedPayload;
+  expect(kept({ canonicalName: 'Quote', assigneeUserId: BOB, ownerUserId: ALICE })).toEqual({
+    canonicalName: 'Quote',
+    assigneeUserId: BOB,
+  });
+  expect(kept({ canonicalName: 'Quote', assigneeName: 'Alice', ownerName: 'Bob' })).toEqual({
+    canonicalName: 'Quote',
+    ownerName: 'Bob',
+  });
+  // A withdrawal naming only Bob clears one stated role, never both at once.
+  expect(kept({ ownerUserId: null }, true)).toEqual({ ownerUserId: null });
+  expect(kept({ assigneeUserId: null, ownerUserId: null }, true)).toBeUndefined();
+});
+
+test('a link needs a claim naming one of its ends', () => {
+  const link = (toEntityId: string, toName: string) =>
+    grounding([
+      { id: TASK, type: 'task', canonicalName: 'Renewal quote' },
+      { id: toEntityId, type: 'company', canonicalName: toName },
+    ] as CleanupObjectRow[])([
+      bundle(
+        task({
+          targetKind: 'object_relationship',
+          proposedPayload: { kind: 'related', fromEntityId: TASK, toEntityId },
+          grounding: [
+            {
+              field: 'customer',
+              rawEventId: ANCHOR,
+              quote: 'Acme is our customer.',
+              value: ACME,
+              verdict: 'supported',
+            },
+          ],
+        }),
+      ),
+    ]).bundles[0]?.items.length;
+  expect(link(ACME, 'Acme')).toBe(1);
+  expect(link('77777777-7777-4777-8777-777777777777', 'Globex')).toBe(0);
 });
 
 test('a change the check judged unsupported, tentative or wrong-actor is not proposed', () => {
