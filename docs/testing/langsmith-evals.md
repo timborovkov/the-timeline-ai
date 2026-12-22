@@ -165,9 +165,9 @@ The harness uses migrated disposable PGlite records, the real event dispatcher,
 conversation scheduling, proposal validation/persistence, and workspace-scoped
 pending-suggestion reads. An in-memory queue drains the scheduled review after
 advancing its synthetic quiet window. Live runs call the current extraction model
-through shared inference, including reconciliation planning. Task-category
-classification, vector retrieval and evidence-pack construction are disabled to
-isolate proposal behavior. The harness uses the application extraction policy; it does
+through shared inference, including reconciliation planning. Vector retrieval is
+disabled to isolate proposal behavior; task-category classification and
+evidence packs run as in production. The harness uses the application extraction policy; it does
 not replace the prompt with an evaluation-only prompt. Model configuration is unchanged.
 
 Success means required actions reach the visible approval queue with the expected

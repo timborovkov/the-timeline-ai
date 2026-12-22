@@ -347,7 +347,6 @@ export async function createCommunicationHarness() {
           OPENROUTER_API_KEY: 'synthetic',
         }),
         modelId: controls.modelId ?? TIMELINE_MODELS.suggestions.id,
-        evidencePackMode: 'off',
         takeIngestProcessingSlot: () => Promise.resolve({ allowed: true, retryAfterMs: 0 }),
         enqueueSuggestionJob: (job) => {
           reviews.push(job);

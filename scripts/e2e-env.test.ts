@@ -40,7 +40,6 @@ function lookupPort(container: string, port: number): string | null {
       'AUTH_SECRET',
       'OPENROUTER_API_KEY',
       'E2E_DETERMINISTIC_EMBEDDINGS',
-      'CROSS_SOURCE_EVIDENCE_MODE',
     ]),
     {
       DATABASE_URL: 'postgres://timeline:timeline_dev@localhost:55432/timeline',
@@ -52,7 +51,6 @@ function lookupPort(container: string, port: number): string | null {
       AUTH_SECRET: 'e2e-auth-secret-at-least-sixteen-characters',
       OPENROUTER_API_KEY: 'e2e-deterministic-chat',
       E2E_DETERMINISTIC_EMBEDDINGS: 'true',
-      CROSS_SOURCE_EVIDENCE_MODE: 'off',
     },
   );
   assert.equal(env.NO_COLOR, undefined);

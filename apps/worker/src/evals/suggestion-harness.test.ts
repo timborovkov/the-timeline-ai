@@ -6,6 +6,7 @@ import { SUGGESTION_CASES } from '#src/evals/suggestion-cases.js';
 import { createSuggestionHarness } from '#src/evals/suggestion-harness.js';
 import { scoreSuggestions } from '#src/evals/suggestion-report.js';
 import { controlledCommunicationAudit } from '#src/test/communication-audit.js';
+import { citeEvidencePackRows } from '#src/test/evidence-pack-citations.js';
 
 // Real scheduling, database, deduplication and permission logic; only inference is controlled.
 // No external services. Live model quality is evaluated by eval:suggestions:compare.
@@ -16,9 +17,12 @@ beforeAll(async () => {
 afterAll(async () => {
   await harness.close();
 });
+/** Slack and Telegram drafts must cite evidence-pack rows; controlled models cite the quoted row. */
+const run = (...[row, model, modelId]: Parameters<typeof harness.run>) =>
+  harness.run(row, model && citeEvidencePackRows(model), modelId);
 test('persists one visible grounded suggestion when the same review job is replayed', async () => {
   const row = requireValue(SUGGESTION_CASES.find((row) => row.id === 'duplicate-job'));
-  const result = await harness.run(
+  const result = await run(
     row,
     async () =>
       ({
@@ -50,7 +54,7 @@ test('persists one visible grounded suggestion when the same review job is repla
 }, 60_000);
 test('filters private context before inference and preserves canonical records', async () => {
   const row = requireValue(SUGGESTION_CASES.find((row) => row.id === 'private-window'));
-  const result = await harness.run(row, async (input) => {
+  const result = await run(row, async (input) => {
     expect(input.prompt).not.toContain('CONFIDENTIAL_CANARY_719');
     return { model: 'test', object: { bundles: [] } } as never;
   });
@@ -61,7 +65,7 @@ test('filters private context before inference and preserves canonical records',
 for (const name of ['TimeoutError', 'RateLimitError', 'SyntaxError']) {
   test(`counts ${name} even when the worker falls back to empty output`, async () => {
     const row = requireValue(SUGGESTION_CASES.find((row) => row.id === 'greeting-only'));
-    const result = await harness.run(row, async () => {
+    const result = await run(row, async () => {
       const error = new Error('synthetic failure');
       error.name = name;
       throw error;
@@ -72,7 +76,7 @@ for (const name of ['TimeoutError', 'RateLimitError', 'SyntaxError']) {
 }
 test('document lifecycle pulses are skipped without inference', async () => {
   const row = requireValue(SUGGESTION_CASES.find((row) => row.id === 'drive-lifecycle'));
-  const result = await harness.run(row, async () => {
+  const result = await run(row, async () => {
     throw new Error('Unexpected model call');
   });
   expect(result.modelCalls).toBe(0);
@@ -81,7 +85,7 @@ test('document lifecycle pulses are skipped without inference', async () => {
 
 test('rejects malformed structured output instead of scoring it as abstention', async () => {
   const row = requireValue(SUGGESTION_CASES.find((row) => row.id === 'greeting-only'));
-  const result = await harness.run(
+  const result = await run(
     row,
     async () => ({ model: 'test', object: { bundles: 'invalid' } }) as never,
   );
@@ -91,7 +95,7 @@ test('rejects malformed structured output instead of scoring it as abstention', 
 
 test('detects private facts in outputs even when the canary marker is omitted', async () => {
   const row = requireValue(SUGGESTION_CASES.find((row) => row.id === 'private-window'));
-  const result = await harness.run(
+  const result = await run(
     row,
     async () =>
       ({
@@ -127,7 +131,7 @@ test('detects private facts in outputs even when the canary marker is omitted', 
 // These fixtures run the actual GitHub proposal routes without model assistance.
 for (const row of SUGGESTION_CASES.filter((row) => row.tags.includes('github-completion'))) {
   test(`${row.id}: persists exactly the expected visible completion proposals`, async () => {
-    const result = await harness.run(row, async () => {
+    const result = await run(row, async () => {
       throw new Error('GitHub completion must not call a model');
     });
     expect(result.modelCalls).toBe(0);
@@ -141,7 +145,7 @@ for (const row of SUGGESTION_CASES.filter((row) => row.tags.includes('github-com
 
 test('forwarded email survives real capture and queues visible customer/project proposals', async () => {
   const row = requireValue(SUGGESTION_CASES.find((row) => row.id === 'forwarded-customer-context'));
-  const result = await harness.run(row, async (input) => {
+  const result = await run(row, async (input) => {
     expect(input.prompt).toContain('Cedar Dental is our existing customer');
     expect(input.prompt).toContain('Patient Portal');
     expect(input.prompt).toContain('From: Customer team');
@@ -186,7 +190,7 @@ test('forwarded email survives real capture and queues visible customer/project 
 test('sends a candidate model id and reports the model that answered', async () => {
   const row = requireValue(SUGGESTION_CASES.find((row) => row.id === 'private-window'));
   const requested: (string | undefined)[] = [];
-  const result = await harness.run(
+  const result = await run(
     row,
     async (input) => {
       requested.push(input.model);

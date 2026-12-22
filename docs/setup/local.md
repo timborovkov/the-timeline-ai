@@ -115,9 +115,8 @@ Open <http://localhost:3000>.
 2.  `bun run dev` runs both Next.js and the BullMQ worker (`apps/worker`) in watch mode.
 3.  Open `/app`, click **Record**, speak for a few seconds, click **Stop**, then press the form's **Post** button (the single submit handles both text and voice; add a note alongside the clip if you want). A new event lands with an audio player, your typed note when present, and a "Transcribing…" placeholder for the pending transcript.
 4.  With `OPENROUTER_API_KEY` set in `.env`, the transcript joins the note and replaces the placeholder within ~10s (page refresh required for now — no realtime pushdown yet). Without the key, the audio is still recorded and playable; the worker retries the transcribe job with exponential backoff until the key is provided and the worker restarts.
-5.  Generic ingest webhook cross-source proposal evidence defaults to `CROSS_SOURCE_EVIDENCE_MODE=off`. Use `shadow` to record content-free pack metrics without changing proposals, or `enforced` to require exact per-change citations for that adapter. Other proposal adapters remain unchanged. Restart the worker after changing the mode.
-6.  Telegram voice memos: send a voice note to the bot in a `/link`-ed DM (or bound group). The same flow runs: download → RustFS → enqueue → transcribe → backfill `content_text`.
-7.  Re-deliver the same Telegram webhook to confirm idempotency: the row's `tg_update_id` is unique, so the second insert is a no-op and no second transcribe job is enqueued.
+5.  Telegram voice memos: send a voice note to the bot in a `/link`-ed DM (or bound group). The same flow runs: download → RustFS → enqueue → transcribe → backfill `content_text`.
+6.  Re-deliver the same Telegram webhook to confirm idempotency: the row's `tg_update_id` is unique, so the second insert is a no-op and no second transcribe job is enqueued.
 
 <span id="useful-commands"></span>
 

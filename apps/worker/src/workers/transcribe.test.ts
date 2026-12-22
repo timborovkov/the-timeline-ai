@@ -554,6 +554,7 @@ describe('processTranscribeJob', () => {
                 items: [
                   {
                     grounding: [],
+                    evidenceRawEventIds: [job.rawEventId],
                     operation: 'create',
                     targetKind: 'task',
                     title: 'Schedule lead meeting',
@@ -563,6 +564,7 @@ describe('processTranscribeJob', () => {
                   },
                   {
                     grounding: [],
+                    evidenceRawEventIds: [job.rawEventId],
                     operation: 'create',
                     targetKind: 'calendar_event',
                     title: 'Schedule lead meeting',

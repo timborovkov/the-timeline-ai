@@ -200,7 +200,6 @@ export function buildE2eEnv(input: Env = process.env, options: BuildE2eEnvOption
   env.E2E_DETERMINISTIC_CHAT ??= '1';
   env.E2E_DETERMINISTIC_EMBEDDINGS ??= 'true';
   env.E2E_DETERMINISTIC_SLACK_API ??= '1';
-  env.CROSS_SOURCE_EVIDENCE_MODE ??= 'off';
   if (env.E2E_PROD_SMOKE !== '1') env.OPENROUTER_API_KEY = 'e2e-deterministic-chat';
   env.QDRANT_URL ??= qdrantPort ? localUrl(qdrantPort) : 'http://localhost:6333';
   env.QDRANT_API_KEY = env.E2E_QDRANT_API_KEY ?? 'dev_qdrant_key';

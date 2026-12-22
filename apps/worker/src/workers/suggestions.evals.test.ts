@@ -157,6 +157,7 @@ describe('background proposal evals', () => {
                           'For the Northstar rollout, I will send the Acme pricing packet by Friday.',
                       },
                     ],
+                    evidenceRawEventIds: [VISIBLE_EVENT_ID],
                     operation: 'create',
                     targetKind: 'task',
                     title: 'Send Acme pricing packet',
@@ -195,10 +196,11 @@ describe('background proposal evals', () => {
       title: 'Send Acme pricing packet',
       source: 'background',
       confidence: 'high',
+      // Pack-cited evidence quotes the whole cited row.
       evidence: [
         expect.objectContaining({
           rawEventId: VISIBLE_EVENT_ID,
-          quote: 'I will send the Acme pricing packet by Friday.',
+          quote: 'Maya: For the Northstar rollout, I will send the Acme pricing packet by Friday.',
         }),
       ],
     });
