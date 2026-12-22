@@ -60,7 +60,7 @@ export const HELP_PAGES: HelpPage[] = [
     title: 'Billing and spending limits',
     description: 'Understand Free, Team, Included usage, and payment settings.',
     related: ['capture', 'integrations'],
-    updatedAt: '2026-11-29',
+    updatedAt: '2026-12-22',
     sections: [
       {
         title: 'Choose your workspace plan',

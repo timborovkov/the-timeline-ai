@@ -12,7 +12,7 @@ describe('public pricing claims', () => {
       teamSeatPrice: '$10',
       freeIncludedUsage: '$4',
       teamIncludedUsagePerSeat: '$12',
-      aiCostMultiplierWord: 'four times',
+      aiCostMultiplierWord: 'two times',
       meetingBotPerMinute: '$0.03',
       meetingBotPerMinuteWords: 'three cents',
       sampleCaptureMinutes: 30,

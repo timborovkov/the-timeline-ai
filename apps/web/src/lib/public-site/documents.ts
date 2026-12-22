@@ -271,7 +271,7 @@ const coreDocuments = definePublicDocuments('public-core', [
     title: 'Pricing',
     description: `Free for up to ${PUBLIC_PRICING.freeMembersWord} members with no card required. Team starts at ${PUBLIC_PRICING.teamSeatPrice} per member per month in USD. Contact sales for custom Enterprise pricing.`,
     indexability: 'index',
-    dates: { modified: '2026-11-24', reviewed: '2026-11-24' },
+    dates: { modified: '2026-12-22', reviewed: '2026-12-22' },
     capability: { kind: 'current-product' },
     sitemap: { changeFrequency: 'weekly', priority: 0.9 },
     socialCard: {
