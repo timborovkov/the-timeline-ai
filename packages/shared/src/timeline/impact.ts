@@ -16,6 +16,7 @@ import { documentPresentation } from '#src/documents/presentation.js';
 import { documentVisibleToUser } from '#src/documents/visibility.js';
 import { UUID_RE } from '#src/identifiers.js';
 import { recordFromUnknown } from '#src/objects/row.js';
+import { PROPOSAL_KINDS } from '#src/suggestions/kinds/index.js';
 import type { TimelineImpactItem, TimelineImpactKind } from '#src/timeline/types.js';
 import {
   flooredVisibilityVisibleToUser,
@@ -237,17 +238,7 @@ export async function listTimelineImpactItems(
   ]);
 
   for (const row of suggestionRows) {
-    const kind: TimelineImpactKind =
-      row.targetKind === 'calendar_event'
-        ? 'calendar'
-        : row.targetKind === 'board_membership' || row.targetKind === 'board_item_update'
-          ? 'board'
-          : row.targetKind === 'identity_facet' ||
-              row.targetKind === 'object_note' ||
-              row.targetKind === 'object_relationship' ||
-              row.targetKind === 'object_merge'
-            ? 'object'
-            : row.targetKind;
+    const kind: TimelineImpactKind = PROPOSAL_KINDS[row.targetKind].surface;
     const objectMemoryTarget =
       row.targetKind === 'identity_facet' ||
       row.targetKind === 'object_note' ||

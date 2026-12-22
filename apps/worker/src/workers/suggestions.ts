@@ -43,6 +43,7 @@ import {
   principalIsActive,
 } from '@timeline/shared/platform-admin/runtime';
 import { likeMentionCondition, textMentionsAnyValue } from '@timeline/shared/sql-like';
+import { DRAFTABLE_PROPOSAL_KINDS, PROPOSAL_KINDS } from '@timeline/shared/suggestions/kinds';
 import * as taskCategories from '@timeline/shared/task-categories';
 import { UnrecoverableError, type Worker } from 'bullmq';
 import { and, count, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
@@ -137,16 +138,7 @@ export function usableRawEventIds(ids: Iterable<unknown>): string[] {
 
 const suggestionItemObjectSchema = z.object({
   operation: z.enum(['create', 'update', 'archive_or_cancel']),
-  targetKind: z.enum([
-    'task',
-    'object',
-    'calendar_event',
-    'object_note',
-    'board_membership',
-    'board_item_update',
-    'object_relationship',
-    'identity_facet',
-  ]),
+  targetKind: z.enum(DRAFTABLE_PROPOSAL_KINDS),
   targetId: z.uuid().nullable().optional(),
   title: z.string().min(1).max(200),
   description: z.string().max(500).nullable().optional(),
@@ -161,9 +153,7 @@ function refineSuggestionItemTarget(
 ): void {
   if (
     item.operation !== 'create' &&
-    (item.targetKind === 'task' ||
-      item.targetKind === 'object' ||
-      item.targetKind === 'calendar_event') &&
+    PROPOSAL_KINDS[item.targetKind].missingTarget !== null &&
     !item.targetId
   ) {
     ctx.addIssue({
@@ -473,16 +463,6 @@ function normalizeSuggestionItemPayload(
   const lifecycleType = lifecycleStatusTypeForPayload(item, payload, objectType);
   if (lifecycleType && typeof payload.status === 'string') {
     payload.status = normalizeLifecycleStatus(payload.status, lifecycleType);
-  }
-  if (
-    item.targetKind === 'object_relationship' &&
-    payload.kind === 'related' &&
-    typeof payload.fromEntityId === 'string' &&
-    typeof payload.toEntityId === 'string'
-  ) {
-    const [fromEntityId, toEntityId] = [payload.fromEntityId, payload.toEntityId].sort();
-    payload.fromEntityId = fromEntityId;
-    payload.toEntityId = toEntityId;
   }
   if (
     item.operation === 'create' &&

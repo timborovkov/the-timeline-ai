@@ -129,6 +129,12 @@ if (!values.sync) {
     '../evals/communication-report.ts',
     '../../../../packages/shared/src/suggestions/index.ts',
     '../../../../packages/shared/src/suggestions/proposal-payload.ts',
+    '../../../../packages/shared/src/suggestions/kinds/index.ts',
+    '../../../../packages/shared/src/suggestions/kinds/fields.ts',
+    '../../../../packages/shared/src/suggestions/kinds/object.ts',
+    '../../../../packages/shared/src/suggestions/kinds/calendar.ts',
+    '../../../../packages/shared/src/suggestions/kinds/memory.ts',
+    '../../../../packages/shared/src/suggestions/kinds/board.ts',
     '../../../../packages/shared/src/conversation-review/index.ts',
   ])
     implementationHash.update(await readFile(new URL(path, import.meta.url)));

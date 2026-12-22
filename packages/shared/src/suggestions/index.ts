@@ -29,16 +29,8 @@ import {
   type Db,
   teams,
 } from '@timeline/db';
-import {
-  IDENTITY_FACET_KINDS,
-  RELATIONSHIP_KINDS,
-  type RelationshipKind,
-} from '@timeline/db/contracts/object-kinds';
-import {
-  EVENT_VISIBILITIES,
-  type EventVisibility,
-  type TeamRole,
-} from '@timeline/db/contracts/workspace-access';
+import type { RelationshipKind } from '@timeline/db/contracts/object-kinds';
+import type { EventVisibility, TeamRole } from '@timeline/db/contracts/workspace-access';
 import {
   and,
   asc,
@@ -68,7 +60,6 @@ import { isBillingAdmissionError } from '#src/billing/errors.js';
 import type { BoardScope } from '#src/boards/index.js';
 import { assertBoardObjectType } from '#src/boards/qualification-policy.js';
 import { boardQualificationFacts } from '#src/boards/qualification.js';
-import { CALENDAR_AVAILABILITIES, RECURRENCE_EDIT_SCOPES } from '#src/calendar/contract.js';
 import type {
   CalendarEventWithRedaction,
   CalendarScope,
@@ -124,22 +115,38 @@ import {
   explicitArchiveRetraction,
 } from '#src/suggestions/hub-context.js';
 import { identitiesConflict, identityMatchReason } from '#src/suggestions/identity-resolution.js';
+import { boardItemUpdatePayload, boardMembershipPayload } from '#src/suggestions/kinds/board.js';
+import { calendarCreatePayload, calendarUpdatePayload } from '#src/suggestions/kinds/calendar.js';
+import { uuid } from '#src/suggestions/kinds/fields.js';
 import {
   canonicalProposalPayloadIssues,
+  isProposalTargetKind,
+  normalizeProposalPayload,
+  parseProposalPayload,
+  PROPOSAL_KINDS,
+  type ProposalOperation,
+  type ProposalTargetKind,
+} from '#src/suggestions/kinds/index.js';
+import {
+  identityFacetPayload,
+  objectNotePayload,
+  objectRelationshipPayload,
+} from '#src/suggestions/kinds/memory.js';
+import {
+  objectCreatePayload,
+  objectMergePayload,
+  objectUpdatePayload,
+} from '#src/suggestions/kinds/object.js';
+import {
   coerceMemberIdFields,
   normalizeCalendarProposalAliases,
-  normalizeProposalPayload,
 } from '#src/suggestions/proposal-payload.js';
 import {
   suggestionRejectionReason,
   type SuggestionRejectionReason,
 } from '#src/suggestions/rejection.js';
 import { ACTIONABLE_ITEM_STATUSES, type SuggestionItemStatus } from '#src/suggestions/status.js';
-import {
-  TASK_CATEGORY_TAXONOMY_VERSION,
-  taskCategorySchema,
-  type TaskCategory,
-} from '#src/task-categories/types.js';
+import { TASK_CATEGORY_TAXONOMY_VERSION, type TaskCategory } from '#src/task-categories/types.js';
 import { localDateFromInstant, localDateSpanToUtcRange } from '#src/time/index.js';
 import {
   emailSenderAddress,
@@ -185,17 +192,8 @@ export {
 type Visibility = EventVisibility;
 type SuggestionStatus = 'pending' | 'partially_resolved' | 'accepted' | 'rejected' | 'superseded';
 type ItemStatus = SuggestionItemStatus;
-type Operation = 'create' | 'update' | 'archive_or_cancel' | 'merge';
-type TargetKind =
-  | 'object'
-  | 'task'
-  | 'calendar_event'
-  | 'identity_facet'
-  | 'object_note'
-  | 'object_relationship'
-  | 'object_merge'
-  | 'board_membership'
-  | 'board_item_update';
+type Operation = ProposalOperation;
+type TargetKind = ProposalTargetKind;
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type DbOrTx = Db | DbTx;
 type ProjectionOutputTerminalStatus = 'applied' | 'rejected' | 'superseded' | 'failed';
@@ -218,17 +216,6 @@ const PROJECTABLE_OUTPUT_OPERATIONS: readonly Operation[] = [
   'update',
   'archive_or_cancel',
   'merge',
-];
-const PROJECTABLE_OUTPUT_TARGET_KINDS: readonly TargetKind[] = [
-  'object',
-  'task',
-  'calendar_event',
-  'identity_facet',
-  'object_note',
-  'object_relationship',
-  'object_merge',
-  'board_membership',
-  'board_item_update',
 ];
 
 function isCanonicalObjectNameConflict(error: unknown): boolean {
@@ -511,11 +498,7 @@ function missingRequiredTargetReason(
   item: Pick<SuggestionItemInput, 'operation' | 'targetKind' | 'targetId'>,
 ): string | null {
   if (item.operation === 'create' || item.targetId) return null;
-  if (item.targetKind === 'calendar_event') return 'The target calendar event is missing.';
-  if (item.targetKind === 'object' || item.targetKind === 'task') {
-    return 'The target workspace object is missing.';
-  }
-  return null;
+  return PROPOSAL_KINDS[item.targetKind].missingTarget;
 }
 
 export interface SuggestionEvidenceInput {
@@ -649,21 +632,6 @@ export interface DuplicatePendingApprovalReconcileResult {
 }
 
 const LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const uuid = z.string().regex(UUID_RE);
-const blankStringAsNull = <T extends z.ZodType>(schema: T) =>
-  z.preprocess((value) => {
-    if (typeof value === 'string' && value.trim() === '') return null;
-    return value;
-  }, schema);
-const blankStringAsUndefined = <T extends z.ZodType>(schema: T) =>
-  z.preprocess((value) => {
-    if (typeof value === 'string' && value.trim() === '') return undefined;
-    return value;
-  }, schema.optional());
-const localRef = z
-  .string()
-  .trim()
-  .regex(/^[a-z0-9][a-z0-9_-]{0,79}$/);
 const CALENDAR_SUBJECT_STOPWORDS = new Set([
   'and',
   'audit',
@@ -692,207 +660,11 @@ const CALENDAR_SUBJECT_STOPWORDS = new Set([
 const CALENDAR_SEMANTIC_MATCH_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const CALENDAR_MATCH_PAGE_SIZE = 200;
 
-const objectPayloadFields = {
-  aliases: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
-  status: z.string().trim().min(1).max(40).optional(),
-  stage: z.string().trim().max(40).nullable().optional(),
-  priority: z.number().int().min(1).max(4).nullable().optional(),
-  ownerUserId: blankStringAsNull(uuid.nullable()).optional(),
-  assigneeUserId: blankStringAsNull(uuid.nullable()).optional(),
-  // Inference may encode an unknown optional name as null. Unlike IDs, name
-  // hints do not represent a clear operation; treat absence consistently.
-  ownerName: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    z.string().trim().min(1).max(200).optional(),
-  ),
-  assigneeName: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    z.string().trim().min(1).max(200).optional(),
-  ),
-  dueAt: blankStringAsNull(z.iso.datetime({ offset: true }).nullable()).optional(),
-  plannedDate: z.iso.date().nullable().optional(),
-  metadata: z.record(z.string(), z.unknown()).optional(),
-};
-
-const objectCreatePayload = z.object({
-  ...objectPayloadFields,
-  type: z.string().optional(),
-  canonicalName: z.string().trim().max(200).optional(),
-  parentObjectId: blankStringAsNull(uuid.nullable()).optional(),
-  projectName: z.string().trim().min(1).max(200).optional(),
-  createProjectName: z.string().trim().min(1).max(200).optional(),
-  taskCategory: taskCategorySchema.optional(),
-  taskCategoryConfidence: z.number().min(0).max(1).optional(),
-  taskCategoryModel: z.string().trim().min(1).max(200).optional(),
-  taskCategoryMode: z.enum(['automatic', 'manual']).optional(),
-  taskCategoryInputHash: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
-  taskCategoryTaxonomyVersion: z.string().trim().min(1).max(100).optional(),
-});
-
-const objectUpdatePayload = z.object({
-  ...objectPayloadFields,
-  parentObjectId: uuid.nullable().optional(),
-  ownerUserId: blankStringAsUndefined(uuid.nullable()),
-  assigneeUserId: blankStringAsUndefined(uuid.nullable()),
-  dueAt: blankStringAsUndefined(z.iso.datetime().nullable()),
-  canonicalName: z.string().trim().min(1).max(200).optional(),
-  // A superseded decision names the decision that replaced it: an existing
-  // decision id, or the localRef of a decision created in the same bundle.
-  supersededById: uuid.optional(),
-  supersededByRef: z.string().trim().min(1).max(120).optional(),
-});
-
-const identityFacetPayload = z.object({
-  entityId: uuid.optional(),
-  entityRef: z.string().trim().min(1).max(120).optional(),
-  kind: z.enum(IDENTITY_FACET_KINDS),
-  value: z.string().trim().min(1).max(300),
-  normalizedValue: z.string().trim().min(1).max(300).optional(),
-  provider: z.string().trim().min(1).max(80).nullable().optional(),
-  externalId: z.string().trim().min(1).max(200).nullable().optional(),
-  linkedUserId: uuid.nullable().optional(),
-  metadata: z.record(z.string(), z.unknown()).optional(),
-});
-
-const objectNotePayload = z.object({
-  entityId: uuid.optional(),
-  entityName: z.string().trim().min(1).max(200).optional(),
-  entityType: z.string().trim().min(1).max(40).optional(),
-  noteId: uuid.optional(),
-  body: z.string().trim().min(1).max(5000),
-  metadata: z.record(z.string(), z.unknown()).optional(),
-});
-
 const groundedRelationshipSchema = z.object({
   rawEventIds: z.array(uuid).min(1),
   fromName: z.string().min(1),
   toName: z.string().min(1),
   payload: z.record(z.string(), z.unknown()),
-});
-
-const objectRelationshipPayload = z
-  .object({
-    fromEntityId: uuid.optional(),
-    toEntityId: uuid.optional(),
-    fromRef: localRef.optional(),
-    toRef: localRef.optional(),
-    fromName: z.string().trim().min(1).max(200).optional(),
-    toName: z.string().trim().min(1).max(200).optional(),
-    kind: z.enum(RELATIONSHIP_KINDS),
-  })
-  .superRefine((payload, ctx) => {
-    const fromEndpoints = [payload.fromEntityId, payload.fromRef, payload.fromName].filter(Boolean);
-    if (fromEndpoints.length !== 1) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['fromEntityId'],
-        message: 'Provide exactly one relationship source endpoint',
-      });
-    }
-    const toEndpoints = [payload.toEntityId, payload.toRef, payload.toName].filter(Boolean);
-    if (toEndpoints.length !== 1) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['toEntityId'],
-        message: 'Provide exactly one relationship target endpoint',
-      });
-    }
-  });
-
-const objectMergePayload = z.object({
-  objectIds: z.array(uuid).min(2).max(10),
-  survivorId: uuid,
-  reason: z.string().trim().max(1000).optional(),
-});
-
-const boardMembershipPayload = z.object({
-  boardItemId: uuid.optional(),
-  expectedUpdatedAt: z.iso.datetime().optional(),
-  qualification: z
-    .object({
-      revision: z.number().int().positive(),
-      factsHash: z.string(),
-      factsSnapshot: z.record(z.string(), z.unknown()).optional(),
-      criteriaSnapshot: z.string().max(2000).optional(),
-      inputHash: z.string(),
-      evidenceKeys: z.array(z.string()),
-      requestedAt: z.iso.datetime(),
-    })
-    .optional(),
-  boardId: uuid,
-  boardName: z.string().trim().min(1).max(200).optional(),
-  entityId: uuid,
-  entityName: z.string().trim().min(1).max(200).optional(),
-  laneId: uuid.nullable().optional(),
-  laneName: z.string().trim().min(1).max(200).optional(),
-  note: z.string().trim().max(1000).nullable().optional(),
-});
-
-const boardItemUpdatePayload = z.object({
-  boardItemId: uuid,
-  field: z.enum([
-    'laneId',
-    'position',
-    'responsibleUserId',
-    'dueAt',
-    'priority',
-    'nextStep',
-    'notes',
-    'customFields',
-  ]),
-  newValue: z.unknown(),
-  laneName: z.string().trim().min(1).max(200).optional(),
-  responsibleName: z.string().trim().min(1).max(200).optional(),
-  note: z.string().trim().max(1000).nullable().optional(),
-});
-
-const calendarCreatePayload = z.object({
-  title: z.string().trim().min(1).max(200),
-  description: z.string().trim().max(2000).nullable().optional(),
-  startAt: z.iso.datetime(),
-  endAt: z.iso.datetime(),
-  startDate: z.string().regex(LOCAL_DATE_RE).optional(),
-  endDate: z.string().regex(LOCAL_DATE_RE).optional(),
-  timezone: z.string().max(100).default('UTC'),
-  allDay: z.boolean().default(false),
-  location: z.string().trim().max(500).nullable().optional(),
-  showAs: z.enum(CALENDAR_AVAILABILITIES).optional(),
-  rrule: z.string().trim().max(2000).nullable().optional(),
-  recurrenceEditMode: z.enum(RECURRENCE_EDIT_SCOPES).optional(),
-  visibility: z.enum(EVENT_VISIBILITIES).default('team'),
-  visibilityUserIds: z.array(uuid).nullable().optional(),
-  reminderMinutes: z.number().int().min(0).max(1440).nullable().optional(),
-  linkedEntityIds: z.array(uuid).max(20).optional(),
-  metadata: z.record(z.string(), z.unknown()).optional(),
-  proposalGroupId: z.string().trim().max(120).optional(),
-  proposalStatus: z.enum(['tentative', 'confirmed']).optional(),
-  proposalRole: z.enum(['slot', 'selected_slot']).optional(),
-});
-
-const calendarUpdatePayload = z.object({
-  title: z.string().trim().min(1).max(200).optional(),
-  description: z.string().trim().max(2000).nullable().optional(),
-  startAt: z.iso.datetime().optional(),
-  endAt: z.iso.datetime().optional(),
-  startDate: z.string().regex(LOCAL_DATE_RE).optional(),
-  endDate: z.string().regex(LOCAL_DATE_RE).optional(),
-  timezone: z.string().max(100).optional(),
-  allDay: z.boolean().optional(),
-  location: z.string().trim().max(500).nullable().optional(),
-  showAs: z.enum(CALENDAR_AVAILABILITIES).optional(),
-  rrule: z.string().trim().max(2000).nullable().optional(),
-  recurrenceEditMode: z.enum(RECURRENCE_EDIT_SCOPES).optional(),
-  visibility: z.enum(EVENT_VISIBILITIES).optional(),
-  visibilityUserIds: z.array(uuid).nullable().optional(),
-  reminderMinutes: z.number().int().min(0).max(1440).nullable().optional(),
-  linkedEntityIds: z.array(uuid).max(20).optional(),
-  metadata: z.record(z.string(), z.unknown()).optional(),
-  proposalGroupId: z.string().trim().max(120).optional(),
-  proposalStatus: z.enum(['tentative', 'confirmed']).optional(),
-  proposalRole: z.enum(['slot', 'selected_slot']).optional(),
 });
 
 const suggestionRevisionSchema = z.object({
@@ -1251,16 +1023,6 @@ function normalizeLifecyclePayload(
   }
   if (lifecycleType && Object.hasOwn(payload, 'dueAt')) {
     payload.dueAt = normalizeLifecycleDueAt(payload.dueAt);
-  }
-  if (
-    item.targetKind === 'object_relationship' &&
-    payload.kind === 'related' &&
-    typeof payload.fromEntityId === 'string' &&
-    typeof payload.toEntityId === 'string'
-  ) {
-    const [fromEntityId, toEntityId] = [payload.fromEntityId, payload.toEntityId].sort();
-    payload.fromEntityId = fromEntityId;
-    payload.toEntityId = toEntityId;
   }
   return payload;
 }
@@ -2896,69 +2658,37 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
   ): Promise<void> {
     const missingTarget = missingRequiredTargetReason(item);
     if (missingTarget) throw new Error(missingTarget);
-
-    const payload = normalizeLifecyclePayload({
-      ...item,
-      objectType:
-        item.targetKind === 'object' && item.operation !== 'create'
-          ? await objectTypeForTarget(item.targetId)
-          : null,
-    });
-    if (item.targetKind === 'task' || item.targetKind === 'object') {
-      if (item.operation === 'create') objectCreatePayload.parse(payload);
-      else if (item.operation === 'update') objectUpdatePayload.parse(payload);
-      return;
-    }
-    if (item.targetKind === 'identity_facet') {
-      if (item.operation !== 'create') throw new Error('Identity facets only support create');
-      const facet = identityFacetPayload.parse(payload);
-      if (Boolean(facet.entityId) === Boolean(facet.entityRef))
-        throw new Error('Identity facet requires exactly one object endpoint');
-      return;
-    }
-    if (item.targetKind === 'object_note') {
-      if (item.operation !== 'create' && item.operation !== 'update') {
-        throw new Error('Object notes only support create/update');
-      }
-      objectNotePayload.parse(payload);
-      return;
-    }
-    if (item.targetKind === 'object_relationship') {
-      if (item.operation !== 'create') {
-        throw new Error('Object relationships only support create');
-      }
-      objectRelationshipPayload.parse(payload);
-      return;
-    }
     if (item.targetKind === 'object_merge') {
       throw new Error('Merge proposals must be changed from the merge review');
     }
-    if (item.targetKind === 'board_membership') {
-      if (item.operation !== 'create' && item.operation !== 'archive_or_cancel') {
-        throw new Error('Board membership suggestions only support add/remove');
-      }
-      boardMembershipPayload.parse(payload);
-      return;
+
+    const payload =
+      item.targetKind === 'calendar_event'
+        ? normalizeCalendarPayload(
+            item,
+            item.operation === 'create'
+              ? {
+                  fallbackTitle: true,
+                  defaultTimezone: (await calendar.getCalendarSettings()).defaultTimezone,
+                  inferAllDayFromDateOnly: true,
+                  materializeDefaultTimezone: true,
+                }
+              : { fallbackTitle: false },
+          )
+        : normalizeLifecyclePayload({
+            ...item,
+            objectType:
+              item.targetKind === 'object' && item.operation !== 'create'
+                ? await objectTypeForTarget(item.targetId)
+                : null,
+          });
+    parseProposalPayload(item.targetKind, item.operation, payload);
+    if (
+      item.targetKind === 'identity_facet' &&
+      Boolean(payload.entityId) === Boolean(payload.entityRef)
+    ) {
+      throw new Error('Identity facet requires exactly one object endpoint');
     }
-    if (item.targetKind === 'board_item_update') {
-      if (item.operation !== 'update') {
-        throw new Error('Board item suggestions only support update');
-      }
-      boardItemUpdatePayload.parse(payload);
-      return;
-    }
-    if (item.operation === 'create') {
-      calendarCreatePayload.parse(
-        normalizeCalendarPayload(item, {
-          fallbackTitle: true,
-          defaultTimezone: (await calendar.getCalendarSettings()).defaultTimezone,
-          inferAllDayFromDateOnly: true,
-          materializeDefaultTimezone: true,
-        }),
-      );
-      return;
-    }
-    calendarUpdatePayload.parse(normalizeCalendarPayload(item, { fallbackTitle: false }));
   }
 
   async function resolveCurrentObjectId(entityId: string): Promise<string | null> {
@@ -3371,21 +3101,8 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     currentPayload: Record<string, unknown>,
     revisedPayload: Record<string, unknown>,
   ): Record<string, unknown> {
-    const targetKeys: Partial<Record<TargetKind, readonly string[]>> = {
-      identity_facet: ['entityId', 'entityRef'],
-      object_note: ['entityId', 'entityName', 'entityType', 'noteId'],
-      object_relationship: ['fromEntityId', 'fromRef', 'fromName', 'toEntityId', 'toRef', 'toName'],
-      board_membership: [
-        'boardId',
-        'entityId',
-        'boardItemId',
-        'expectedUpdatedAt',
-        'qualification',
-      ],
-      board_item_update: ['boardItemId'],
-    };
-    const keys = targetKeys[targetKind];
-    if (!keys) return revisedPayload;
+    const keys = PROPOSAL_KINDS[targetKind].revisionLockedKeys;
+    if (keys.length === 0) return revisedPayload;
     const preserved = Object.fromEntries(
       Object.entries(revisedPayload).filter(([key]) => !keys.includes(key)),
     );
@@ -6263,8 +5980,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     }
 
     if (item.targetKind === 'identity_facet') {
-      if (item.operation !== 'create') throw new Error('Identity facets only support create');
-      const parsed = identityFacetPayload.parse(payload);
+      const parsed = parseProposalPayload('identity_facet', item.operation, payload);
       const identityFacetInput: IdentityFacetInput = {
         entityId:
           parsed.entityId ??
@@ -6294,7 +6010,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     }
 
     if (item.targetKind === 'object_note') {
-      const parsed = objectNotePayload.parse(payload);
+      const parsed = parseProposalPayload('object_note', item.operation, payload);
       if (item.operation === 'create') {
         const entityId = await resolveObjectNoteEntityId(parsed, item);
         const created = await objects.createNote({
@@ -6310,24 +6026,21 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
         });
         return created.id;
       }
-      if (item.operation === 'update') {
-        const noteId = targetId ?? parsed.noteId;
-        if (!noteId) throw new Error('Object note update requires a note id');
-        const updated = await objects.updateNote({
-          noteId,
-          body: parsed.body,
-          actorUserId: null,
-          actor: { kind: 'agent', userId: null },
-          metadata: {
-            ...(parsed.metadata ?? {}),
-            agent_suggestion_item_id: item.id,
-            qna_note: parsed.body.startsWith('Q:'),
-          },
-        });
-        if (!updated) throw new Error('Object note update target not found');
-        return noteId;
-      }
-      throw new Error('Object notes only support create/update');
+      const noteId = targetId ?? parsed.noteId;
+      if (!noteId) throw new Error('Object note update requires a note id');
+      const updated = await objects.updateNote({
+        noteId,
+        body: parsed.body,
+        actorUserId: null,
+        actor: { kind: 'agent', userId: null },
+        metadata: {
+          ...(parsed.metadata ?? {}),
+          agent_suggestion_item_id: item.id,
+          qna_note: parsed.body.startsWith('Q:'),
+        },
+      });
+      if (!updated) throw new Error('Object note update target not found');
+      return noteId;
     }
 
     if (item.targetKind === 'object_relationship') {
@@ -6380,7 +6093,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     }
 
     if (item.targetKind === 'board_membership') {
-      const parsed = boardMembershipPayload.parse(payload);
+      const parsed = parseProposalPayload('board_membership', item.operation, payload);
       if (item.operation === 'archive_or_cancel') {
         if (!parsed.boardItemId || !parsed.expectedUpdatedAt)
           throw new Error('Membership removal requires the current board item version');
@@ -6392,8 +6105,6 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
           suggestionItemId: item.id,
         });
       }
-      if (item.operation !== 'create')
-        throw new Error('Board membership suggestions only support add/remove');
       const change = await boards.proposeBoardMembership({
         boardId: parsed.boardId,
         entityId: parsed.entityId,
@@ -6409,9 +6120,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     }
 
     if (item.targetKind === 'board_item_update') {
-      if (item.operation !== 'update')
-        throw new Error('Board item suggestions only support update');
-      const parsed = boardItemUpdatePayload.parse(payload);
+      const parsed = parseProposalPayload('board_item_update', item.operation, payload);
       const change = await boards.proposeBoardItemUpdate({
         boardItemId: parsed.boardItemId,
         field: parsed.field,
@@ -8238,12 +7947,6 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     return anchors;
   }
 
-  function projectableTargetKind(value: string): TargetKind | null {
-    return PROJECTABLE_OUTPUT_TARGET_KINDS.includes(value as TargetKind)
-      ? (value as TargetKind)
-      : null;
-  }
-
   function projectableOperation(value: string): Operation | null {
     return PROJECTABLE_OUTPUT_OPERATIONS.includes(value as Operation) ? (value as Operation) : null;
   }
@@ -8449,7 +8152,7 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
 
     const itemValues = siblingOutputs.flatMap((output) => {
       const payload = recordFromUnknown(output.payload);
-      const targetKind = projectableTargetKind(output.targetKind);
+      const targetKind = isProposalTargetKind(output.targetKind) ? output.targetKind : null;
       const operation = projectableOperation(output.operation);
       const itemDedupeKey = stringPayloadValue(payload, 'item_dedupe_key');
       const title = stringPayloadValue(payload, 'title');

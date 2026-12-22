@@ -1,5 +1,6 @@
 'use client';
 
+import { isProposalTargetKind, PROPOSAL_KINDS } from '@timeline/shared/suggestions/kinds';
 import { taskCategoryLabel, type TaskCategory } from '@timeline/shared/task-categories/types';
 import { presentDueDate } from '@timeline/shared/time';
 import { ArrowRight, Check, ExternalLink, GitMerge, Inbox } from 'lucide-react';
@@ -459,15 +460,7 @@ function itemActionLabel(item: SuggestionItem): string {
 }
 
 function itemKindLabel(kind: string): string {
-  if (kind === 'task') return 'task';
-  if (kind === 'calendar_event') return 'calendar event';
-  if (kind === 'object_merge') return 'duplicate records';
-  if (kind === 'object_relationship') return 'relationship';
-  if (kind === 'object') return 'record';
-  if (kind === 'identity_facet') return 'contact detail';
-  if (kind === 'object_note') return 'note';
-  if (kind === 'document') return 'document record';
-  return kind.replace(/_/g, ' ');
+  return isProposalTargetKind(kind) ? PROPOSAL_KINDS[kind].label : kind.replace(/_/g, ' ');
 }
 
 function approvalHistoryStatus(item: SuggestionItem): string {
