@@ -18,7 +18,7 @@ import {
   currentExtractionModelVersions,
   makeExtractionModelVersion,
 } from '@timeline/shared/extraction-model-version';
-import { TIMELINE_MODELS } from '@timeline/shared/llm';
+import { DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS, TIMELINE_MODELS } from '@timeline/shared/llm';
 import { withTeam } from '@timeline/shared/team-scope';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
@@ -193,6 +193,52 @@ describe('processExtractJob', () => {
     expect(
       extractWorkerInternals.isBullMqStallFailure(new Error('OPENROUTER_API_KEY missing')),
     ).toBe(false);
+  });
+
+  it('extracts facts when structured output needs more than the default completion budget', async () => {
+    const rawEventId = '32323232-3232-4232-8232-323232323232';
+    await seedEvent(db, {
+      id: rawEventId,
+      text: 'Acme is evaluating Timeline for Q4 after a long architecture review.',
+    });
+    const chatStructured = vi.fn((input) => {
+      const maxOutputTokens = (input as { maxOutputTokens?: number }).maxOutputTokens;
+      if (
+        (maxOutputTokens ?? DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS) <=
+        DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS
+      ) {
+        return Promise.reject(
+          new Error('structured extraction JSON truncated at the default completion budget'),
+        );
+      }
+      return Promise.resolve({
+        object: {
+          facts: [
+            {
+              statement: 'Acme is evaluating Timeline for Q4 after a long architecture review.',
+              confidence: 0.91,
+              mentions: [{ name: 'Acme', type: 'company', role: 'subject' }],
+            },
+          ],
+        },
+        model: MODEL_ID,
+      });
+    });
+
+    await expect(
+      processExtractJob(
+        { db },
+        { rawEventId, teamId: TEAM_ID },
+        io({ chatStructured: chatStructured as never }),
+      ),
+    ).resolves.toMatchObject({ rawEventId, factsInserted: 1 });
+    await expect(db.select().from(facts).where(eq(facts.rawEventId, rawEventId))).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          statement: 'Acme is evaluating Timeline for Q4 after a long architecture review.',
+        }),
+      ]),
+    );
   });
 
   it('extracts team-visible raw events into facts, entities, suggestion work, and embed fanout', async () => {
