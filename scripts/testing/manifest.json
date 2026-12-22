@@ -2654,6 +2654,9 @@
   "apps/web/src/lib/timeline-captured-files.test.ts": {
     "group": "unit"
   },
+  "apps/worker/src/scripts/hidden-summary-cleanup.test.ts": {
+    "group": "db"
+  },
   "apps/worker/src/scripts/document-summary-backfill.test.ts": {
     "group": "unit"
   },

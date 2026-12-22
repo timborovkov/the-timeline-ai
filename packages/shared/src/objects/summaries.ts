@@ -1426,6 +1426,108 @@ export async function generateAndStoreObjectSummary(
   }
 }
 
+/**
+ * Stored summaries that may still carry text from a source the team can no longer
+ * see. A cited hidden source is certain. Older rows recorded only what the model
+ * cited, so an object linked to a hidden event also counts unless its summary was
+ * generated from exactly what is visible now.
+ */
+export async function listSummariesWithHiddenSources(
+  db: Db,
+  scope: TeamScopeCore,
+): Promise<{ summaryId: string; entityId: string }[]> {
+  await scope.requireMembership();
+  const teamId = scope.teamId;
+  const visible = sql`source_event.team_id = ${teamId}
+    AND source_event.visibility = 'team'
+    AND COALESCE(source_event.source_metadata ->> 'deleted', 'false') <> 'true'`;
+  // Compared as uuid so each lookup uses the primary key, not a scan of every event.
+  const refId = sql`CASE WHEN pg_input_is_valid(summary_ref ->> 'id', 'uuid')
+    THEN (summary_ref ->> 'id')::uuid END`;
+  const citesHidden = sql<boolean>`EXISTS (
+    SELECT 1 FROM jsonb_array_elements(${objectSummaries.sourceRefs}) AS summary_ref
+    WHERE (
+      summary_ref ->> 'kind' = 'timeline_event'
+      AND NOT EXISTS (
+        SELECT 1 FROM raw_events AS source_event
+        WHERE source_event.id = ${refId} AND ${visible}
+      )
+    ) OR (
+      summary_ref ->> 'kind' = 'fact'
+      AND NOT EXISTS (
+        SELECT 1 FROM facts AS source_fact
+        JOIN raw_events AS source_event ON source_event.id = source_fact.raw_event_id
+        WHERE source_fact.id = ${refId} AND ${visible}
+      )
+    )
+  )`;
+  const linkedToHidden = sql`EXISTS (
+    SELECT 1 FROM raw_events AS source_event
+    WHERE source_event.team_id = ${teamId} AND NOT (${visible}) AND source_event.id IN (
+      SELECT source_fact.raw_event_id FROM fact_entities AS source_link
+      JOIN facts AS source_fact ON source_fact.id = source_link.fact_id
+      WHERE source_link.entity_id = ${objectSummaries.entityId}
+      UNION ALL
+      SELECT COALESCE(association.raw_event_id, evidence.raw_event_id)
+      FROM artifact_clusters AS cluster
+      JOIN artifact_evidence_associations AS association ON association.cluster_id = cluster.id
+      JOIN reconciliation_evidence AS evidence ON evidence.id = association.evidence_id
+      WHERE cluster.canonical_entity_id = ${objectSummaries.entityId}
+      UNION ALL
+      SELECT proposal_evidence.raw_event_id FROM agent_suggestion_items AS item
+      JOIN agent_suggestion_evidence AS proposal_evidence
+        ON proposal_evidence.suggestion_id = item.suggestion_id
+      WHERE item.team_id = ${teamId} AND item.status = 'accepted' AND item.operation = 'create'
+        AND (item.target_id = ${objectSummaries.entityId} OR item.result_id = ${objectSummaries.entityId})
+    )
+  )`;
+  const rows = await db
+    .select({ summaryId: objectSummaries.id, entityId: objectSummaries.entityId, citesHidden })
+    .from(objectSummaries)
+    .where(
+      and(
+        eq(objectSummaries.teamId, teamId),
+        ne(objectSummaries.plainText, ''),
+        or(citesHidden, linkedToHidden),
+      ),
+    )
+    .orderBy(objectSummaries.id);
+
+  const found: { summaryId: string; entityId: string }[] = [];
+  for (const { summaryId, entityId, citesHidden: certain } of rows) {
+    if (!certain) {
+      // One object at a time: each check reads the object's whole source packet.
+      const packet = await buildObjectSummaryPacket(db, scope, entityId);
+      if (packet && (await currentSummaryMatches(db, scope, entityId, packet.inputFingerprint))) {
+        continue;
+      }
+    }
+    found.push({ summaryId, entityId });
+  }
+  return found;
+}
+
+/** Deletes one stored summary, then queues its rebuild from what is visible now. */
+export async function removeAndRebuildSummary(
+  db: Db,
+  scope: TeamScopeCore,
+  summary: { summaryId: string; entityId: string },
+): Promise<void> {
+  await scope.requireMembership();
+  await db
+    .delete(objectSummaries)
+    .where(
+      and(eq(objectSummaries.teamId, scope.teamId), eq(objectSummaries.id, summary.summaryId)),
+    );
+  await queue.enqueueObjectSummaryJob(
+    { teamId: scope.teamId, objectId: summary.entityId, trigger: 'auto' },
+    { delayMs: OBJECT_SUMMARY_FIRST_DELAY_MS },
+  );
+  // The search vector was computed from the deleted text, and the rebuild may not
+  // have enough sources left to replace it.
+  await queue.enqueueObjectEmbedJob(scope.teamId, summary.entityId);
+}
+
 export function sourceRefCitation(ref: ObjectSummarySourceRef): string {
   switch (ref.kind) {
     case 'fact':

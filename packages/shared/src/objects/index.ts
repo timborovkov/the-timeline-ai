@@ -217,6 +217,8 @@ export {
   fireAndForgetObjectSummaryRefresh,
   generateAndStoreObjectSummary,
   sourceRefCitation,
+  listSummariesWithHiddenSources,
+  removeAndRebuildSummary,
 } from '#src/objects/summaries.js';
 export type { ObjectSummarySourceRef } from '#src/objects/summaries.js';
 export {
