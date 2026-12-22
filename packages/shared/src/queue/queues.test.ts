@@ -40,6 +40,14 @@ class FakeJob {
     this.id = id;
   }
 
+  timestamp = Date.now();
+  get delay() {
+    return this.queue.jobDelays.get(this.id) ?? 0;
+  }
+  changeDelay = vi.fn((delay: number) => {
+    this.queue.jobDelays.set(this.id, delay);
+    return Promise.resolve();
+  });
   getState = vi.fn(() => {
     if (this.queue.stateReadFailures.has(this.id)) {
       return Promise.reject(new Error('state read failed'));
@@ -67,6 +75,7 @@ class FakeQueue {
   jobs = new Set<string>();
   retriedJobs: string[] = [];
   jobStates = new Map<string, string>();
+  jobDelays = new Map<string, number>();
   stateReadFailures = new Set<string>();
   removeFailures = new Set<string>();
   failAfterAcceptOnce = false;
@@ -77,6 +86,7 @@ class FakeQueue {
     if (opts?.jobId) {
       this.jobs.add(opts.jobId);
       this.jobStates.set(opts.jobId, opts.delay ? 'delayed' : 'waiting');
+      this.jobDelays.set(opts.jobId, opts.delay ?? 0);
     }
     if (this.failAfterAcceptOnce) {
       this.failAfterAcceptOnce = false;
@@ -1299,6 +1309,39 @@ describe('queue wrappers', () => {
     });
     expect(first).toMatchObject({ enqueued: true });
     expect(duplicate).toMatchObject({ enqueued: false, jobId: first.jobId });
+  });
+
+  it('brings a delayed object summary refresh forward, but never pushes it back', async () => {
+    const queues = await importQueues();
+    const data = {
+      teamId: '22222222-2222-4222-8222-222222222222',
+      objectId: '77777777-7777-4777-8777-777777777777',
+      trigger: 'auto' as const,
+    };
+
+    const { jobId } = await queues.enqueueObjectSummaryJob(data, { delayMs: 600_000 });
+    await queues.enqueueObjectSummaryJob(data, { delayMs: 120_000 });
+    expect(fakes.queues[0]?.jobDelays.get(jobId)).toBe(120_000);
+
+    await queues.enqueueObjectSummaryJob(data, { delayMs: 600_000 });
+    expect(fakes.queues[0]?.jobDelays.get(jobId)).toBe(120_000);
+    expect(fakes.queues[0]?.addCalls).toHaveLength(1);
+  });
+
+  it('brings a delayed follow-up summary refresh forward while a run is active', async () => {
+    const queues = await importQueues();
+    const data = {
+      teamId: '22222222-2222-4222-8222-222222222222',
+      objectId: '77777777-7777-4777-8777-777777777777',
+      trigger: 'auto' as const,
+    };
+
+    const running = await queues.enqueueObjectSummaryJob(data);
+    fakes.queues[0]?.jobStates.set(running.jobId, 'active');
+    const followup = await queues.enqueueObjectSummaryJob(data, { delayMs: 600_000 });
+    await queues.enqueueObjectSummaryJob(data, { delayMs: 120_000 });
+
+    expect(fakes.queues[0]?.jobDelays.get(followup.jobId)).toBe(120_000);
   });
 
   it('enqueues new task category jobs', async () => {

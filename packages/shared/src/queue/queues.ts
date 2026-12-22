@@ -300,6 +300,9 @@ function suggestionJobIdCandidates(data: SuggestionJobData, jobIdSuffix?: string
 interface ExistingJobLike {
   getState?: () => Promise<string>;
   remove?: () => Promise<void>;
+  timestamp?: number;
+  delay?: number;
+  changeDelay?: (delay: number) => Promise<void>;
 }
 
 const SUGGESTION_JOB_DEDUPE_STATES = new Set([
@@ -1261,6 +1264,21 @@ const objectSummaryQueue = defineQueue<ObjectSummaryJobData>(QUEUE_NAMES.objectS
 
 export const getObjectSummaryQueue = objectSummaryQueue.get;
 
+/**
+ * A request for an earlier run must not wait behind a queued later one: an object
+ * whose summary was just removed has nothing to show until it is rebuilt.
+ */
+async function bringForwardDelayedJob(
+  job: ExistingJobLike,
+  state: string | null | undefined,
+  delayMs: number,
+): Promise<void> {
+  if (state !== 'delayed' || job.timestamp === undefined || !job.delay || !job.changeDelay) return;
+  if (job.timestamp + job.delay <= Date.now() + delayMs) return;
+  // The job can start between the state read and this call; it then needs no change.
+  await job.changeDelay(delayMs).catch(() => undefined);
+}
+
 export async function enqueueObjectSummaryJob(
   data: ObjectSummaryJobData,
   opts: { delayMs?: number } = {},
@@ -1283,6 +1301,7 @@ export async function enqueueObjectSummaryJob(
       if (followup) {
         const followupState = await followup.getState?.().catch(() => null);
         if (!followupState || SUGGESTION_JOB_DEDUPE_STATES.has(followupState)) {
+          await bringForwardDelayedJob(followup, followupState, opts.delayMs ?? 0);
           return { enqueued: false, jobId: followupJobId };
         }
         if (SUGGESTION_JOB_REPLACEABLE_STATES.has(followupState) && followup.remove) {
@@ -1297,6 +1316,7 @@ export async function enqueueObjectSummaryJob(
       });
       return { enqueued: true, jobId: followupJobId };
     } else if (!state || SUGGESTION_JOB_DEDUPE_STATES.has(state)) {
+      await bringForwardDelayedJob(existing, state, opts.delayMs ?? 0);
       return { enqueued: false, jobId };
     } else if (SUGGESTION_JOB_REPLACEABLE_STATES.has(state) && existing.remove) {
       await existing.remove().catch(() => undefined);
