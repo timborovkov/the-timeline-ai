@@ -227,6 +227,7 @@ async function generateChatTitle(input: { question: string }): Promise<{
   const fallback = fallbackChatTitle(input.question);
   try {
     const result = await llm.chatStructured({
+      stage: 'agent.title',
       schema: chatTitleSchema,
       model: llm.TIMELINE_MODELS.summarization.id,
       instructions:
@@ -830,6 +831,8 @@ export async function POST(req: Request): Promise<Response> {
 
   let openRouterUsd = 0;
   let streamedOpenRouterUsd = 0;
+  let compressionUsd = 0;
+  let titleUsd = 0;
   let billingFinalized = false;
   const applyCompletedStreamCost = (
     finishEvent?: Parameters<typeof openRouterUsdForCompletedStream>[0]['finishEvent'],
@@ -850,6 +853,8 @@ export async function POST(req: Request): Promise<Response> {
         operationId: billingOperationId,
         openRouterUsd,
         deliverySurface: 'web',
+        stage: 'agent.turn',
+        stageUsd: { 'agent.memory_compress': compressionUsd, 'agent.title': titleUsd },
         ...(providerUsageIncomplete ? { providerUsageIncomplete: true } : {}),
         ...(responseModelId ? { model: responseModelId } : { model: modelId }),
       });
@@ -886,7 +891,8 @@ export async function POST(req: Request): Promise<Response> {
     throw err;
   }
   if (memory.compressed) {
-    openRouterUsd += memory.openRouterUsd;
+    compressionUsd = memory.openRouterUsd;
+    openRouterUsd += compressionUsd;
     log.info(
       {
         teamId: active.teamId,
@@ -935,6 +941,7 @@ export async function POST(req: Request): Promise<Response> {
 
   let completionMetadata: Record<string, unknown> = {};
   const result = llm.streamChat({
+    stage: 'agent.turn',
     instructions,
     messages: memory.messages,
     tools: checkpointedTools,
@@ -980,7 +987,8 @@ export async function POST(req: Request): Promise<Response> {
       applyCompletedStreamCost(e);
       if (!req.signal.aborted && shouldTitleSession && sessionId) {
         try {
-          openRouterUsd += await titleChatSession({ scope, sessionId, titleSourceMessage });
+          titleUsd = await titleChatSession({ scope, sessionId, titleSourceMessage });
+          openRouterUsd += titleUsd;
         } catch (err) {
           log.warn(
             { err, sessionId, teamId: active.teamId, userId: session.user.id },

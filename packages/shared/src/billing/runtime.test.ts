@@ -163,16 +163,18 @@ describe('billing runtime', () => {
   });
 
   it('no-ops AI metering without ALS and settles when context is set', async () => {
-    const unmetered = await withAiMetering({ operationClass: 'embedding' }, () =>
-      Promise.resolve({
-        value: 7,
-        finish: { usage: { cost: 0 } },
-      }),
+    const unmetered = await withAiMetering(
+      { stage: 'test.call', operationClass: 'embedding' },
+      () =>
+        Promise.resolve({
+          value: 7,
+          finish: { usage: { cost: 0 } },
+        }),
     );
     expect(unmetered).toBe(7);
 
     const scoped = await runWorkerBilling(db, TEAM_ID, 'embedding', () =>
-      withAiMetering({ operationClass: 'embedding' }, () =>
+      withAiMetering({ stage: 'test.call', operationClass: 'embedding' }, () =>
         Promise.resolve({
           value: 9,
           finish: { usage: { cost: 0 } },
@@ -207,11 +209,13 @@ describe('billing runtime', () => {
           TEAM_ID,
           'embedding',
           () =>
-            withAiMetering({ operationClass: 'embedding', callMaterial: ['durable-call'] }, () =>
-              Promise.resolve({
-                value: 3,
-                finish: { usage: { cost: 0.01 } },
-              }),
+            withAiMetering(
+              { stage: 'test.call', operationClass: 'embedding', callMaterial: ['durable-call'] },
+              () =>
+                Promise.resolve({
+                  value: 3,
+                  finish: { usage: { cost: 0.01 } },
+                }),
             ),
           { operationId: 'embedding:job-durable' },
         ),
@@ -255,13 +259,16 @@ describe('billing runtime', () => {
         TEAM_ID,
         'embedding',
         () =>
-          withAiMetering({ operationClass: 'embedding', callMaterial: ['skip-provider'] }, () => {
-            providerCalls += 1;
-            return Promise.resolve({
-              value: { text: 'cached-embedding' },
-              finish: { usage: { cost: 0.01 } },
-            });
-          }),
+          withAiMetering(
+            { stage: 'test.call', operationClass: 'embedding', callMaterial: ['skip-provider'] },
+            () => {
+              providerCalls += 1;
+              return Promise.resolve({
+                value: { text: 'cached-embedding' },
+                finish: { usage: { cost: 0.01 } },
+              });
+            },
+          ),
         { operationId: 'embedding:skip-provider' },
       );
     try {
@@ -598,7 +605,7 @@ describe('billing runtime', () => {
         TEAM_ID,
         'embedding',
         () =>
-          withAiMetering({ operationClass: 'embedding', operationId }, () => {
+          withAiMetering({ stage: 'test.call', operationClass: 'embedding', operationId }, () => {
             calls += 1;
             return Promise.resolve({ value: [0.1, 0.2], finish: { usage: { cost: 0.01 } } });
           }),
@@ -1253,7 +1260,7 @@ describe('billing runtime', () => {
         skipMeters: new Set(['ai']),
       },
       () =>
-        withAiMetering({ operationClass: 'agent_ask' }, () =>
+        withAiMetering({ stage: 'test.call', operationClass: 'agent_ask' }, () =>
           Promise.resolve({
             value: 1,
             finish: { usage: { cost: 1 } },
@@ -1408,7 +1415,7 @@ describe('billing runtime', () => {
         TEAM_ID,
         'embedding',
         () =>
-          withAiMetering({ operationClass: 'embedding', operationId }, () =>
+          withAiMetering({ stage: 'test.call', operationClass: 'embedding', operationId }, () =>
             Promise.reject(Object.assign(new Error('bad json'), { openRouterUsd: 0.02 })),
           ),
         { operationId },
@@ -1485,10 +1492,13 @@ describe('billing runtime', () => {
         runWithBillingContext(
           { db, teamId: TEAM_ID, userId: USER_ID, operationClass: 'embedding' },
           () =>
-            withAiMetering({ operationId, reservedChargeCents: 10 }, async () => {
-              await billing.setSpendCap(settledCap);
-              throw Object.assign(new Error('provider failed'), { openRouterUsd });
-            }),
+            withAiMetering(
+              { stage: 'test.call', operationId, reservedChargeCents: 10 },
+              async () => {
+                await billing.setSpendCap(settledCap);
+                throw Object.assign(new Error('provider failed'), { openRouterUsd });
+              },
+            ),
         ),
       ).rejects.toThrow('provider failed');
       const [attempt] = await db
@@ -1559,7 +1569,7 @@ describe('billing runtime', () => {
       runWithBillingContext(
         { db, teamId: TEAM_ID, userId: USER_ID, operationClass: 'embedding' },
         () =>
-          withAiMetering({ operationId }, () =>
+          withAiMetering({ stage: 'test.call', operationId }, () =>
             Promise.reject(Object.assign(new Error('provider failed'), { openRouterUsd: 4 })),
           ),
       ),
@@ -1653,7 +1663,7 @@ describe('billing runtime', () => {
           TEAM_ID,
           'embedding',
           () =>
-            withAiMetering({ operationClass: 'embedding', operationId }, () => {
+            withAiMetering({ stage: 'test.call', operationClass: 'embedding', operationId }, () => {
               calls++;
               return Promise.reject(
                 Object.assign(new Error('provider failed'), { openRouterUsd: 2 }),
@@ -1722,10 +1732,13 @@ describe('billing runtime', () => {
         TEAM_ID,
         'embedding',
         () =>
-          withAiMetering({ operationClass: 'embedding', operationId, model: 'embed-test' }, () => {
-            calls += 1;
-            return Promise.reject(Object.assign(new Error('bad json'), { openRouterUsd: 0.03 }));
-          }),
+          withAiMetering(
+            { stage: 'test.call', operationClass: 'embedding', operationId, model: 'embed-test' },
+            () => {
+              calls += 1;
+              return Promise.reject(Object.assign(new Error('bad json'), { openRouterUsd: 0.03 }));
+            },
+          ),
         { operationId },
       );
     await expect(fail()).rejects.toThrow('bad json');
@@ -1784,13 +1797,16 @@ describe('billing runtime', () => {
       TEAM_ID,
       'embedding',
       () =>
-        withAiMetering({ operationClass: 'embedding', operationId, model: 'embed-test' }, () => {
-          calls += 1;
-          return Promise.resolve({
-            value: { text: 'second' },
-            finish: { usage: { cost: 0.01 } },
-          });
-        }),
+        withAiMetering(
+          { stage: 'test.call', operationClass: 'embedding', operationId, model: 'embed-test' },
+          () => {
+            calls += 1;
+            return Promise.resolve({
+              value: { text: 'second' },
+              finish: { usage: { cost: 0.01 } },
+            });
+          },
+        ),
       { operationId },
     );
     expect(recovered).toEqual({ text: 'second' });
@@ -1812,7 +1828,7 @@ describe('billing runtime', () => {
         TEAM_ID,
         'chat_structured',
         () =>
-          withAiMetering({ operationClass: 'chat_structured' }, () =>
+          withAiMetering({ stage: 'test.call', operationClass: 'chat_structured' }, () =>
             Promise.resolve({
               value: { kind: 'extract' },
               finish: { usage: { cost: 0 } },
@@ -1834,7 +1850,8 @@ describe('billing runtime', () => {
           withAiMetering(
             {
               operationClass: 'chat_structured',
-              stage: 'chat_structured',
+              operationKey: 'chat_structured',
+              stage: 'test.call',
               callMaterial: [material],
             },
             () => {
@@ -1879,14 +1896,22 @@ describe('billing runtime', () => {
       'transcription',
       async () => {
         await withAiMetering(
-          { operationClass: 'transcription', operationId: 'transcription:job-9:0' },
+          {
+            stage: 'test.call',
+            operationClass: 'transcription',
+            operationId: 'transcription:job-9:0',
+          },
           () => {
             calls += 1;
             return Promise.resolve({ value: { text: 'a' }, finish: { usage: { cost: 0.01 } } });
           },
         );
         await withAiMetering(
-          { operationClass: 'transcription', operationId: 'transcription:job-9:1' },
+          {
+            stage: 'test.call',
+            operationClass: 'transcription',
+            operationId: 'transcription:job-9:1',
+          },
           () => {
             calls += 1;
             return Promise.resolve({ value: { text: 'b' }, finish: { usage: { cost: 0.01 } } });
@@ -1927,13 +1952,16 @@ describe('billing runtime', () => {
         TEAM_ID,
         'embedding',
         () =>
-          withAiMetering({ operationClass: 'embedding', operationId, model: 'embed-test' }, () => {
-            calls += 1;
-            return Promise.resolve({
-              value: { text: 'kept' },
-              finish: { usage: { cost: 0.04 } },
-            });
-          }),
+          withAiMetering(
+            { stage: 'test.call', operationClass: 'embedding', operationId, model: 'embed-test' },
+            () => {
+              calls += 1;
+              return Promise.resolve({
+                value: { text: 'kept' },
+                finish: { usage: { cost: 0.04 } },
+              });
+            },
+          ),
         { operationId },
       );
     await expect(run()).rejects.toThrow(/billing_usage_ledger/);
@@ -2002,11 +2030,18 @@ describe('billing runtime', () => {
       TEAM_ID,
       'chat_structured',
       () =>
-        withAiMetering({ operationClass: 'chat_structured', operationId, model: 'chat-test' }, () =>
-          Promise.resolve({
-            value: { headline: 'Shipped\u0000 release' },
-            finish: { usage: { cost: 0.01 } },
-          }),
+        withAiMetering(
+          {
+            stage: 'test.call',
+            operationClass: 'chat_structured',
+            operationId,
+            model: 'chat-test',
+          },
+          () =>
+            Promise.resolve({
+              value: { headline: 'Shipped\u0000 release' },
+              finish: { usage: { cost: 0.01 } },
+            }),
         ),
       { operationId },
     );

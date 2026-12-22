@@ -216,7 +216,7 @@ export async function transcribeAudio(
       {
         operationClass: 'transcription',
         model: modelId,
-        stage: 'transcription',
+        stage: 'transcription.audio',
         callMaterial: [
           modelId,
           input.format ?? '',

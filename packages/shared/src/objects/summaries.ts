@@ -1114,6 +1114,7 @@ export async function generateAndStoreObjectSummary(
   try {
     const structured = deps.chatStructured ?? chatStructured;
     const result = await structured({
+      stage: 'object.summary',
       schema: generatedObjectSummarySchema,
       model: TIMELINE_MODELS.summarization.id,
       instructions:

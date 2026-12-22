@@ -259,14 +259,17 @@ export async function askAgent(
 
   let openRouterUsd = 0;
   let streamedOpenRouterUsd = 0;
+  let presentationUsd = 0;
   let billingFinalized = false;
   const applyCompletedStreamCost = (finishEvent?: OpenRouterFinishEvent) => {
-    openRouterUsd += openRouterUsdForCompletedStream(
+    const usd = openRouterUsdForCompletedStream(
       finishEvent
         ? { stepUsd: streamedOpenRouterUsd, finishEvent }
         : { stepUsd: streamedOpenRouterUsd },
     );
+    openRouterUsd += usd;
     streamedOpenRouterUsd = 0;
+    return usd;
   };
   const settleBilling = async (model?: string) => {
     if (billingFinalized) return;
@@ -277,6 +280,8 @@ export async function askAgent(
         operationId: billingOperationId,
         openRouterUsd,
         deliverySurface: input.deliverySurface,
+        stage: 'agent.turn',
+        stageUsd: { 'agent.presentation': presentationUsd },
         ...(model ? { model } : {}),
       });
     } catch (err) {
@@ -318,6 +323,7 @@ export async function askAgent(
   try {
     const result = streamChat(
       {
+        stage: 'agent.turn',
         ...(deps.modelId ? { model: deps.modelId } : {}),
         instructions,
         messages,
@@ -350,6 +356,7 @@ export async function askAgent(
         const presentationModelAttribution: Partial<StreamChatModelAttribution> = {};
         const finalPass = streamChat(
           {
+            stage: 'agent.presentation',
             instructions: `${presentationPolicy.instructions}\n\n${EXTERNAL_CHAT_FINAL_ANSWER_INSTRUCTIONS}`,
             messages: [
               {
@@ -369,7 +376,7 @@ export async function askAgent(
             },
             onEnd: (event) => {
               Object.assign(presentationModelAttribution, streamChatModelAttribution(event));
-              applyCompletedStreamCost(event);
+              presentationUsd = applyCompletedStreamCost(event);
             },
           },
           deps,

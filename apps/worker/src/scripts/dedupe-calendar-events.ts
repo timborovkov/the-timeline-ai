@@ -232,6 +232,7 @@ export async function aiDuplicateClusters(input: {
   for (const batch of buildAiDuplicateBatches(candidateEvents, batchSize, timeWindowMs)) {
     try {
       const result = await chatStructured({
+        stage: 'calendar.dedupe_script',
         schema: aiDuplicateGroupSchema,
         model: llm.TIMELINE_MODELS.summarization.id,
         instructions:

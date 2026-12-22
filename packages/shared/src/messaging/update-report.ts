@@ -232,6 +232,7 @@ async function activityGroup(input: {
 
   try {
     const { object } = await chatStructured({
+      stage: 'update_report.story',
       schema: storySchema,
       instructions: [
         'Write a compact work briefing from the numbered timeline evidence records.',

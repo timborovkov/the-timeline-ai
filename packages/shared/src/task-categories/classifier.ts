@@ -26,6 +26,7 @@ export async function classifyTaskCategory(
   const call = deps.chatStructured ?? chatStructured;
   const modelId = deps.modelId ?? TIMELINE_MODELS.taskCategorization.id;
   const result = await call({
+    stage: 'task_category.classify',
     schema: taskCategoryClassificationSchema,
     normalizeOutput: normalizeTaskCategoryModelJson,
     instructions: TASK_CATEGORY_SYSTEM_PROMPT,
@@ -56,6 +57,7 @@ export async function classifyTaskCategories(
   const call = deps.chatStructured ?? chatStructured;
   const modelId = deps.modelId ?? TIMELINE_MODELS.taskCategorization.id;
   const result = await call({
+    stage: 'task_category.classify_batch',
     schema: taskCategoryBatchClassificationSchema,
     normalizeOutput: normalizeTaskCategoryModelJson,
     instructions: TASK_CATEGORY_SYSTEM_PROMPT,

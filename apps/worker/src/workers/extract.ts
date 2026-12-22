@@ -327,6 +327,7 @@ export async function processExtractJob(
     .catch(() => null);
   const traceBase = { prompt, instructions: extract.EXTRACTION_SYSTEM_PROMPT, model: modelId };
   const result = await (io.chatStructured ?? llm.chatStructured)({
+    stage: 'extract.facts',
     schema: extract.extractionResultSchema,
     normalizeOutput: extract.normalizeExtractionModelOutput,
     prompt,

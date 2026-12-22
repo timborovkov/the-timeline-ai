@@ -23,6 +23,7 @@ import { isBillingAdmissionError, isExpectedBillingAdmissionFailure } from '#src
 import { effectiveBillingPlanId } from '#src/billing/operator.js';
 import { NIL_UUID } from '#src/identifiers.js';
 import { chatStructured } from '#src/llm/chat.js';
+import type { AiStage } from '#src/llm/stage.js';
 import { childLogger } from '#src/logger.js';
 import {
   collapseDigestCalendarEvents,
@@ -282,11 +283,13 @@ function chunk<T>(arr: T[], size: number): T[][] {
 }
 
 async function requestStructuredDigest(
+  stage: AiStage,
   prompt: string,
   systemPrompt: string,
   scheduled = false,
 ): Promise<DigestText> {
   const result = await chatStructured({
+    stage,
     schema: scheduled ? scheduledDigestSummarySchema : digestSummarySchema,
     instructions: systemPrompt,
     prompt,
@@ -352,6 +355,7 @@ async function summarizeDigestBatches(
   const limit = await digestCostlyWorkerConcurrency();
   const runBatch = (batch: MomentBrief[], index: number) =>
     callStructuredDigest(
+      'digest.map',
       buildDigestPrompt(ctx, batch, { index, total: batches.length }),
       SUMMARIZE_SYSTEM_PROMPT,
     );
@@ -395,14 +399,16 @@ async function summarizeDigestBatches(
 }
 
 async function callStructuredDigest(
+  stage: AiStage,
   prompt: string,
   systemPrompt: string,
   scheduled = false,
 ): Promise<DigestText> {
-  const first = await requestStructuredDigest(prompt, systemPrompt, scheduled);
+  const first = await requestStructuredDigest(stage, prompt, systemPrompt, scheduled);
   if (!digestTextHasBannedInventory(first)) return first;
   log.warn('digest summarizer returned banned artifact inventory; retrying');
   const retry = await requestStructuredDigest(
+    stage,
     `${prompt}\n\n${BANNED_INVENTORY_RETRY}`,
     systemPrompt,
     scheduled,
@@ -424,7 +430,11 @@ async function summarizeMomentBriefs(
 
   if (briefs.length <= SUMMARIZE_BATCH_SIZE) {
     try {
-      return await callStructuredDigest(buildDigestPrompt(ctx, briefs), SUMMARIZE_SYSTEM_PROMPT);
+      return await callStructuredDigest(
+        'digest.summary',
+        buildDigestPrompt(ctx, briefs),
+        SUMMARIZE_SYSTEM_PROMPT,
+      );
     } catch (err) {
       if (isBillingAdmissionError(err)) throw err;
       log.warn(
@@ -470,7 +480,11 @@ async function summarizeMomentBriefs(
   }
 
   try {
-    return await callStructuredDigest(buildReducePrompt(ctx, successful), SUMMARIZE_SYSTEM_PROMPT);
+    return await callStructuredDigest(
+      'digest.reduce',
+      buildReducePrompt(ctx, successful),
+      SUMMARIZE_SYSTEM_PROMPT,
+    );
   } catch (err) {
     if (isBillingAdmissionError(err)) throw err;
     log.warn(
@@ -1193,7 +1207,12 @@ export async function previewWorkspaceUpdate(
   });
   const briefing = summarize
     ? { summary: await summarize(prompt), sections: [] }
-    : await callStructuredDigest(prompt, SCHEDULED_UPDATE_SYSTEM_PROMPT, true);
+    : await callStructuredDigest(
+        'digest.scheduled_update',
+        prompt,
+        SCHEDULED_UPDATE_SYSTEM_PROMPT,
+        true,
+      );
   if ('material' in briefing && !briefing.material) return blockerIds.length ? stillBlocked : null;
   return {
     ...payload,
