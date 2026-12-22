@@ -9,9 +9,10 @@ pack-builder decision. Pack rollout gates live in
 
 Accepted.
 
-Generic ingest webhook, Telegram, Slack and meeting proposals always build and
-cite a pack; there is no rollout switch. Email, note, document, web and object
-repair proposals do not build packs yet.
+Every suggestion-model proposal builds and cites a pack: generic ingest webhooks,
+Telegram, Slack, meetings, email, notes, voice notes, website imports, uploaded
+document chunks and object repair. There is no rollout switch and no unpacked
+path.
 
 ## Context
 
@@ -47,6 +48,9 @@ Timeline will use one shared, deterministic evidence-pack builder for raw-event
 evidence. The builder has consumer policies for `proposal` and `answer` use.
 Typed object, note, task, board, document, and calendar retrieval remains
 adjacent workspace context rather than being relabeled as raw-event evidence.
+The one exception is the uploaded document chunk a document proposal job reads:
+it is a core row cited by its chunk ID and carried by the document's lifecycle
+event, which supplies its visibility and stored evidence reference.
 
 An evidence pack is a bounded build result, not a new durable database
 aggregate. Its input contains one or more anchor raw-event IDs, an authenticated
@@ -158,8 +162,8 @@ Same-conversation core retains its existing two-day window.
 
 ### Citations and proposal lifecycle
 
-Every pack-backed proposal item must return one or more exact raw-event IDs from
-the supplied pack. The worker rejects a bundle with unknown, inaccessible, or
+Every proposal item must return one or more exact row IDs from the supplied
+pack: a raw-event ID, or a chunk ID for a document chunk row. The worker rejects a bundle with unknown, inaccessible, or
 empty item citations. Enforced mode does not fall back to post-hoc lexical quote
 matching.
 

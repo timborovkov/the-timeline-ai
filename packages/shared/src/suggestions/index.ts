@@ -8993,8 +8993,10 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
             targetKind: item.targetKind,
             operation: item.operation,
             targetId: item.targetId ?? null,
+            // A correction rerun over an unchanged pack keeps the original identity, so a
+            // rejected item stays rejected; only a pack revision re-offers it.
             targetIdentity: incomingEvidencePackFingerprint
-              ? `${item.dedupeKey}:evidence:${incomingEvidencePackFingerprint}:revision:${dedupeKey}`
+              ? `${item.dedupeKey}:evidence:${incomingEvidencePackFingerprint}:revision:${evidencePackChanged ? dedupeKey : input.dedupeKey}`
               : item.dedupeKey,
             sourceRefs: itemProjectionContext.sourceRefs,
             authorityPolicyVersion: RECONCILIATION_APPROVAL_POLICY_VERSION,

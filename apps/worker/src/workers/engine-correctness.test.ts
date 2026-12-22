@@ -23,8 +23,17 @@ import { drizzle } from 'drizzle-orm/pglite';
 import type { z } from 'zod';
 
 import { controlledCommunicationAudit } from '#src/test/communication-audit.js';
+import { citeEvidencePackRows } from '#src/test/evidence-pack-citations.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
-import { processSuggestionJob } from '#src/workers/suggestions.js';
+import { processSuggestionJob as processRealSuggestionJob } from '#src/workers/suggestions.js';
+
+// Draft fixtures that do not cite answer like a model citing the pack rows they quote.
+const processSuggestionJob = (...[deps, data, io]: Parameters<typeof processRealSuggestionJob>) =>
+  processRealSuggestionJob(
+    deps,
+    data,
+    io?.chatStructured ? { ...io, chatStructured: citeEvidencePackRows(io.chatStructured) } : io,
+  );
 
 // Real migrated persistence verifies pagination, evidence lifetime and destructive reset isolation.
 // LLM transport is injected; no external model, Redis or customer data is used here.

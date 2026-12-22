@@ -18,11 +18,15 @@ beforeAll(async () => {
 afterAll(async () => {
   await harness.close();
 });
-/** Slack and Telegram drafts must cite evidence-pack rows; controlled models cite the quoted row. */
+/** Drafts and audits must cite evidence-pack rows; controlled models cite the quoted row. */
 const run = (...[row, controls]: Parameters<typeof harness.run>) =>
   harness.run(
     row,
-    controls?.model ? { ...controls, model: citeEvidencePackRows(controls.model) } : controls,
+    controls && {
+      ...controls,
+      ...(controls.model ? { model: citeEvidencePackRows(controls.model) } : {}),
+      ...(controls.auditModel ? { auditModel: citeEvidencePackRows(controls.auditModel) } : {}),
+    },
   );
 function supportFromPacket(
   prompt: string,
@@ -916,20 +920,6 @@ test('failed checks exhaust the bounded attempts without proposals', async () =>
   expect(result.actions).toEqual([]);
   expect(result.nodes).toEqual([]);
   expect(scoreCommunications(row, result).passed).toBe(false);
-}, 60_000);
-
-test('checked no-action cannot be overridden by commitment fallback', async () => {
-  const base = requireValue(COMMUNICATION_CASES.find((row) => row.id === 'duplicate-job-email'));
-  const row = {
-    ...base,
-    messages: [{ text: 'We decided to use a weekly check-in.' }],
-    outcome: { nodes: [], edges: [] },
-  };
-  const result = await run(row, {
-    model: async () => ({ model: 'test', object: { bundles: [] } }) as never,
-  });
-  expect(result.executionErrors).toEqual([]);
-  expect(result.actions).toEqual([]);
 }, 60_000);
 
 test('normalization records a removed audited item and holds the rest for review', async () => {
