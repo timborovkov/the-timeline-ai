@@ -1062,6 +1062,8 @@ describe('processSuggestionJob', () => {
                         canonicalName: 'Fix broken login page',
                         title: 'Fix broken login page',
                         description,
+                        confidence: 'high',
+                        reason: 'A concrete report.',
                         evidenceRawEventIds: [id],
                       },
                       evidenceRawEventIds: [id],

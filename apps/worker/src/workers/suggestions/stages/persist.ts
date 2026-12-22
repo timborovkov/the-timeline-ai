@@ -18,11 +18,7 @@ import type { WorkspaceObjects } from '#src/workers/suggestions/stages/workspace
 type PendingAmendment = Awaited<ReturnType<typeof preparePendingTaskAmendments>>[number];
 type FinalizedProposals = Awaited<ReturnType<typeof finalizeProposalBundles>>;
 
-/**
- * Publishes the proposals and selected amendments, recording pending items for
- * record maintenance. Stops early, reporting `current: false`, when the source
- * stops being current between writes.
- */
+// Bundle and item fields the model sometimes repeats inside a record payload.
 const ITEM_ONLY_FIELDS = [
   'title',
   'description',
@@ -34,8 +30,16 @@ const ITEM_ONLY_FIELDS = [
   'operation',
   'targetKind',
   'targetId',
+  'summary',
+  'reason',
+  'confidence',
 ] as const;
 
+/**
+ * Publishes the proposals and selected amendments, recording pending items for
+ * record maintenance. Stops early, reporting `current: false`, when the source
+ * stops being current between writes.
+ */
 export async function persistProposals(
   db: Db,
   scope: ReturnType<typeof withTeam>,
