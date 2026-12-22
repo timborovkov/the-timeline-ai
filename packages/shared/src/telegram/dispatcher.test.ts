@@ -11,6 +11,7 @@ await vi.mock(
   import.meta.resolve('#src/queue/queues.js'),
   async (importOriginal) => ({
     ...(await importOriginal<typeof QueueModule>()),
+    enqueueObjectSummaryJob: vi.fn().mockResolvedValue({ enqueued: true, jobId: 'summary' }),
     enqueueConversationAgentJob: vi.fn().mockResolvedValue({ enqueued: true, jobId: 'turn' }),
   }),
   () => import('#src/queue/queues.js'),
@@ -31,8 +32,13 @@ const { PGlite } = await import('@electric-sql/pglite');
 const {
   chatSurfaceSessionLinks,
   chatSurfaceTurns,
+  entities,
+  factEntities,
+  facts,
   meetingCaptureConfirmations,
   meetings,
+  objectSummaries,
+  rawEvents,
   reconciliationEvidence,
   savedMeetingAliases,
   savedMeetings,
@@ -593,6 +599,53 @@ describe('handleUpdate telegram edit visibility', () => {
       tg_update_id: 102,
       tg_message_id: 10,
     });
+  });
+
+  it('clears a summary written from text that a Telegram edit replaced', async () => {
+    const message = {
+      message_id: 10,
+      date: 1700000000,
+      chat: { id: 42, type: 'private' as const },
+      from: { id: TG_USER_ID, username: 'alice' },
+    };
+    await handleUpdate(
+      { db: db as never, tg: fakeTg },
+      { update_id: 100, message: { ...message, text: '/note Example plans to cancel' } },
+    );
+    const [event] = await db.select({ id: rawEvents.id }).from(rawEvents);
+    const [object] = await db
+      .insert(entities)
+      .values({ teamId: TEAM_ID, type: 'company', canonicalName: 'Example' })
+      .returning({ id: entities.id });
+    if (!object || !event) throw new Error('seed failed');
+    const [fact] = await db
+      .insert(facts)
+      .values({
+        teamId: TEAM_ID,
+        rawEventId: event.id,
+        statement: 'Example plans to cancel.',
+        confidence: 1,
+        modelVersion: 'test',
+      })
+      .returning({ id: facts.id });
+    if (!fact) throw new Error('seed failed');
+    await db.insert(factEntities).values({ factId: fact.id, entityId: object.id, role: 'subject' });
+    await db.insert(objectSummaries).values({
+      teamId: TEAM_ID,
+      entityId: object.id,
+      status: 'ready',
+      plainText: 'Example plans to cancel.',
+    });
+
+    await handleUpdate(
+      { db: db as never, tg: fakeTg },
+      {
+        update_id: 101,
+        edited_message: { ...message, edit_date: 1700000100, text: '/note Example will renew' },
+      },
+    );
+
+    expect(await db.select().from(objectSummaries)).toEqual([]);
   });
 
   it('does not insert another row when Telegram retries the same update_id', async () => {

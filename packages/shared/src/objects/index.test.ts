@@ -6865,6 +6865,24 @@ describe('object scope — merge cleanup', () => {
       ),
     ).toEqual([]);
 
+    // Every reader hides a summary that cites a hidden message, even before cleanup.
+    expect(await scope.objects.getObjectSummary(citesHidden)).toMatchObject({
+      status: 'missing',
+      plainText: '',
+    });
+    expect(
+      (await scope.objects.listReadyObjectSummaries([citesHidden, citesVisible])).map(
+        (row) => row.entityId,
+      ),
+    ).toEqual([citesVisible]);
+
+    // A failed queue leaves the row, so the next run finds it again.
+    const [first] = found;
+    if (!first) throw new Error('expected a summary');
+    vi.mocked(queue.enqueueObjectSummaryJob).mockRejectedValueOnce(new Error('redis down'));
+    await expect(removeAndRebuildSummary(db, scope, first)).rejects.toThrow('redis down');
+    expect(await listSummariesWithHiddenSources(db, scope)).toEqual(found);
+
     vi.mocked(queue.enqueueObjectSummaryJob).mockClear();
     for (const summary of found) await removeAndRebuildSummary(db, scope, summary);
 

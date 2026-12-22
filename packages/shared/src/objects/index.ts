@@ -92,7 +92,6 @@ import {
 import { resetSurfaceSessionByIdInTransaction } from '#src/conversation-surfaces/scope.js';
 import { uniqueChatTitle } from '#src/conversation-surfaces/titles.js';
 import { reconcileLinkArtifactsForRawEvent } from '#src/conversational/link-artifacts.js';
-import { documentSummarySourcesAreCurrent } from '#src/documents/visibility.js';
 import { dueDateRangeConditions } from '#src/due-date-filter.js';
 import { importedWorkEvents, relatedWorkReferences } from '#src/evidence-pack/work-references.js';
 import { UUID_RE } from '#src/identifiers.js';
@@ -127,6 +126,7 @@ import {
   objectSummarySourceSnapshot,
   type ObjectSummaryView,
 } from '#src/objects/summaries.js';
+import { summarySourcesAreCurrent } from '#src/objects/summary-visibility.js';
 import {
   OBJECT_TYPES as CLIENT_OBJECT_TYPES,
   type ObjectCountFilter,
@@ -3969,7 +3969,7 @@ export async function listReadyObjectSummaries(
         eq(objectSummaries.teamId, scope.teamId),
         inArray(objectSummaries.status, ['ready', 'stale']),
         inArray(objectSummaries.entityId, ids),
-        documentSummarySourcesAreCurrent(scope.teamId, objectSummaries.sourceRefs),
+        summarySourcesAreCurrent(scope.teamId),
       ),
     );
 }
@@ -3988,7 +3988,7 @@ export async function searchObjectsBySummary(
   const conds = [
     eq(objectSummaries.teamId, scope.teamId),
     inArray(objectSummaries.status, ['ready', 'stale']),
-    documentSummarySourcesAreCurrent(scope.teamId, objectSummaries.sourceRefs),
+    summarySourcesAreCurrent(scope.teamId),
     eq(entities.teamId, scope.teamId),
     isNull(entities.mergedIntoId),
   ];

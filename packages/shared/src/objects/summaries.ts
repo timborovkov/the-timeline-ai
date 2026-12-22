@@ -27,15 +27,17 @@ import { z } from 'zod';
 import { isBillingAdmissionError, rethrowBillingAdmission } from '#src/billing/errors.js';
 import { artifactRefCitation } from '#src/citation.js';
 import { listRelatedCuratedDocumentChunks } from '#src/documents/related-chunks.js';
-import {
-  documentProposalEvidenceIsCurrent,
-  documentSummarySourcesAreCurrent,
-} from '#src/documents/visibility.js';
+import { documentProposalEvidenceIsCurrent } from '#src/documents/visibility.js';
 import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import type { chatStructured } from '#src/llm/chat.js';
 import { fenceExternalText } from '#src/llm/external-content.js';
 import { TIMELINE_MODELS, estimateTextTokens, truncateTextToTokenBudget } from '#src/llm/models.js';
 import { runStructuredTask } from '#src/llm/structured-task.js';
+import {
+  sourceEventIsVisible,
+  summaryCitesHiddenSource,
+  summarySourcesAreCurrent,
+} from '#src/objects/summary-visibility.js';
 import * as queue from '#src/queue/queues.js';
 import { stableStringify } from '#src/stable-stringify.js';
 import type { TeamScopeCore } from '#src/team-scope-core.js';
@@ -834,7 +836,7 @@ export async function getObjectSummary(
         and(
           eq(objectSummaries.teamId, scope.teamId),
           eq(objectSummaries.entityId, entityId),
-          documentSummarySourcesAreCurrent(scope.teamId, objectSummaries.sourceRefs),
+          summarySourcesAreCurrent(scope.teamId),
         ),
       )
       .limit(1),
@@ -871,7 +873,7 @@ export async function getObjectSummaryFromSnapshot(
       and(
         eq(objectSummaries.teamId, scope.teamId),
         eq(objectSummaries.entityId, entityId),
-        documentSummarySourcesAreCurrent(scope.teamId, objectSummaries.sourceRefs),
+        summarySourcesAreCurrent(scope.teamId),
       ),
     )
     .limit(1);
@@ -1242,6 +1244,21 @@ export async function generateAndStoreObjectSummary(
     await db
       .delete(objectSummaries)
       .where(and(eq(objectSummaries.teamId, scope.teamId), eq(objectSummaries.entityId, entityId)));
+    // An earlier summary may still shape the object's search vector.
+    const [earlier] = await db
+      .select({ id: objectSummaryRuns.id })
+      .from(objectSummaryRuns)
+      .where(
+        and(
+          eq(objectSummaryRuns.teamId, scope.teamId),
+          eq(objectSummaryRuns.entityId, entityId),
+          eq(objectSummaryRuns.status, 'ready'),
+        ),
+      )
+      .limit(1);
+    if (earlier) {
+      await (deps.enqueueObjectEmbedJob ?? queue.enqueueObjectEmbedJob)(scope.teamId, entityId);
+    }
     return { status: 'skipped', reason: packet.cannotGenerateReason ?? 'not_enough_object_memory' };
   }
 
@@ -1438,29 +1455,8 @@ export async function listSummariesWithHiddenSources(
 ): Promise<{ summaryId: string; entityId: string }[]> {
   await scope.requireMembership();
   const teamId = scope.teamId;
-  const visible = sql`source_event.team_id = ${teamId}
-    AND source_event.visibility = 'team'
-    AND COALESCE(source_event.source_metadata ->> 'deleted', 'false') <> 'true'`;
-  // Compared as uuid so each lookup uses the primary key, not a scan of every event.
-  const refId = sql`CASE WHEN pg_input_is_valid(summary_ref ->> 'id', 'uuid')
-    THEN (summary_ref ->> 'id')::uuid END`;
-  const citesHidden = sql<boolean>`EXISTS (
-    SELECT 1 FROM jsonb_array_elements(${objectSummaries.sourceRefs}) AS summary_ref
-    WHERE (
-      summary_ref ->> 'kind' = 'timeline_event'
-      AND NOT EXISTS (
-        SELECT 1 FROM raw_events AS source_event
-        WHERE source_event.id = ${refId} AND ${visible}
-      )
-    ) OR (
-      summary_ref ->> 'kind' = 'fact'
-      AND NOT EXISTS (
-        SELECT 1 FROM facts AS source_fact
-        JOIN raw_events AS source_event ON source_event.id = source_fact.raw_event_id
-        WHERE source_fact.id = ${refId} AND ${visible}
-      )
-    )
-  )`;
+  const visible = sourceEventIsVisible(teamId);
+  const citesHidden = summaryCitesHiddenSource(teamId);
   const linkedToHidden = sql`EXISTS (
     SELECT 1 FROM raw_events AS source_event
     WHERE source_event.team_id = ${teamId} AND NOT (${visible}) AND source_event.id IN (
@@ -1507,25 +1503,25 @@ export async function listSummariesWithHiddenSources(
   return found;
 }
 
-/** Deletes one stored summary, then queues its rebuild from what is visible now. */
+/**
+ * Deletes one stored summary and rebuilds it from what is visible now. The rebuild
+ * is queued first, so a failure leaves the row for the next cleanup run to find.
+ */
 export async function removeAndRebuildSummary(
   db: Db,
   scope: TeamScopeCore,
   summary: { summaryId: string; entityId: string },
 ): Promise<void> {
   await scope.requireMembership();
+  await queue.enqueueObjectSummaryJob(
+    { teamId: scope.teamId, objectId: summary.entityId, trigger: 'auto' },
+    { delayMs: OBJECT_SUMMARY_FIRST_DELAY_MS },
+  );
   await db
     .delete(objectSummaries)
     .where(
       and(eq(objectSummaries.teamId, scope.teamId), eq(objectSummaries.id, summary.summaryId)),
     );
-  await queue.enqueueObjectSummaryJob(
-    { teamId: scope.teamId, objectId: summary.entityId, trigger: 'auto' },
-    { delayMs: OBJECT_SUMMARY_FIRST_DELAY_MS },
-  );
-  // The search vector was computed from the deleted text, and the rebuild may not
-  // have enough sources left to replace it.
-  await queue.enqueueObjectEmbedJob(scope.teamId, summary.entityId);
 }
 
 export function sourceRefCitation(ref: ObjectSummarySourceRef): string {

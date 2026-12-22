@@ -10,6 +10,7 @@ await vi.mock(
   import.meta.resolve('#src/queue/queues.js'),
   async (importOriginal) => ({
     ...(await importOriginal<typeof QueueModule>()),
+    enqueueObjectSummaryJob: vi.fn().mockResolvedValue({ enqueued: true, jobId: 'summary' }),
     enqueueConversationAgentJob: vi.fn().mockResolvedValue({ enqueued: true, jobId: 'turn' }),
   }),
   () => import('#src/queue/queues.js'),
@@ -43,8 +44,12 @@ const { PGlite } = await import('@electric-sql/pglite');
 const {
   chatSessions,
   chatSurfaceTurns,
+  entities,
+  factEntities,
+  facts,
   meetingCaptureConfirmations,
   meetings,
+  objectSummaries,
   rawEvents,
   reconciliationEvidence,
   savedMeetingAliases,
@@ -60,6 +65,7 @@ const { drizzle } = await import('drizzle-orm/pglite');
 const { encryptJson, resetSecretsKeyCacheForTests } = await import('#src/crypto/secrets.js');
 const { insertRestrictedFreeBillingAccount } = await import('#src/billing/capacity.js');
 const { resetEnvForTests } = await import('#src/env.js');
+const { enqueueObjectSummaryJob } = await import('#src/queue/queues.js');
 const { resetMeetingBotProviderForTests } = await import('#src/meeting-bots/index.js');
 const {
   bindSlackConversation,
@@ -442,6 +448,66 @@ describe('Slack dispatcher routing', () => {
       delete_reason: 'slack_deleted_at_source',
     });
   });
+
+  it.each(['message_deleted', 'message_changed'] as const)(
+    'clears a summary written from the old text on %s',
+    async (subtype) => {
+      await seedBoundSlackUser(db, 'C_SUMMARY');
+      const message = {
+        type: 'message',
+        channel: 'C_SUMMARY',
+        channel_type: 'channel',
+        user: 'U_SLACK',
+        text: 'Example plans to cancel',
+        ts: '1700000000.000900',
+      };
+      await handleSlackEnvelope({ db: db as never }, slackEnvelope('EvSummary', message));
+      const [event] = await db.select({ id: rawEvents.id }).from(rawEvents);
+      const [object] = await db
+        .insert(entities)
+        .values({ teamId: TEAM_A, type: 'company', canonicalName: 'Example' })
+        .returning({ id: entities.id });
+      if (!object || !event) throw new Error('seed failed');
+      const [fact] = await db
+        .insert(facts)
+        .values({
+          teamId: TEAM_A,
+          rawEventId: event.id,
+          statement: 'Example plans to cancel.',
+          confidence: 1,
+          modelVersion: 'test',
+        })
+        .returning({ id: facts.id });
+      if (!fact) throw new Error('seed failed');
+      await db
+        .insert(factEntities)
+        .values({ factId: fact.id, entityId: object.id, role: 'subject' });
+      await db.insert(objectSummaries).values({
+        teamId: TEAM_A,
+        entityId: object.id,
+        status: 'ready',
+        plainText: 'Example plans to cancel.',
+      });
+
+      await handleSlackEnvelope(
+        { db: db as never },
+        slackEnvelope('EvSummaryChange', {
+          ...message,
+          subtype,
+          ts: '1700000001.000900',
+          ...(subtype === 'message_deleted'
+            ? { deleted_ts: message.ts }
+            : { message: { ...message, text: 'Example will renew' } }),
+        }),
+      );
+
+      expect(await db.select().from(objectSummaries)).toEqual([]);
+      expect(enqueueObjectSummaryJob).toHaveBeenCalledWith(
+        { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
+        { delayMs: 120_000 },
+      );
+    },
+  );
 
   it('does not call the agent for a bare app mention', async () => {
     const fetchMock = installFetchMock();
