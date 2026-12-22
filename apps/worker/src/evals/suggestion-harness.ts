@@ -4,7 +4,6 @@ import { conversationReviews, entities, rawEvents, teams, type Db } from '@timel
 import { handleInbound } from '@timeline/shared/email';
 import { getEnv } from '@timeline/shared/env';
 import { chatStructured, TIMELINE_MODELS } from '@timeline/shared/llm';
-import { planReconciliation } from '@timeline/shared/reconciliation/planner';
 import { withTeam } from '@timeline/shared/team-scope';
 import { createResettablePGliteTestDb } from '@timeline/shared/test/pglite';
 import { eq } from 'drizzle-orm';
@@ -155,7 +154,6 @@ export async function createSuggestionHarness(
           TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
         }),
         modelId,
-        ...(model === chatStructured ? { planReconciliation } : {}),
         taskCategoryClassificationEnabled: false,
         evidencePackMode: 'off',
         takeIngestProcessingSlot: () => Promise.resolve({ allowed: true, retryAfterMs: 0 }),
