@@ -163,6 +163,7 @@ import {
   likePattern,
   textMentionsAnyValue,
 } from '#src/sql-like.js';
+import { stableStringify } from '#src/stable-stringify.js';
 import {
   readTaskCategoryFilterRefreshState,
   type TaskCategoryFilterRefreshState,
@@ -1132,26 +1133,6 @@ function canonicalRelationshipEndpoints(
   if (kind !== 'related') return { fromEntityId, toEntityId };
   const [from, to] = [fromEntityId, toEntityId].sort();
   return { fromEntityId: from ?? fromEntityId, toEntityId: to ?? toEntityId };
-}
-
-/**
- * Order-stable JSON serialization. Used by `updateObject` to decide whether
- * a patch actually changes a jsonb column — without sorted keys, a form
- * that posts `{a:1,b:2}` and a backend that round-trips it as `{b:2,a:1}`
- * would register as a change on every save and write phantom audit rows.
- */
-function stableStringify(value: unknown): string {
-  return JSON.stringify(value, (_key, val: unknown) => {
-    if (val && typeof val === 'object' && !Array.isArray(val) && !(val instanceof Date)) {
-      const record = val as Record<string, unknown>;
-      const sorted: Record<string, unknown> = {};
-      for (const k of Object.keys(record).sort()) {
-        sorted[k] = record[k];
-      }
-      return sorted;
-    }
-    return val;
-  });
 }
 
 function metadataString(metadata: Record<string, unknown>, key: string): string | null {

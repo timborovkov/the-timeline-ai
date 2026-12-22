@@ -1,11 +1,11 @@
 import { z } from 'zod';
 
-import { fenceExternalContent } from '#src/agent/external-content.js';
 import { defineAgentTool } from '#src/agent/tools/define.js';
 import {
   searchIntegrationEventsInput,
   getIntegrationResourceInput,
 } from '#src/integrations/tool-inputs.js';
+import { fenceExternalContent } from '#src/llm/external-content.js';
 import { enrichEvidenceContext } from '#src/retrieval/context.js';
 import { type SearchRankingSummary } from '#src/retrieval/ranking.js';
 

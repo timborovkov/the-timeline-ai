@@ -226,7 +226,9 @@ describe('dedupe-calendar-events script', () => {
     const chatStructured = vi.fn((_input: { prompt: string }) => {
       calls += 1;
       if (calls === 2) return Promise.reject(new Error('rate limited'));
-      const parsed = JSON.parse(_input.prompt) as { events: { id: string }[] };
+      // Events reach the model inside an external-content fence.
+      const fenced = /^<external_content[^>]*>(.*)<\/external_content>$/s.exec(_input.prompt);
+      const parsed = JSON.parse(fenced?.[1] ?? '') as { events: { id: string }[] };
       return Promise.resolve({
         object: {
           duplicate_groups: [

@@ -26,6 +26,5 @@ export function normalizeExtractionModelOutput(value: unknown): unknown {
           }),
         }
       : {}),
-    choice: row.choice ?? row.candidate_index ?? row.candidateIndex ?? row.index,
   };
 }

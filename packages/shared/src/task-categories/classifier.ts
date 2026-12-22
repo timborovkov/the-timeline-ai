@@ -1,5 +1,6 @@
-import { chatStructured } from '#src/llm/chat.js';
+import type { chatStructured } from '#src/llm/chat.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
+import { runStructuredTask } from '#src/llm/structured-task.js';
 import { normalizeTaskCategoryModelJson } from '#src/task-categories/model-output.js';
 import {
   TASK_CATEGORY_BATCH_LIMIT,
@@ -24,17 +25,17 @@ export async function classifyTaskCategory(
     abortSignal?: AbortSignal;
   } = {},
 ): Promise<{ category: TaskCategory; confidence: number; model: string }> {
-  const call = deps.chatStructured ?? chatStructured;
-  const modelId = deps.modelId ?? TIMELINE_MODELS.taskCategorization.id;
-  const result = await call({
-    stage: 'task_category.classify',
-    schema: taskCategoryClassificationSchema,
-    normalizeOutput: normalizeTaskCategoryModelJson,
-    instructions: TASK_CATEGORY_SYSTEM_PROMPT,
-    prompt: buildTaskCategoryPrompt(packet),
-    model: modelId,
-    ...(deps.abortSignal ? { abortSignal: deps.abortSignal } : {}),
-  });
+  const result = await runStructuredTask(
+    {
+      stage: 'task_category.classify',
+      schema: taskCategoryClassificationSchema,
+      normalizeOutput: normalizeTaskCategoryModelJson,
+      instructions: TASK_CATEGORY_SYSTEM_PROMPT,
+      model: deps.modelId ?? TIMELINE_MODELS.taskCategorization.id,
+    },
+    { prompt: buildTaskCategoryPrompt(packet), abortSignal: deps.abortSignal },
+    { chatStructured: deps.chatStructured },
+  );
   return { ...result.object, model: result.model };
 }
 
@@ -59,17 +60,17 @@ export async function classifyTaskCategories(
     }
     keys.add(item.key);
   }
-  const call = deps.chatStructured ?? chatStructured;
-  const modelId = deps.modelId ?? TIMELINE_MODELS.taskCategorization.id;
-  const result = await call({
-    stage: 'task_category.classify_batch',
-    schema: taskCategoryBatchClassificationSchema,
-    normalizeOutput: normalizeTaskCategoryModelJson,
-    instructions: TASK_CATEGORY_SYSTEM_PROMPT,
-    prompt: buildTaskCategoryBatchPrompt(items),
-    model: modelId,
-    ...(deps.abortSignal ? { abortSignal: deps.abortSignal } : {}),
-  });
+  const result = await runStructuredTask(
+    {
+      stage: 'task_category.classify_batch',
+      schema: taskCategoryBatchClassificationSchema,
+      normalizeOutput: normalizeTaskCategoryModelJson,
+      instructions: TASK_CATEGORY_SYSTEM_PROMPT,
+      model: deps.modelId ?? TIMELINE_MODELS.taskCategorization.id,
+    },
+    { prompt: buildTaskCategoryBatchPrompt(items), abortSignal: deps.abortSignal },
+    { chatStructured: deps.chatStructured },
+  );
   const seen = new Set<string>();
   const predictions: TaskCategoryBatchPrediction[] = [];
   for (const prediction of result.object.predictions) {

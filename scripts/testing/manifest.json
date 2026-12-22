@@ -1729,9 +1729,6 @@
   "packages/shared/src/agent/evals.test.ts": {
     "group": "integration"
   },
-  "packages/shared/src/agent/external-content.test.ts": {
-    "group": "unit"
-  },
   "packages/shared/src/agent/live-eval.test.ts": {
     "group": "live"
   },
@@ -2126,6 +2123,9 @@
   "packages/shared/src/llm/errors.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/llm/external-content.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/llm/memory.test.ts": {
     "group": "unit"
   },
@@ -2133,6 +2133,9 @@
     "group": "unit"
   },
   "packages/shared/src/llm/privacy.test.ts": {
+    "group": "unit"
+  },
+  "packages/shared/src/llm/structured-task.test.ts": {
     "group": "unit"
   },
   "packages/shared/src/llm/tracing.test.ts": {

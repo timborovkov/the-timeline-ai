@@ -1,4 +1,3 @@
-import { fenceExternalContent } from '#src/agent/external-content.js';
 import type {
   RetrievalRecipe,
   RetrieveWorkspaceContextInput,
@@ -12,6 +11,7 @@ import {
   type EvidencePackMetrics,
 } from '#src/evidence-pack/index.js';
 import { UUID_RE } from '#src/identifiers.js';
+import { fenceExternalContent } from '#src/llm/external-content.js';
 import { type ObjectSummarySourceRef, sourceRefCitation } from '#src/objects/summaries.js';
 import { enrichEvidenceContext, expandEvidenceConversations } from '#src/retrieval/context.js';
 import type { SearchRankingSummary } from '#src/retrieval/ranking.js';

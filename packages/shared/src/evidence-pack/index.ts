@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { fenceExternalContent } from '#src/agent/external-content.js';
+import { fenceExternalContent } from '#src/llm/external-content.js';
 import { recordFromUnknown } from '#src/objects/row.js';
 import type { SourceRef, VisibilityEnvelope } from '#src/reconciliation/core.js';
 import { suggestionDedupeKey } from '#src/suggestions/dedupe-key.js';

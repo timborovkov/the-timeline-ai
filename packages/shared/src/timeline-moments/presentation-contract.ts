@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import { classifyCapturedEvent } from '#src/event-class.js';
+import { fenceExternalText } from '#src/llm/external-content.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
+import { stableStringify } from '#src/stable-stringify.js';
 import type { TimelineMoment, TimelineMomentEvent } from '#src/timeline-moments/index.js';
 
 /** A single chat message this long is worth a headline of its own. */
@@ -88,21 +90,6 @@ export type TimelineMomentPresentationResult =
       reason: string;
       cacheKey: TimelineMomentPresentationCacheKey;
     };
-
-function stableStringify(value: unknown): string {
-  return JSON.stringify(value, (_key, val: unknown) => {
-    if (val instanceof Date) return val.toISOString();
-    if (val && typeof val === 'object' && !Array.isArray(val)) {
-      const record = val as Record<string, unknown>;
-      return Object.fromEntries(
-        Object.keys(record)
-          .sort()
-          .map((key) => [key, record[key]]),
-      );
-    }
-    return val;
-  });
-}
 
 function fingerprint(value: unknown): string {
   return createHash('sha256').update(stableStringify(value)).digest('hex');
@@ -221,19 +208,8 @@ export function timelineMomentPresentationEligibility(
   return { eligible: reasons.length > 0, reasons };
 }
 
-function fenceAttr(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-function fenceExternalContent(text: string | null | undefined, event: TimelineMomentEvent): string {
-  const sanitized = (text ?? '').replace(/<\/?external_content[^>]*>/gi, '[fence-removed]');
-  return `<external_content source="${fenceAttr(event.source)}" event_id="${fenceAttr(
-    event.id,
-  )}">${sanitized}</external_content>`;
+function fenceEventText(text: string | null | undefined, event: TimelineMomentEvent): string {
+  return fenceExternalText(text, { source: event.source, eventId: event.id });
 }
 
 function eventPromptRows(moment: TimelineMoment): string {
@@ -248,8 +224,8 @@ function eventPromptRows(moment: TimelineMoment): string {
         `id: ${event.id}`,
         `source: ${event.source}`,
         `occurred_at: ${occurredAt}`,
-        `metadata: ${fenceExternalContent(metadata.slice(0, 1200), event)}`,
-        fenceExternalContent(event.contentText, event),
+        `metadata: ${fenceEventText(metadata.slice(0, 1200), event)}`,
+        fenceEventText(event.contentText, event),
       ].join('\n');
     })
     .join('\n\n');

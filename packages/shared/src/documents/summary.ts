@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { fenceExternalContent } from '#src/agent/external-content.js';
 import { chatStructured } from '#src/llm/chat.js';
+import { fenceExternalContent } from '#src/llm/external-content.js';
 import { TIMELINE_MODELS, truncateTextToTokenBudget } from '#src/llm/models.js';
 
 /** A few pages of text is enough to say what a document is; the rest only adds cost. */

@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-import { fenceExternalContent } from '#src/agent/external-content.js';
 import { defineAgentTool } from '#src/agent/tools/define.js';
 import { artifactRefCitation } from '#src/citation.js';
 import { UUID_RE } from '#src/identifiers.js';
+import { fenceExternalContent } from '#src/llm/external-content.js';
 import { childLogger } from '#src/logger.js';
 import * as objects from '#src/objects/index.js';
 import {

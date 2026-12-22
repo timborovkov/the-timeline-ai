@@ -326,17 +326,22 @@ export async function processExtractJob(
     .begin([row.id, ...recentRows.map((event) => event.id)])
     .catch(() => null);
   const traceBase = { prompt, instructions: extract.EXTRACTION_SYSTEM_PROMPT, model: modelId };
-  const result = await (io.chatStructured ?? llm.chatStructured)({
-    stage: 'extract.facts',
-    schema: extract.extractionResultSchema,
-    normalizeOutput: extract.normalizeExtractionModelOutput,
-    prompt,
-    instructions: extract.EXTRACTION_SYSTEM_PROMPT,
-    model: modelId,
-  }).catch(async (error: unknown) => {
-    await evaluation.finish(ticket, { ...traceBase, failed: true }).catch(() => undefined);
-    throw error;
-  });
+  const result = await llm
+    .runStructuredTask(
+      {
+        stage: 'extract.facts',
+        schema: extract.extractionResultSchema,
+        normalizeOutput: extract.normalizeExtractionModelOutput,
+        instructions: extract.EXTRACTION_SYSTEM_PROMPT,
+        model: modelId,
+      },
+      { prompt },
+      { chatStructured: io.chatStructured },
+    )
+    .catch(async (error: unknown) => {
+      await evaluation.finish(ticket, { ...traceBase, failed: true }).catch(() => undefined);
+      throw error;
+    });
   await evaluation
     .finish(ticket, { ...traceBase, model: result.model, output: result.object })
     .catch(() => undefined);
@@ -351,21 +356,13 @@ export async function processExtractJob(
       })),
   };
 
-  const resolvedFacts: {
-    statement: string;
-    confidence: number;
-    entityIds: (string | null)[];
-    mentions: (typeof extractionResult.facts)[number]['mentions'];
-  }[] = [];
-  for (const fact of extractionResult.facts) {
-    const entityIds = await extract.lookupMentions(deps.db, teamId, fact.mentions, fact.statement);
-    resolvedFacts.push({
-      statement: fact.statement,
-      confidence: fact.confidence,
-      entityIds,
-      mentions: fact.mentions,
-    });
-  }
+  const factEntityIds = await extract.lookupMentions(deps.db, teamId, extractionResult.facts);
+  const resolvedFacts = extractionResult.facts.map((fact, index) => ({
+    statement: fact.statement,
+    confidence: fact.confidence,
+    entityIds: factEntityIds[index] ?? [],
+    mentions: fact.mentions,
+  }));
 
   let factsInserted = 0;
   const insertedFactIds: string[] = [];

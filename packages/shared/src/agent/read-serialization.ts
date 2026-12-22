@@ -1,10 +1,10 @@
 import { BOARD_TEMPLATE_KINDS } from '@timeline/db/contracts/board-kinds';
 import { z } from 'zod';
 
-import { fenceExternalContent } from '#src/agent/external-content.js';
 import type * as boards from '#src/boards/index.js';
 import { artifactRefCitation } from '#src/citation.js';
 import { UUID_RE } from '#src/identifiers.js';
+import { fenceExternalContent } from '#src/llm/external-content.js';
 import type { TeamScope } from '#src/team-scope.js';
 import {
   buildTimelineMoments,
