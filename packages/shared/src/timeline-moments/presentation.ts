@@ -46,6 +46,7 @@ export async function generateTimelineMomentPresentation(
       normalizeOutput: normalizeTimelineMomentPresentationOutput,
       instructions: prompt.instructions,
       model,
+      reasoningEffort: 'none',
     },
     { prompt: prompt.prompt },
     { chatStructured: options.chatStructured },

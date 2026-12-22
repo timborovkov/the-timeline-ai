@@ -59,7 +59,9 @@ export async function judgeDriveChange(input: {
       stage: 'drive.judge',
       schema: driveChangeJudgeSchema,
       model: driveJudgeModelId(),
-      maxOutputTokens: 250,
+      // An answer that hits this cap is paid for twice.
+      maxOutputTokens: 1000,
+      reasoningEffort: 'none',
     },
     { prompt: driveChangeJudgePrompt(input) },
   );

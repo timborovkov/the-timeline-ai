@@ -47,6 +47,7 @@ import {
   joinSavedMeetingByCommand,
 } from '#src/meetings/quick-capture.js';
 import { detectMeetingPlatform } from '#src/meetings/scope.js';
+import { clearSummariesForWithdrawnEvents } from '#src/objects/withdrawn-sources.js';
 import { activeWorkspaceCondition, assertActivePrincipal } from '#src/platform-admin/runtime.js';
 import {
   admitAndEnqueueRawEventEnrichment,
@@ -1114,11 +1115,12 @@ async function handleMessageEvent(
   event: SlackMessageEvent,
 ): Promise<void> {
   if (event.subtype === 'message_deleted') {
-    await tombstoneSlackSourceDeletes(deps.db, {
+    const withdrawn = await tombstoneSlackSourceDeletes(deps.db, {
       workspaceId: workspace.id,
       channel: event.channel,
       ts: event.deleted_ts ?? event.previous_message?.ts ?? event.ts,
     });
+    await clearSummariesForWithdrawnEvents(deps.db, withdrawn, 'slack_deleted_at_source');
     return;
   }
   if (event.bot_id || event.user === workspace.botUserId) return;
@@ -1427,6 +1429,7 @@ async function insertSlackEvent(
       .returning({ id: rawEvents.id, teamId: rawEvents.teamId });
     return rows[0] ?? null;
   }
+  let withdrawn: WithdrawnEvent[] = [];
   const row = await db.transaction(async (tx) => {
     await lockSlackWorkspaceCapture(tx, input.workspaceId);
     if (await isSlackMessageDeleted(tx, input.workspaceId, input.channelId, input.messageTs))
@@ -1436,10 +1439,14 @@ async function insertSlackEvent(
     const row = await insert(tx);
     const latest = await findLatestSlackRevision(tx, input);
     if (latest) {
-      await tombstoneSupersededSlackRevisions(tx, { ...input, supersededByEventId: latest.id });
+      withdrawn = await tombstoneSupersededSlackRevisions(tx, {
+        ...input,
+        supersededByEventId: latest.id,
+      });
     }
     return row && latest?.id === row.id ? row : null;
   });
+  await clearSummariesForWithdrawnEvents(db, withdrawn, 'slack_superseded_by_edit');
   if (row) await normalizeRawEventEvidence(db, row);
   return row;
 }
@@ -2111,11 +2118,16 @@ async function findSlackLinkForTeam(
   return rows[0] ?? null;
 }
 
+interface WithdrawnEvent {
+  id: string;
+  teamId: string;
+}
+
 async function tombstoneSlackSourceDeletes(
   db: Db,
   input: { workspaceId: string; channel: string; ts: string },
-): Promise<void> {
-  await db.transaction(async (tx) => {
+): Promise<WithdrawnEvent[]> {
+  return db.transaction(async (tx) => {
     await lockSlackWorkspaceCapture(tx, input.workspaceId);
     await tx
       .insert(slackMessageTombstones)
@@ -2138,22 +2150,24 @@ async function tombstoneSlackSourceDeletes(
         ),
       );
 
+    const withdrawn: WithdrawnEvent[] = [];
     for (const row of rows) {
-      await tombstoneSlackSourceDelete(tx, { ...input, teamId: row.teamId });
+      withdrawn.push(...(await tombstoneSlackSourceDelete(tx, { ...input, teamId: row.teamId })));
     }
+    return withdrawn;
   });
 }
 
 async function tombstoneSlackSourceDelete(
   db: DbOrTx,
   input: { teamId: string; workspaceId: string; channel: string; ts: string },
-): Promise<void> {
+): Promise<WithdrawnEvent[]> {
   const patch = JSON.stringify({
     deleted: true,
     delete_reason: 'slack_deleted_at_source',
     deleted_at: new Date().toISOString(),
   });
-  await db
+  return db
     .update(rawEvents)
     .set({
       sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
@@ -2167,7 +2181,8 @@ async function tombstoneSlackSourceDelete(
         sql`${rawEvents.sourceMetadata} ->> 'slack_message_ts' = ${input.ts}`,
         sql`COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'`,
       ),
-    );
+    )
+    .returning({ id: rawEvents.id, teamId: rawEvents.teamId });
 }
 
 async function lockSlackWorkspaceCapture(db: DbOrTx, workspaceId: string): Promise<void> {
@@ -2209,14 +2224,14 @@ async function tombstoneSupersededSlackRevisions(
     messageTs: string;
     supersededByEventId: string;
   },
-): Promise<void> {
+): Promise<WithdrawnEvent[]> {
   const patch = JSON.stringify({
     deleted: true,
     delete_reason: 'slack_superseded_by_edit',
     deleted_at: new Date().toISOString(),
     superseded_by_event_id: input.supersededByEventId,
   });
-  await db
+  return db
     .update(rawEvents)
     .set({
       sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
@@ -2231,7 +2246,8 @@ async function tombstoneSupersededSlackRevisions(
         sql`${rawEvents.sourceMetadata} ->> 'slack_message_ts' = ${input.messageTs}`,
         sql`COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'`,
       ),
-    );
+    )
+    .returning({ id: rawEvents.id, teamId: rawEvents.teamId });
 }
 
 async function lockSlackMessageRevisions(

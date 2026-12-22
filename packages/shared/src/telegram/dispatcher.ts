@@ -51,6 +51,7 @@ import {
   joinSavedMeetingByCommand,
 } from '#src/meetings/quick-capture.js';
 import { detectMeetingPlatform } from '#src/meetings/scope.js';
+import { clearSummariesForWithdrawnEvents } from '#src/objects/withdrawn-sources.js';
 import { activeWorkspaceCondition } from '#src/platform-admin/runtime.js';
 import { checkRateLimit, rateLimitKey, RATE_LIMITS } from '#src/rate-limit/index.js';
 import {
@@ -2039,6 +2040,7 @@ async function insertEvent(
     return inserted[0] ?? null;
   }
 
+  let withdrawn: WithdrawnEvent[] = [];
   const row = input.isEdit
     ? await db.transaction(async (tx) => {
         await lockTelegramMessageRevisions(tx, {
@@ -2055,7 +2057,7 @@ async function insertEvent(
             messageId: input.message.message_id,
           });
           if (latest) {
-            await tombstoneSupersededTelegramRevisions(tx, {
+            withdrawn = await tombstoneSupersededTelegramRevisions(tx, {
               teamId,
               chatId: input.message.chat.id,
               messageId: input.message.message_id,
@@ -2068,6 +2070,7 @@ async function insertEvent(
       })
     : await insertRawEvent(db);
 
+  await clearSummariesForWithdrawnEvents(db, withdrawn, 'telegram_superseded_by_edit');
   if (row) await normalizeRawEventEvidence(db, row);
 
   const linkTarget =
@@ -2146,6 +2149,11 @@ async function normalizeRawEventEvidence(
   });
 }
 
+interface WithdrawnEvent {
+  id: string;
+  teamId: string;
+}
+
 async function tombstoneSupersededTelegramRevisions(
   db: DbOrTx,
   input: {
@@ -2154,14 +2162,14 @@ async function tombstoneSupersededTelegramRevisions(
     messageId: number;
     supersededByEventId: string;
   },
-): Promise<void> {
+): Promise<WithdrawnEvent[]> {
   const patch = JSON.stringify({
     deleted: true,
     delete_reason: 'telegram_superseded_by_edit',
     deleted_at: new Date().toISOString(),
     superseded_by_event_id: input.supersededByEventId,
   });
-  await db
+  return db
     .update(rawEvents)
     .set({
       sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
@@ -2175,7 +2183,8 @@ async function tombstoneSupersededTelegramRevisions(
         sql`(${rawEvents.sourceMetadata} ->> 'tg_message_id')::bigint = ${input.messageId}`,
         sql`COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'`,
       ),
-    );
+    )
+    .returning({ id: rawEvents.id, teamId: rawEvents.teamId });
 }
 
 async function resolveTelegramVisibilityOwnerUserId(

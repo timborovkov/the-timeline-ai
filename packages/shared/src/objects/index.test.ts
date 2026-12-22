@@ -98,10 +98,14 @@ const { resetEnvForTests } = await import('#src/env.js');
 const { chatStructured } = await import('#src/llm/chat.js');
 const { BillingAdmissionError } = await import('#src/billing/errors.js');
 const { TimelineAiError } = await import('#src/llm/errors.js');
-const { TIMELINE_MODELS } = await import('#src/llm/models.js');
 const { buildObjectDirectWriteSourceContext } = await import('#src/objects/index.js');
-const { generateAndStoreObjectSummary, invalidateObjectSummariesForRawEvent } =
-  await import('#src/objects/summaries.js');
+const {
+  generateAndStoreObjectSummary,
+  invalidateObjectSummariesForRawEvent,
+  listSummariesWithHiddenSources,
+  removeAndRebuildSummary,
+} = await import('#src/objects/summaries.js');
+const { TIMELINE_MODELS } = await import('#src/llm/models.js');
 const { encodeCursor } = await import('#src/pagination.js');
 const queue = await import('#src/queue/queues.js');
 const { withTeam } = await import('#src/team-scope.js');
@@ -5284,10 +5288,12 @@ describe('object scope — merge cleanup', () => {
       expect(rows[0]?.staleAt).toBeInstanceOf(Date);
       expect(rows[0]?.plainText).toBe('NVP is in discovery.');
     });
-    expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
-      { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
-      { delayMs: 120_000 },
-    );
+    await vi.waitFor(() => {
+      expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
+        { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
+        { delayMs: 600_000 },
+      );
+    });
   });
 
   it('uses generator source windows for object detail summary eligibility', async () => {
@@ -5590,10 +5596,12 @@ describe('object scope — merge cleanup', () => {
       expect(rows[0]?.status).toBe('pending');
       expect(rows[0]?.plainText).toBe('');
     });
-    expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
-      { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
-      { delayMs: 120_000 },
-    );
+    await vi.waitFor(() => {
+      expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
+        { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
+        { delayMs: 120_000 },
+      );
+    });
   });
 
   it('marks a pending summary with existing prose stale when memory changes mid-generation', async () => {
@@ -5642,10 +5650,12 @@ describe('object scope — merge cleanup', () => {
       expect(rows[0]?.staleAt).toBeInstanceOf(Date);
       expect(rows[0]?.plainText).toBe('NVP is in discovery.');
     });
-    expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
-      { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
-      { delayMs: 120_000 },
-    );
+    await vi.waitFor(() => {
+      expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
+        { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
+        { delayMs: 600_000 },
+      );
+    });
   });
 
   it('keeps stale summaries available for object search snippets', async () => {
@@ -6140,6 +6150,14 @@ describe('object scope — merge cleanup', () => {
         ),
       );
     };
+    // Creating the object and its note each request a refresh in the background.
+    await vi.waitFor(() => {
+      expect(
+        vi
+          .mocked(queue.enqueueObjectSummaryJob)
+          .mock.calls.filter(([data]) => data.objectId === object.id),
+      ).toHaveLength(2);
+    });
     vi.mocked(queue.enqueueObjectSummaryJob).mockClear();
 
     await expect(
@@ -6586,8 +6604,324 @@ describe('object scope — merge cleanup', () => {
     expect(rows[0]?.plainText).not.toContain('Outdated');
     expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
       { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
-      { delayMs: 120_000 },
+      { delayMs: 600_000 },
     );
+  });
+
+  // A request that arrives after the removal recreates an empty row for the object.
+  it.each([false, true])(
+    'does not store a summary whose source became private during generation (row recreated: %p)',
+    async (rowRecreated) => {
+      const scope = withTeam(db, TEAM_A, USER_OWNER);
+      const object = await scope.objects.createObject({
+        type: 'company',
+        canonicalName: 'NVP',
+        actor: { kind: 'user', userId: USER_OWNER },
+      });
+      const event = await scope.timeline.createEvent({
+        authorUserId: USER_OWNER,
+        visibilityOwnerUserId: USER_OWNER,
+        source: 'web',
+        contentText: 'NVP plans to cancel in March',
+        occurredAt: new Date('2026-06-02T10:00:00.000Z'),
+        visibility: 'team',
+      });
+      const [fact] = await db
+        .insert(facts)
+        .values({
+          teamId: TEAM_A,
+          rawEventId: event.id,
+          statement: 'NVP plans to cancel in March.',
+          confidence: 1,
+          modelVersion: 'test',
+        })
+        .returning({ id: facts.id });
+      if (!fact) throw new Error('failed to insert fact');
+      await db
+        .insert(factEntities)
+        .values({ factId: fact.id, entityId: object.id, role: 'subject' });
+      const enqueueObjectEmbedJob = vi.fn().mockResolvedValue(undefined);
+
+      await expect(
+        generateAndStoreObjectSummary(
+          db,
+          scope,
+          object.id,
+          { trigger: 'manual' },
+          {
+            chatStructured: async <TSchema extends z.ZodType>(
+              input: ChatStructuredInput<TSchema>,
+            ): Promise<ChatStructuredResult<TSchema>> => {
+              expect(input.prompt).toContain('NVP plans to cancel in March.');
+              await scope.timeline.setEventVisibility(event.id, { visibility: 'private' });
+              if (rowRecreated) {
+                await db
+                  .insert(objectSummaries)
+                  .values({ teamId: TEAM_A, entityId: object.id, status: 'pending' });
+              }
+              return {
+                model: 'test-summary-model',
+                object: input.schema.parse({
+                  overview: 'NVP plans to cancel in March.',
+                  overviewSourceRefs: [{ kind: 'fact', id: fact.id }],
+                  currentState: [],
+                  openQuestions: [],
+                  conflicts: [],
+                }),
+              };
+            },
+            enqueueObjectEmbedJob,
+          },
+        ),
+      ).resolves.toEqual({ status: 'skipped', reason: 'source_withdrawn' });
+
+      expect((await scope.objects.getObjectSummary(object.id))?.plainText).toBe('');
+      expect(enqueueObjectEmbedJob).not.toHaveBeenCalled();
+      expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
+        { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
+        { delayMs: 120_000 },
+      );
+    },
+  );
+
+  it('removes a summary when evidence of the accepted proposal becomes private', async () => {
+    const scope = withTeam(db, TEAM_A, USER_OWNER);
+    const object = await scope.objects.createObject({
+      type: 'company',
+      canonicalName: 'NVP',
+      actor: { kind: 'user', userId: USER_OWNER },
+    });
+    const event = await scope.timeline.createEvent({
+      authorUserId: USER_OWNER,
+      visibilityOwnerUserId: USER_OWNER,
+      source: 'web',
+      contentText: 'NVP plans to cancel in March',
+      occurredAt: new Date('2026-06-02T10:00:00.000Z'),
+      visibility: 'team',
+    });
+    const [proposal] = await db
+      .insert(agentSuggestions)
+      .values({
+        teamId: TEAM_A,
+        source: 'background',
+        title: 'Create NVP',
+        dedupeKey: 'create-nvp',
+      })
+      .returning({ id: agentSuggestions.id });
+    if (!proposal) throw new Error('failed to insert proposal');
+    await db.insert(agentSuggestionItems).values({
+      teamId: TEAM_A,
+      suggestionId: proposal.id,
+      status: 'accepted',
+      operation: 'create',
+      targetKind: 'object',
+      title: 'NVP',
+      dedupeKey: 'create-nvp',
+      proposedPayload: {},
+      resultId: object.id,
+    });
+    await db.insert(agentSuggestionEvidence).values({
+      teamId: TEAM_A,
+      suggestionId: proposal.id,
+      rawEventId: event.id,
+    });
+    await scope.objects.createNote({
+      entityId: object.id,
+      authorUserId: USER_OWNER,
+      body: 'NVP summary note with enough human-authored context for generation.',
+    });
+
+    let prompt = '';
+    await expect(
+      generateAndStoreObjectSummary(
+        db,
+        scope,
+        object.id,
+        { trigger: 'manual' },
+        {
+          chatStructured: <TSchema extends z.ZodType>(
+            input: ChatStructuredInput<TSchema>,
+          ): Promise<ChatStructuredResult<TSchema>> => {
+            prompt = input.prompt;
+            return Promise.resolve({
+              model: 'test-summary-model',
+              object: input.schema.parse({
+                overview: 'NVP plans to cancel in March.',
+                overviewSourceRefs: [{ kind: 'timeline_event', id: event.id }],
+                currentState: [],
+                openQuestions: [],
+                conflicts: [],
+              }),
+            });
+          },
+          enqueueObjectEmbedJob: vi.fn().mockResolvedValue(undefined),
+        },
+      ),
+    ).resolves.toEqual({ status: 'ready' });
+    expect(prompt).toContain('NVP plans to cancel in March');
+
+    await scope.timeline.setEventVisibility(event.id, { visibility: 'private' });
+
+    expect(await scope.objects.getObjectSummary(object.id)).toMatchObject({
+      status: 'missing',
+      plainText: '',
+    });
+  });
+
+  it('finds and removes only stored summaries that may carry hidden source text', async () => {
+    const scope = withTeam(db, TEAM_A, USER_OWNER);
+    const seed = async (name: string, visibility: 'team' | 'private', cite: boolean) => {
+      const object = await scope.objects.createObject({
+        type: 'company',
+        canonicalName: name,
+        actor: { kind: 'user', userId: USER_OWNER },
+      });
+      const [event] = await db
+        .insert(rawEvents)
+        .values({
+          teamId: TEAM_A,
+          authorUserId: USER_OWNER,
+          visibilityOwnerUserId: USER_OWNER,
+          source: 'web',
+          contentText: `${name} plans`,
+          occurredAt: new Date('2026-06-02T10:00:00.000Z'),
+          visibility,
+        })
+        .returning({ id: rawEvents.id });
+      if (!event) throw new Error('failed to insert event');
+      const [fact] = await db
+        .insert(facts)
+        .values({
+          teamId: TEAM_A,
+          rawEventId: event.id,
+          statement: `${name} plans to cancel.`,
+          confidence: 1,
+          modelVersion: 'test',
+        })
+        .returning({ id: facts.id });
+      if (!fact) throw new Error('failed to insert fact');
+      await db
+        .insert(factEntities)
+        .values({ factId: fact.id, entityId: object.id, role: 'subject' });
+      await upsertObjectSummary({
+        teamId: TEAM_A,
+        entityId: object.id,
+        status: 'ready',
+        summary: {
+          overview: `${name} plans to cancel.`,
+          overviewSourceRefs: [{ kind: 'field', id: 'status' }],
+          currentState: [],
+          openQuestions: [],
+          conflicts: [],
+        },
+        plainText: `${name} plans to cancel.`,
+        sourceRefs: [cite ? { kind: 'fact', id: fact.id } : { kind: 'field', id: 'status' }],
+      });
+      return object.id;
+    };
+    const citesHidden = await seed('Cites hidden', 'private', true);
+    const uncitedHidden = await seed('Uncited hidden', 'private', false);
+    const citesVisible = await seed('Cites visible', 'team', true);
+    // Linked to a private message, but written only from what the team can see.
+    const writtenWithoutIt = await seed('Written without it', 'private', false);
+    for (const suffix of ['first', 'second']) {
+      await scope.objects.createNote({
+        entityId: writtenWithoutIt,
+        authorUserId: USER_OWNER,
+        body: `Shared ${suffix} note with enough human-authored context for generation.`,
+      });
+    }
+    await expect(
+      generateAndStoreObjectSummary(
+        db,
+        scope,
+        writtenWithoutIt,
+        { trigger: 'manual' },
+        {
+          chatStructured: <TSchema extends z.ZodType>(
+            input: ChatStructuredInput<TSchema>,
+          ): Promise<ChatStructuredResult<TSchema>> =>
+            Promise.resolve({
+              model: TIMELINE_MODELS.summarization.id,
+              object: input.schema.parse({
+                overview: 'Shared notes only.',
+                overviewSourceRefs: [{ kind: 'field', id: 'status' }],
+                currentState: [],
+                openQuestions: [],
+                conflicts: [],
+              }),
+            }),
+          enqueueObjectEmbedJob: vi.fn().mockResolvedValue(undefined),
+        },
+      ),
+    ).resolves.toEqual({ status: 'ready' });
+
+    const found = await listSummariesWithHiddenSources(db, scope);
+    expect(found.map((row) => row.entityId).sort()).toEqual([citesHidden, uncitedHidden].sort());
+    expect(
+      await listSummariesWithHiddenSources(
+        db,
+        withTeam(db, TEAM_B, USER_OWNER, { skipMembershipCheck: true }),
+      ),
+    ).toEqual([]);
+
+    // Every reader hides a summary that cites a hidden message, even before cleanup.
+    expect(await scope.objects.getObjectSummary(citesHidden)).toMatchObject({
+      status: 'missing',
+      plainText: '',
+    });
+    expect(
+      (await scope.objects.listReadyObjectSummaries([citesHidden, citesVisible])).map(
+        (row) => row.entityId,
+      ),
+    ).toEqual([citesVisible]);
+
+    // A failed queue leaves the row, so the next run finds it again.
+    const [first] = found;
+    if (!first) throw new Error('expected a summary');
+    vi.mocked(queue.enqueueObjectSummaryJob).mockRejectedValueOnce(new Error('redis down'));
+    await expect(removeAndRebuildSummary(db, scope, first)).rejects.toThrow('redis down');
+    expect(await listSummariesWithHiddenSources(db, scope)).toEqual(found);
+
+    vi.mocked(queue.enqueueObjectSummaryJob).mockClear();
+    for (const summary of found) await removeAndRebuildSummary(db, scope, summary);
+
+    const kept = await db
+      .select({ entityId: objectSummaries.entityId })
+      .from(objectSummaries)
+      .where(inArray(objectSummaries.entityId, [citesHidden, uncitedHidden, citesVisible]));
+    expect(kept).toEqual([{ entityId: citesVisible }]);
+    expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledTimes(2);
+    expect(await listSummariesWithHiddenSources(db, scope)).toEqual([]);
+  });
+
+  it('leaves no pending summary behind when billing blocks a first generation', async () => {
+    const scope = withTeam(db, TEAM_A, USER_OWNER);
+    const object = await scope.objects.createObject({
+      type: 'company',
+      canonicalName: 'NVP',
+      actor: { kind: 'user', userId: USER_OWNER },
+    });
+    for (const suffix of ['first', 'second']) {
+      await scope.objects.createNote({
+        entityId: object.id,
+        authorUserId: USER_OWNER,
+        body: `NVP ${suffix} note with enough human-authored context for generation.`,
+      });
+    }
+    await db.delete(objectSummaries).where(eq(objectSummaries.entityId, object.id));
+
+    await expect(
+      generateAndStoreObjectSummary(
+        db,
+        scope,
+        object.id,
+        { trigger: 'auto' },
+        { chatStructured: () => Promise.reject(new BillingAdmissionError('usage_limit_reached')) },
+      ),
+    ).rejects.toBeInstanceOf(BillingAdmissionError);
+
+    expect((await scope.objects.getObjectSummary(object.id))?.status).toBe('missing');
   });
 
   it('keeps an existing summary visible when a source event becomes team-visible', async () => {
@@ -6659,7 +6993,7 @@ describe('object scope — merge cleanup', () => {
     expect(rows[0]?.plainText).toBe('NVP is in discovery.');
     expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
       { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
-      { delayMs: 120_000 },
+      { delayMs: 600_000 },
     );
   });
 

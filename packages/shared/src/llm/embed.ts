@@ -14,6 +14,7 @@ import {
   openRouterFinishFromAiResult,
   openRouterFinishFromUsdCost,
   openRouterUsdCostFromFinishEvent,
+  type AiTokenUsage,
   type OpenRouterFinishEvent,
 } from '#src/billing/openrouter-usage.js';
 import { withAiMetering } from '#src/billing/runtime.js';
@@ -256,6 +257,19 @@ function embeddingFinishFromCalls(calls: readonly CapturedEmbeddingCall[]): Open
   return openRouterFinishFromUsdCost(usd);
 }
 
+/** Embeddings report one input count per request, so sum every request the call paid for. */
+function embeddingTokenUsage(
+  calls: readonly CapturedEmbeddingCall[],
+  usage: unknown,
+): AiTokenUsage | undefined {
+  const reported = calls.length > 0 ? calls.map((call) => call.usage) : [usage];
+  const input = reported.reduce<number>((sum, item) => {
+    const tokens = isJsonObject(item) ? item.tokens : undefined;
+    return typeof tokens === 'number' && Number.isFinite(tokens) ? sum + tokens : sum;
+  }, 0);
+  return input > 0 ? { input, cached_input: 0, output: 0, reasoning: 0 } : undefined;
+}
+
 function embeddingFinishWithCalls(
   finish: OpenRouterFinishEvent,
   calls: readonly CapturedEmbeddingCall[],
@@ -382,6 +396,7 @@ export async function embed(input: EmbedInput, deps: EmbedDeps = {}): Promise<Em
             providerMetadata: result.providerMetadata,
             bodies: [result.response?.body],
           }),
+          tokens: embeddingTokenUsage(captured, result.usage),
         };
       },
     );
@@ -444,6 +459,7 @@ export async function embedMany(
             model: modelId,
           },
           finish,
+          tokens: embeddingTokenUsage(captured, result.usage),
         };
       },
     );

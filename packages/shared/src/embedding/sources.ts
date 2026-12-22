@@ -19,6 +19,7 @@ import { UnrecoverableError } from 'bullmq';
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { renderRawEventForAi } from '#src/embedding/raw-event-renderer.js';
+import { summarySourcesAreCurrent } from '#src/objects/summary-visibility.js';
 import { type PointScope, type QdrantPayload, type SourceKind } from '#src/qdrant/client.js';
 import { type EmbedJobData } from '#src/queue/queues.js';
 
@@ -326,6 +327,7 @@ async function buildObjectPlan(db: Db, data: EmbedJobData): Promise<EmbeddingPla
         eq(objectSummariesTable.teamId, data.teamId),
         eq(objectSummariesTable.entityId, entitiesTable.id),
         inArray(objectSummariesTable.status, ['ready', 'stale']),
+        summarySourcesAreCurrent(data.teamId),
       ),
     )
     .where(eq(entitiesTable.id, data.objectId))

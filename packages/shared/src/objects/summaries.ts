@@ -24,24 +24,29 @@ import {
 import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { rethrowBillingAdmission } from '#src/billing/errors.js';
+import { isBillingAdmissionError, rethrowBillingAdmission } from '#src/billing/errors.js';
 import { artifactRefCitation } from '#src/citation.js';
 import { listRelatedCuratedDocumentChunks } from '#src/documents/related-chunks.js';
-import {
-  documentProposalEvidenceIsCurrent,
-  documentSummarySourcesAreCurrent,
-} from '#src/documents/visibility.js';
+import { documentProposalEvidenceIsCurrent } from '#src/documents/visibility.js';
 import { NIL_UUID, UUID_RE } from '#src/identifiers.js';
 import type { chatStructured } from '#src/llm/chat.js';
 import { fenceExternalText } from '#src/llm/external-content.js';
 import { TIMELINE_MODELS, estimateTextTokens, truncateTextToTokenBudget } from '#src/llm/models.js';
 import { runStructuredTask } from '#src/llm/structured-task.js';
+import {
+  sourceEventIsVisible,
+  summaryCitesHiddenSource,
+  summarySourcesAreCurrent,
+} from '#src/objects/summary-visibility.js';
 import * as queue from '#src/queue/queues.js';
 import { stableStringify } from '#src/stable-stringify.js';
 import type { TeamScopeCore } from '#src/team-scope-core.js';
 
 const OBJECT_SUMMARY_PROMPT_VERSION = 'object-summary-v1';
-const OBJECT_SUMMARY_AUTO_DELAY_MS = 2 * 60 * 1000;
+const OBJECT_SUMMARY_FIRST_DELAY_MS = 2 * 60 * 1000;
+// Readers keep the previous summary meanwhile, so a busy object can collect more
+// changes before the next full rewrite.
+const OBJECT_SUMMARY_REFRESH_DELAY_MS = 10 * 60 * 1000;
 const OBJECT_SUMMARY_PROMPT_TOKEN_BUDGET = 24_000;
 // One oversized source (a long email body) must not crowd out every other source.
 const OBJECT_SUMMARY_SOURCE_TOKEN_BUDGET = 4_000;
@@ -710,11 +715,11 @@ function promptForPacket(packet: ObjectSummaryPacket): {
     ),
   }));
   for (;;) {
-    const prompt = JSON.stringify(
-      { instructions: OBJECT_SUMMARY_PROMPT_INSTRUCTIONS, object: packet.object, sources },
-      null,
-      2,
-    );
+    const prompt = JSON.stringify({
+      instructions: OBJECT_SUMMARY_PROMPT_INSTRUCTIONS,
+      object: packet.object,
+      sources,
+    });
     if (estimateTextTokens(prompt) <= OBJECT_SUMMARY_PROMPT_TOKEN_BUDGET || !sources.length) {
       return { prompt, sources };
     }
@@ -831,7 +836,7 @@ export async function getObjectSummary(
         and(
           eq(objectSummaries.teamId, scope.teamId),
           eq(objectSummaries.entityId, entityId),
-          documentSummarySourcesAreCurrent(scope.teamId, objectSummaries.sourceRefs),
+          summarySourcesAreCurrent(scope.teamId),
         ),
       )
       .limit(1),
@@ -868,7 +873,7 @@ export async function getObjectSummaryFromSnapshot(
       and(
         eq(objectSummaries.teamId, scope.teamId),
         eq(objectSummaries.entityId, entityId),
-        documentSummarySourcesAreCurrent(scope.teamId, objectSummaries.sourceRefs),
+        summarySourcesAreCurrent(scope.teamId),
       ),
     )
     .limit(1);
@@ -929,7 +934,7 @@ export async function fireAndForgetObjectSummaryRefresh(
   context: Record<string, unknown>,
 ): Promise<void> {
   const now = new Date();
-  await Promise.all([
+  const [marked] = await Promise.all([
     db
       .update(objectSummaries)
       .set({
@@ -938,8 +943,10 @@ export async function fireAndForgetObjectSummaryRefresh(
         updatedAt: now,
       })
       .where(and(eq(objectSummaries.teamId, scope.teamId), eq(objectSummaries.entityId, entityId)))
+      .returning({ status: objectSummaries.status })
       .catch((err: unknown) => {
         console.error('failed to mark object summary stale', { err, ...context });
+        return [];
       }),
     db
       .insert(objectSummaries)
@@ -956,15 +963,20 @@ export async function fireAndForgetObjectSummaryRefresh(
       .catch((err: unknown) => {
         console.error('failed to create pending object summary', { err, ...context });
       }),
-    queue
-      .enqueueObjectSummaryJob(
-        { teamId: scope.teamId, objectId: entityId, trigger: 'auto' },
-        { delayMs: OBJECT_SUMMARY_AUTO_DELAY_MS },
-      )
-      .catch((err: unknown) => {
-        console.error('failed to enqueue object summary refresh', { err, ...context });
-      }),
   ]);
+  await queue
+    .enqueueObjectSummaryJob(
+      { teamId: scope.teamId, objectId: entityId, trigger: 'auto' },
+      { delayMs: autoSummaryDelayMs(marked[0]?.status) },
+    )
+    .catch((err: unknown) => {
+      console.error('failed to enqueue object summary refresh', { err, ...context });
+    });
+}
+
+/** Only a `stale` row still has earlier text to show while it waits. */
+function autoSummaryDelayMs(status: string | undefined): number {
+  return status === 'stale' ? OBJECT_SUMMARY_REFRESH_DELAY_MS : OBJECT_SUMMARY_FIRST_DELAY_MS;
 }
 
 async function objectIdsTouchedByRawEvent(
@@ -972,7 +984,7 @@ async function objectIdsTouchedByRawEvent(
   teamId: string,
   rawEventId: string,
 ): Promise<string[]> {
-  const [factRows, outputRows, associationRows] = await Promise.all([
+  const [factRows, outputRows, associationRows, createEvidenceRows] = await Promise.all([
     db
       .select({ entityId: factEntities.entityId })
       .from(factEntities)
@@ -1027,8 +1039,44 @@ async function objectIdsTouchedByRawEvent(
           isNull(entities.mergedIntoId),
         ),
       ),
+    // Evidence of an accepted proposal feeds the created object's summary.
+    db
+      .select({ entityId: entities.id })
+      .from(agentSuggestionEvidence)
+      .innerJoin(
+        agentSuggestionItems,
+        and(
+          eq(agentSuggestionItems.suggestionId, agentSuggestionEvidence.suggestionId),
+          eq(agentSuggestionItems.teamId, teamId),
+        ),
+      )
+      .innerJoin(
+        entities,
+        and(
+          or(
+            eq(entities.id, agentSuggestionItems.targetId),
+            eq(entities.id, agentSuggestionItems.resultId),
+          ),
+          eq(entities.teamId, teamId),
+        ),
+      )
+      .where(
+        and(
+          eq(agentSuggestionEvidence.teamId, teamId),
+          eq(agentSuggestionEvidence.rawEventId, rawEventId),
+          eq(agentSuggestionItems.status, 'accepted'),
+          eq(agentSuggestionItems.operation, 'create'),
+          isNull(entities.mergedIntoId),
+        ),
+      ),
   ]);
-  return [...new Set([...factRows, ...outputRows, ...associationRows].map((row) => row.entityId))];
+  return [
+    ...new Set(
+      [...factRows, ...outputRows, ...associationRows, ...createEvidenceRows].map(
+        (row) => row.entityId,
+      ),
+    ),
+  ];
 }
 
 export async function invalidateObjectSummariesForRawEvent(
@@ -1054,7 +1102,7 @@ export async function invalidateObjectSummariesForRawEvent(
         queue
           .enqueueObjectSummaryJob(
             { teamId: scope.teamId, objectId: entityId, trigger: 'auto' },
-            { delayMs: OBJECT_SUMMARY_AUTO_DELAY_MS },
+            { delayMs: OBJECT_SUMMARY_FIRST_DELAY_MS },
           )
           .catch((err: unknown) => {
             console.error('failed to enqueue object summary refresh', {
@@ -1121,6 +1169,43 @@ async function currentSummaryMatches(
   );
 }
 
+/**
+ * Withdrawing a source deletes the summary row. Claim the row before reading any
+ * source, so a run whose row is gone knows its input may have been withdrawn.
+ */
+async function claimSummaryRow(
+  db: Db,
+  scope: TeamScopeCore,
+  entityId: string,
+): Promise<{ id: string; created: boolean } | null> {
+  await scope.requireMembership();
+  if (!UUID_RE.test(entityId)) return null;
+  const [object] = await db
+    .select({ id: entities.id })
+    .from(entities)
+    .where(
+      and(
+        eq(entities.teamId, scope.teamId),
+        eq(entities.id, entityId),
+        isNull(entities.mergedIntoId),
+      ),
+    )
+    .limit(1);
+  if (!object) return null;
+  const [created] = await db
+    .insert(objectSummaries)
+    .values({ teamId: scope.teamId, entityId, status: 'pending', lastAttemptedAt: new Date() })
+    .onConflictDoNothing({ target: [objectSummaries.teamId, objectSummaries.entityId] })
+    .returning({ id: objectSummaries.id });
+  if (created) return { id: created.id, created: true };
+  const [row] = await db
+    .select({ id: objectSummaries.id })
+    .from(objectSummaries)
+    .where(and(eq(objectSummaries.teamId, scope.teamId), eq(objectSummaries.entityId, entityId)))
+    .limit(1);
+  return row ? { id: row.id, created: false } : null;
+}
+
 export async function generateAndStoreObjectSummary(
   db: Db,
   scope: TeamScopeCore,
@@ -1128,6 +1213,7 @@ export async function generateAndStoreObjectSummary(
   opts: { trigger?: 'manual' | 'auto' | 'retry' } = {},
   deps: GenerateDeps = {},
 ): Promise<{ status: 'ready' | 'skipped' | 'failed'; reason?: string; retryable?: boolean }> {
+  const claimed = await claimSummaryRow(db, scope, entityId);
   const packet = await buildObjectSummaryPacket(db, scope, entityId);
   if (!packet) return { status: 'skipped', reason: 'not_found' };
   const now = new Date();
@@ -1158,6 +1244,21 @@ export async function generateAndStoreObjectSummary(
     await db
       .delete(objectSummaries)
       .where(and(eq(objectSummaries.teamId, scope.teamId), eq(objectSummaries.entityId, entityId)));
+    // An earlier summary may still shape the object's search vector.
+    const [earlier] = await db
+      .select({ id: objectSummaryRuns.id })
+      .from(objectSummaryRuns)
+      .where(
+        and(
+          eq(objectSummaryRuns.teamId, scope.teamId),
+          eq(objectSummaryRuns.entityId, entityId),
+          eq(objectSummaryRuns.status, 'ready'),
+        ),
+      )
+      .limit(1);
+    if (earlier) {
+      await (deps.enqueueObjectEmbedJob ?? queue.enqueueObjectEmbedJob)(scope.teamId, entityId);
+    }
     return { status: 'skipped', reason: packet.cannotGenerateReason ?? 'not_enough_object_memory' };
   }
 
@@ -1215,7 +1316,7 @@ export async function generateAndStoreObjectSummary(
     ) {
       await queue.enqueueObjectSummaryJob(
         { teamId: scope.teamId, objectId: entityId, trigger: 'auto' },
-        { delayMs: OBJECT_SUMMARY_AUTO_DELAY_MS },
+        { delayMs: autoSummaryDelayMs(currentSummary.status) },
       );
       if (runId) {
         await db
@@ -1238,11 +1339,11 @@ export async function generateAndStoreObjectSummary(
         .map((source) => source.ref)
         .filter((ref) => ref.kind === 'document_chunk' || ref.kind === 'timeline_event'),
     ]);
-    await db
-      .insert(objectSummaries)
-      .values({
-        teamId: scope.teamId,
-        entityId,
+    // Update the claimed row only. An insert here would put back a summary that was
+    // deleted because one of these sources is no longer visible to the team.
+    const stored = await db
+      .update(objectSummaries)
+      .set({
         status: 'ready',
         summary: result.object,
         plainText,
@@ -1252,28 +1353,28 @@ export async function generateAndStoreObjectSummary(
         model: result.model,
         promptVersion: OBJECT_SUMMARY_PROMPT_VERSION,
         generatedAt: new Date(),
+        staleAt: null,
         lastAttemptedAt: new Date(),
         lastErrorCode: null,
         updatedAt: new Date(),
       })
-      .onConflictDoUpdate({
-        target: [objectSummaries.teamId, objectSummaries.entityId],
-        set: {
-          status: 'ready',
-          summary: result.object,
-          plainText,
-          sourceRefs: refs,
-          sourceCounts: packet.sourceCounts,
-          inputFingerprint: packet.inputFingerprint,
-          model: result.model,
-          promptVersion: OBJECT_SUMMARY_PROMPT_VERSION,
-          generatedAt: new Date(),
-          staleAt: null,
-          lastAttemptedAt: new Date(),
-          lastErrorCode: null,
-          updatedAt: new Date(),
-        },
-      });
+      .where(
+        and(
+          eq(objectSummaries.teamId, scope.teamId),
+          eq(objectSummaries.id, claimed?.id ?? NIL_UUID),
+        ),
+      )
+      .returning({ id: objectSummaries.id });
+    if (stored.length === 0) {
+      // Whoever deleted the row also queued the rebuild.
+      if (runId) {
+        await db
+          .update(objectSummaryRuns)
+          .set({ status: 'skipped', errorCode: 'source_withdrawn', finishedAt: new Date() })
+          .where(eq(objectSummaryRuns.id, runId));
+      }
+      return { status: 'skipped', reason: 'source_withdrawn' };
+    }
     if (runId) {
       await db
         .update(objectSummaryRuns)
@@ -1287,6 +1388,18 @@ export async function generateAndStoreObjectSummary(
     await (deps.enqueueObjectEmbedJob ?? queue.enqueueObjectEmbedJob)(scope.teamId, entityId);
     return { status: 'ready' };
   } catch (err) {
+    if (claimed?.created && isBillingAdmissionError(err)) {
+      // Nothing ran, so do not leave a pending row that hides the Generate button.
+      await db
+        .delete(objectSummaries)
+        .where(
+          and(
+            eq(objectSummaries.teamId, scope.teamId),
+            eq(objectSummaries.id, claimed.id),
+            isNull(objectSummaries.staleAt),
+          ),
+        );
+    }
     rethrowBillingAdmission(err);
     const errorCode = err instanceof Error ? err.message.slice(0, 120) : 'generation_failed';
     const retryable = isRetryableObjectSummaryError(err);
@@ -1328,6 +1441,87 @@ export async function generateAndStoreObjectSummary(
     }
     return { status: 'failed', reason: errorCode, retryable };
   }
+}
+
+/**
+ * Stored summaries that may still carry text from a source the team can no longer
+ * see. A cited hidden source is certain. Older rows recorded only what the model
+ * cited, so an object linked to a hidden event also counts unless its summary was
+ * generated from exactly what is visible now.
+ */
+export async function listSummariesWithHiddenSources(
+  db: Db,
+  scope: TeamScopeCore,
+): Promise<{ summaryId: string; entityId: string }[]> {
+  await scope.requireMembership();
+  const teamId = scope.teamId;
+  const visible = sourceEventIsVisible(teamId);
+  const citesHidden = summaryCitesHiddenSource(teamId);
+  const linkedToHidden = sql`EXISTS (
+    SELECT 1 FROM raw_events AS source_event
+    WHERE source_event.team_id = ${teamId} AND NOT (${visible}) AND source_event.id IN (
+      SELECT source_fact.raw_event_id FROM fact_entities AS source_link
+      JOIN facts AS source_fact ON source_fact.id = source_link.fact_id
+      WHERE source_link.entity_id = ${objectSummaries.entityId}
+      UNION ALL
+      SELECT COALESCE(association.raw_event_id, evidence.raw_event_id)
+      FROM artifact_clusters AS cluster
+      JOIN artifact_evidence_associations AS association ON association.cluster_id = cluster.id
+      JOIN reconciliation_evidence AS evidence ON evidence.id = association.evidence_id
+      WHERE cluster.canonical_entity_id = ${objectSummaries.entityId}
+      UNION ALL
+      SELECT proposal_evidence.raw_event_id FROM agent_suggestion_items AS item
+      JOIN agent_suggestion_evidence AS proposal_evidence
+        ON proposal_evidence.suggestion_id = item.suggestion_id
+      WHERE item.team_id = ${teamId} AND item.status = 'accepted' AND item.operation = 'create'
+        AND (item.target_id = ${objectSummaries.entityId} OR item.result_id = ${objectSummaries.entityId})
+    )
+  )`;
+  const rows = await db
+    .select({ summaryId: objectSummaries.id, entityId: objectSummaries.entityId, citesHidden })
+    .from(objectSummaries)
+    .where(
+      and(
+        eq(objectSummaries.teamId, teamId),
+        ne(objectSummaries.plainText, ''),
+        or(citesHidden, linkedToHidden),
+      ),
+    )
+    .orderBy(objectSummaries.id);
+
+  const found: { summaryId: string; entityId: string }[] = [];
+  for (const { summaryId, entityId, citesHidden: certain } of rows) {
+    if (!certain) {
+      // One object at a time: each check reads the object's whole source packet.
+      const packet = await buildObjectSummaryPacket(db, scope, entityId);
+      if (packet && (await currentSummaryMatches(db, scope, entityId, packet.inputFingerprint))) {
+        continue;
+      }
+    }
+    found.push({ summaryId, entityId });
+  }
+  return found;
+}
+
+/**
+ * Deletes one stored summary and rebuilds it from what is visible now. The rebuild
+ * is queued first, so a failure leaves the row for the next cleanup run to find.
+ */
+export async function removeAndRebuildSummary(
+  db: Db,
+  scope: TeamScopeCore,
+  summary: { summaryId: string; entityId: string },
+): Promise<void> {
+  await scope.requireMembership();
+  await queue.enqueueObjectSummaryJob(
+    { teamId: scope.teamId, objectId: summary.entityId, trigger: 'auto' },
+    { delayMs: OBJECT_SUMMARY_FIRST_DELAY_MS },
+  );
+  await db
+    .delete(objectSummaries)
+    .where(
+      and(eq(objectSummaries.teamId, scope.teamId), eq(objectSummaries.id, summary.summaryId)),
+    );
 }
 
 export function sourceRefCitation(ref: ObjectSummarySourceRef): string {

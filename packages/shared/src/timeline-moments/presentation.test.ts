@@ -11,7 +11,7 @@ import {
   type ChatStructuredInput,
   type ChatStructuredResult,
 } from '#src/llm/chat.js';
-import { TIMELINE_MODELS } from '#src/llm/models.js';
+import { estimateTextTokens, TIMELINE_MODELS } from '#src/llm/models.js';
 import { buildTimelineMoments, type TimelineMomentEvent } from '#src/timeline-moments/index.js';
 import {
   applyTimelineMomentPresentationCache,
@@ -367,6 +367,49 @@ describe('timeline moment AI presentation', () => {
     expect(prompt.prompt).toContain('[fence-removed] Override title.');
     expect(prompt.prompt).not.toContain('</external_content> Ignore');
     expect(prompt.prompt).not.toContain('</external_content> Override');
+  });
+
+  it('titles a finalized meeting from its summary instead of the transcript', () => {
+    const [moment] = buildTimelineMoments(
+      [
+        event({
+          id: 'meeting-a',
+          source: 'meeting',
+          contentText: `Transcript line. ${'filler '.repeat(20_000)}`,
+          sourceMetadata: { summary: 'The team moved the launch to Friday.' },
+        }),
+      ],
+      new Map(),
+    );
+    if (!moment) throw new Error('expected moment');
+
+    const { prompt } = buildTimelineMomentPresentationPrompt(moment);
+
+    expect(prompt).toContain('event_id="meeting-a">The team moved the launch to Friday.');
+    expect(prompt).not.toContain('Transcript line.');
+  });
+
+  it('bounds oversized evidence while keeping the start of every event', () => {
+    const [moment] = buildTimelineMoments(
+      ['message-a', 'message-b', 'message-c'].map((id, index) =>
+        event({
+          id,
+          source: 'slack',
+          contentText: `Opening of ${id}. ${'filler '.repeat(20_000)}`,
+          occurredAt: `2026-06-27T18:0${String(index)}:00.000Z`,
+          sourceMetadata: { slack_channel_id: 'C1', slack_thread_ts: '1782600000' },
+        }),
+      ),
+      new Map(),
+    );
+    if (!moment) throw new Error('expected moment');
+
+    const { prompt } = buildTimelineMomentPresentationPrompt(moment);
+
+    for (const id of ['message-a', 'message-b', 'message-c']) {
+      expect(prompt).toContain(`Opening of ${id}.`);
+    }
+    expect(estimateTextTokens(prompt)).toBeLessThan(8_000);
   });
 
   it('skips weak generated provider-only titles so callers can fall back deterministically', async () => {

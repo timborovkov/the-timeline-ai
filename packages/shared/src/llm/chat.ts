@@ -12,10 +12,13 @@ import { z } from 'zod';
 
 import { isBillingAdmissionError } from '#src/billing/errors.js';
 import {
+  addAiTokenUsage,
+  aiTokenUsageFromFinishEvent,
   openRouterFinishFromAiResult,
   openRouterFinishFromCaughtError,
   openRouterFinishFromUsdCost,
   openRouterUsdCostFromFinishEvent,
+  type AiTokenUsage,
 } from '#src/billing/openrouter-usage.js';
 import { withAiMetering } from '#src/billing/runtime.js';
 import {
@@ -59,6 +62,12 @@ export const DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS = 8_000;
  */
 export const STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS = 24_000;
 
+/**
+ * The pinned Flash model spends as much on `low` as on its default, so its small
+ * jobs use `none`. Qwen honors `low`.
+ */
+type StructuredReasoningEffort = 'low' | 'none';
+
 export interface ChatStructuredInput<TSchema extends z.ZodType> {
   /** Feature stage this call is billed and traced under. */
   stage: AiStage;
@@ -75,7 +84,7 @@ export interface ChatStructuredInput<TSchema extends z.ZodType> {
    */
   maxOutputTokens?: number;
   /** Optional reasoning effort for bounded structured extraction; defaults remain provider-owned. */
-  reasoningEffort?: 'low';
+  reasoningEffort?: StructuredReasoningEffort;
   /** AbortSignal wired to the request lifecycle for bounded evals/workers. */
   abortSignal?: AbortSignal;
   /**
@@ -195,7 +204,7 @@ ${jsonSchema}`;
 }
 
 function openRouterRequireParametersOptions(
-  reasoningEffort?: 'low',
+  reasoningEffort?: StructuredReasoningEffort,
 ): GenerateObjectProviderOptions {
   return openRouterPrivateProviderOptions({
     provider: { require_parameters: true },
@@ -203,7 +212,9 @@ function openRouterRequireParametersOptions(
   });
 }
 
-function openRouterJsonObjectOptions(reasoningEffort?: 'low'): GenerateObjectProviderOptions {
+function openRouterJsonObjectOptions(
+  reasoningEffort?: StructuredReasoningEffort,
+): GenerateObjectProviderOptions {
   return openRouterPrivateProviderOptions({
     provider: { require_parameters: true },
     ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
@@ -438,7 +449,7 @@ async function generateStructuredObject<TSchema extends z.ZodType>({
   modelId: string;
   operation: 'chat_structured' | 'chat_structured_json_object_fallback';
   maxOutputTokens: number;
-  reasoningEffort?: 'low';
+  reasoningEffort?: StructuredReasoningEffort;
   abortSignal?: AbortSignal;
 }) {
   // generateObject is the right primitive for structured-output extraction;
@@ -485,7 +496,7 @@ async function generateJsonObjectFallback<TSchema extends z.ZodType>({
   model: LanguageModel;
   modelId: string;
   maxOutputTokens: number;
-  reasoningEffort?: 'low';
+  reasoningEffort?: StructuredReasoningEffort;
   abortSignal?: AbortSignal;
 }) {
   const result = await generateText({
@@ -587,11 +598,13 @@ export async function chatStructured<TSchema extends z.ZodType>(
       },
       async () => {
         let accumulatedUsd = 0;
+        let tokens: AiTokenUsage | undefined;
         const captureFinish = (
           event: ReturnType<typeof openRouterFinishFromAiResult> | undefined,
         ) => {
           if (!event) return;
           accumulatedUsd += openRouterUsdCostFromFinishEvent(event);
+          tokens = addAiTokenUsage(tokens, aiTokenUsageFromFinishEvent(event));
         };
         const finishEvent = () =>
           accumulatedUsd > 0 ? openRouterFinishFromUsdCost(accumulatedUsd) : undefined;
@@ -758,8 +771,8 @@ export async function chatStructured<TSchema extends z.ZodType>(
           const finish = finishEvent();
           const titled = accumulatedUsd > 0 ? { ...value, openRouterUsd: accumulatedUsd } : value;
           return finish
-            ? { value: titled, finish, model: value.model }
-            : { value: titled, model: value.model };
+            ? { value: titled, finish, model: value.model, tokens }
+            : { value: titled, model: value.model, tokens };
         } catch (err) {
           if (isBillingAdmissionError(err)) throw err;
           const fallbackModelId = TIMELINE_MODELS.structuredFallback.id;
@@ -775,8 +788,8 @@ export async function chatStructured<TSchema extends z.ZodType>(
             const finish = finishEvent();
             const titled = accumulatedUsd > 0 ? { ...value, openRouterUsd: accumulatedUsd } : value;
             return finish
-              ? { value: titled, finish, model: value.model }
-              : { value: titled, model: value.model };
+              ? { value: titled, finish, model: value.model, tokens }
+              : { value: titled, model: value.model, tokens };
           } catch (fallbackErr: unknown) {
             if (isBillingAdmissionError(fallbackErr)) throw fallbackErr;
             return fail(

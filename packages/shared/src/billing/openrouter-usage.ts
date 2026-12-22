@@ -63,6 +63,47 @@ export interface OpenRouterFinishEvent {
   steps?: readonly { providerMetadata?: unknown; usage?: unknown }[];
 }
 
+/** Token counts for one metered call, summed over every attempt it paid for. */
+export interface AiTokenUsage {
+  input: number;
+  /** Part of `input` the provider served from its prompt cache. */
+  cached_input: number;
+  output: number;
+  /** Part of `output` spent on reasoning. */
+  reasoning: number;
+}
+
+function tokenCount(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+export function aiTokenUsageFromFinishEvent(
+  event: OpenRouterFinishEvent,
+): AiTokenUsage | undefined {
+  const usage = asRecord(event.totalUsage) ?? asRecord(event.usage);
+  if (!usage) return undefined;
+  const tokens = {
+    input: tokenCount(usage.inputTokens),
+    cached_input: tokenCount(asRecord(usage.inputTokenDetails)?.cacheReadTokens),
+    output: tokenCount(usage.outputTokens),
+    reasoning: tokenCount(asRecord(usage.outputTokenDetails)?.reasoningTokens),
+  };
+  return tokens.input + tokens.output > 0 ? tokens : undefined;
+}
+
+export function addAiTokenUsage(
+  left: AiTokenUsage | undefined,
+  right: AiTokenUsage | undefined,
+): AiTokenUsage | undefined {
+  if (!left || !right) return left ?? right;
+  return {
+    input: left.input + right.input,
+    cached_input: left.cached_input + right.cached_input,
+    output: left.output + right.output,
+    reasoning: left.reasoning + right.reasoning,
+  };
+}
+
 /** Omit undefined optional keys so `exactOptionalPropertyTypes` stays satisfied. */
 export function openRouterFinishFromAiResult(result: {
   usage: unknown;
