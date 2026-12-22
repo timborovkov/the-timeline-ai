@@ -1032,6 +1032,63 @@ describe('processSuggestionJob', () => {
     expect(updated?.status).toBe('proposal');
   });
 
+  it('automatically approves a reported problem whose description the model nested in the payload', async () => {
+    const id = crypto.randomUUID();
+    const description = 'The login page is broken. No owner or deadline is stated.';
+    await seedRawEvent(db as never, {
+      id,
+      source: 'meeting',
+      text: '[30s] Alex: The login page is broken.',
+    });
+    await processSuggestionJob(
+      { db: db as never },
+      { rawEventId: id, teamId: TEAM_ID },
+      {
+        getEnv: env,
+        models: {
+          chat: vi.fn().mockResolvedValue({
+            model: MODEL_ID,
+            object: {
+              bundles: [
+                {
+                  title: 'Fix broken login page',
+                  confidence: 'high',
+                  items: [
+                    {
+                      operation: 'create',
+                      targetKind: 'task',
+                      title: 'Fix broken login page',
+                      proposedPayload: {
+                        canonicalName: 'Fix broken login page',
+                        title: 'Fix broken login page',
+                        description,
+                        confidence: 'high',
+                        reason: 'A concrete report.',
+                        evidenceRawEventIds: [id],
+                      },
+                      evidenceRawEventIds: [id],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        },
+      },
+    );
+    const [pending] = await db.select().from(agentSuggestionItems);
+    expect(pending?.description).toBe(description);
+    expect(pending?.proposedPayload).not.toHaveProperty('description');
+    expect(pending?.proposedPayload).not.toHaveProperty('title');
+    await processSuggestionJob(
+      { db: db as never },
+      { scope: 'record_maintenance', teamId: TEAM_ID },
+    );
+    const [applied] = await db.select().from(agentSuggestionItems);
+    expect(applied).toMatchObject({ status: 'accepted', resolvedByUserId: null });
+    expect(applied?.metadata).toMatchObject({ approval_decision: 'automatic' });
+  });
+
   describe('decision reversals', () => {
     const seedDecision = async (canonicalName: string) => {
       const [row] = await db
@@ -1068,11 +1125,11 @@ describe('processSuggestionJob', () => {
                           field: 'status',
                           rawEventId: id,
                           quote,
-                          subject: item.subject,
-                          value: (item.proposedPayload as { status: string }).status,
+                          // The pass-through check echoes the verdict a case scripts.
+                          verdict: item.statusVerdict ?? 'supported',
                         },
                       ],
-                      subject: undefined,
+                      statusVerdict: undefined,
                     })),
                   },
                 ],
@@ -1094,7 +1151,6 @@ describe('processSuggestionJob', () => {
           targetKind: 'object',
           targetId: old.id,
           title: 'Supersede Use Postgres for analytics',
-          subject: old.canonicalName,
           proposedPayload: { status: 'superseded', supersededById: replacement.id },
         },
       ]);
@@ -1121,7 +1177,7 @@ describe('processSuggestionJob', () => {
           targetKind: 'object',
           targetId: old.id,
           title: 'Supersede Use Postgres for analytics',
-          subject: old.canonicalName,
+          statusVerdict: 'tentative',
           proposedPayload: { status: 'superseded', supersededById: replacement.id },
         },
       ]);
@@ -1139,7 +1195,7 @@ describe('processSuggestionJob', () => {
           operation: 'create',
           targetKind: 'object',
           title: 'Use ClickHouse for analytics',
-          subject: 'Use ClickHouse for analytics',
+          statusVerdict: 'tentative',
           proposedPayload: {
             type: 'decision',
             canonicalName: 'Use ClickHouse for analytics',
@@ -1152,11 +1208,10 @@ describe('processSuggestionJob', () => {
           targetKind: 'object',
           targetId: old.id,
           title: 'Supersede Use Postgres for analytics',
-          subject: old.canonicalName,
           proposedPayload: { status: 'superseded', supersededByRef: 'clickhouse' },
         },
       ]);
-      // The new decision's own status is not grounded, so nothing applies on its behalf.
+      // The check does not support the new decision's own status, so nothing applies on its behalf.
       await maintain();
       expect(await decisionStatus(old.id)).toBe('accepted');
 
@@ -1183,7 +1238,6 @@ describe('processSuggestionJob', () => {
           operation: 'create',
           targetKind: 'object',
           title: 'Use ClickHouse for analytics',
-          subject: 'Use ClickHouse for analytics',
           proposedPayload: {
             type: 'decision',
             canonicalName: 'Use ClickHouse for analytics',
@@ -1196,7 +1250,6 @@ describe('processSuggestionJob', () => {
           targetKind: 'object',
           targetId: old.id,
           title: 'Supersede Use Postgres for analytics',
-          subject: old.canonicalName,
           proposedPayload: { status: 'superseded', supersededByRef: 'clickhouse' },
         },
       ]);
@@ -10974,6 +11027,46 @@ describe('processSuggestionJob', () => {
     expect(pending?.proposedPayload).toMatchObject({ assigneeUserId: MEMBER_ID });
   });
 
+  it('stores both bundles when one conversation review repeats a title', async () => {
+    const rawEventId = crypto.randomUUID();
+    const reviewId = crypto.randomUUID();
+    await seedTelegramConversationReview(db as never, {
+      rawEventId,
+      reviewId,
+      chatId: '987',
+      text: 'Please prepare the Acme quote. Please book the Acme venue.',
+    });
+    const bundleFor = (name: string) => ({
+      title: 'Acme renewal',
+      confidence: 'high',
+      items: [
+        {
+          evidenceRawEventIds: [rawEventId],
+          operation: 'create',
+          targetKind: 'task',
+          title: name,
+          proposedPayload: { canonicalName: name },
+        },
+      ],
+    });
+    const chat = vi.fn().mockResolvedValue({
+      model: MODEL_ID,
+      object: { bundles: [bundleFor('Prepare the Acme quote'), bundleFor('Book the Acme venue')] },
+    });
+
+    await processSuggestionJob(
+      { db: db as never },
+      { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
+      { getEnv: env, models: { chat, modelId: MODEL_ID } },
+    );
+
+    const rows = await db.select().from(agentSuggestionItems);
+    expect(rows.map((row) => row.title).sort()).toEqual([
+      'Book the Acme venue',
+      'Prepare the Acme quote',
+    ]);
+  });
+
   it('supersedes a stale meeting move approval when the conversation moves it again', async () => {
     const firstId = '0b161366-b1e6-5556-8d35-ff22c9cb5bcf';
     const secondId = 'e1b232fb-a6a7-5394-80b6-f0cbb49b4b44';
@@ -11246,6 +11339,7 @@ describe('processSuggestionJob', () => {
                 targetId: OBJECT_ID,
                 title: 'Mark Acme rollout completed',
                 proposedPayload: { status: 'completed' },
+                grounding: [{ field: 'status', rawEventId, quote: 'Acme rollout is completed.' }],
               },
             ],
           },
@@ -11619,6 +11713,14 @@ describe('processSuggestionJob', () => {
     expect(prompt).toContain(`row_id=${threadId}`);
     expect(prompt).not.toContain('Unrelated call: legal approved a different thing.');
     expect(prompt).not.toContain('Private call: Acme is cancelling.');
+
+    // Linked calls still steer which workspace records the review considers.
+    const linked = await conversationReview.buildLinkedContextWindow(db as never, {
+      teamId: TEAM_ID,
+      identity: { source: 'email', key: `email:${TEAM_ID}:thread:${threadId}` } as never,
+      evidenceWindow: [{ id: threadId }] as never,
+    });
+    expect(linked.map((event) => event.id)).toEqual([linkedCallId]);
   });
 
   it('presents the full unreviewed email before an acknowledging thread reply', async () => {
@@ -11789,8 +11891,9 @@ describe('processSuggestionJob', () => {
                       field: deadline ? 'dueAt' : ownership ? 'assignee' : 'status',
                       rawEventId: completedId,
                       quote: completion,
-                      subject: taskName,
-                      value: deadline ? '2026-07-02T00:00:00.000Z' : ownership ? OWNER_ID : 'done',
+                      ...(ownership ? { value: OWNER_ID } : {}),
+                      // The check reads the later correction in the same prompt.
+                      verdict: 'unsupported',
                     },
                   ],
                 },
@@ -11986,6 +12089,53 @@ describe('processSuggestionJob', () => {
       .where(eq(conversationReviews.id, reviewId));
     expect(completed).toMatchObject({ status: 'completed', reviewedThroughRawEventId: last });
     expect(enqueueSuggestionJob).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a later email that repeats earlier wording among the other thread decisions', async () => {
+    const ids = Array.from({ length: 4 * 24 + 1 }, () => crypto.randomUUID());
+    const root = ids[0];
+    const last = ids.at(-1);
+    if (!root || !last) throw new Error('Missing email thread fixtures');
+    const reviewId = crypto.randomUUID();
+    await db.insert(rawEvents).values(
+      ids.map((id, index) => ({
+        id,
+        teamId: TEAM_ID,
+        authorUserId: OWNER_ID,
+        source: 'email' as const,
+        visibility: 'team' as const,
+        occurredAt: new Date(REFERENCE_DATE.getTime() + 60_000 * index),
+        contentText: index === 1 || id === last ? 'Done.' : `Thread message ${String(index)}.`,
+        sourceMetadata: {
+          thread_root_id: root,
+          extracted_at: REFERENCE_DATE.toISOString(),
+          extraction_model_version: 'fixture',
+        },
+      })),
+    );
+    await db.insert(conversationReviews).values({
+      id: reviewId,
+      teamId: TEAM_ID,
+      source: 'email',
+      status: 'pending',
+      lastRawEventId: last,
+      conversationKey: `email:${TEAM_ID}:thread:${root}`,
+      quietUntil: new Date(0),
+    });
+    const chat = emptyModel();
+
+    await processSuggestionJob(
+      { db: db as never },
+      { scope: 'conversation_review', conversationReviewId: reviewId, teamId: TEAM_ID },
+      {
+        getEnv: env,
+        models: { chat, modelId: MODEL_ID },
+        queue: { enqueue: vi.fn().mockResolvedValue({ enqueued: true, jobId: 'next' }) },
+      },
+    );
+
+    const prompt = (chat.mock.calls[0]?.[0] as { prompt: string }).prompt;
+    expect(prompt).toContain(`- [${last} `);
   });
 
   it('creates a correction proposal instead of mutating accepted conversation suggestions', async () => {

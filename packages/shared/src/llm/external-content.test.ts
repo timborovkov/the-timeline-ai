@@ -19,6 +19,17 @@ describe('fenceExternalContent', () => {
     );
   });
 
+  it('neutralises an unclosed marker without dropping the records after it', () => {
+    const records = [
+      { title: 'about <external_content tags' },
+      { title: 'Ship' },
+      { title: 'a > b' },
+    ];
+    expect(fenceExternalContent(JSON.stringify(records), { source: 'web' })).toBe(
+      '<external_content source="web">[{"title":"about [fence-removed] tags"},{"title":"Ship"},{"title":"a > b"}]</external_content>',
+    );
+  });
+
   it('preserves empty content and treats absent content as absent', () => {
     expect(fenceExternalContent('', { source: 'web', eventId: 'event-1' })).toBe(
       '<external_content source="web" event_id="event-1"></external_content>',

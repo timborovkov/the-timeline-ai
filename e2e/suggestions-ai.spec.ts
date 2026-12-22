@@ -71,7 +71,7 @@ async function runQueuedEmbed(rawEventId: string) {
   throw new Error('Expected capture indexing to leave the ingest rate-limit delay');
 }
 
-test('indexes an authenticated ingest webhook without creating an approval for a pulse', async ({
+test('indexes an authenticated ingest webhook and queues its proposal review', async ({
   request,
 }) => {
   const scope = ownerScope();
@@ -130,7 +130,16 @@ test('indexes an authenticated ingest webhook without creating an approval for a
     (job) => 'rawEventId' in job.data && job.data.rawEventId === rawEventId,
   );
   if (!review) throw new Error('Expected capture to enqueue proposal review');
-  await processSuggestionJob(suggestionDeps(db), review.data);
+  await processSuggestionJob(
+    suggestionDeps(db, {
+      getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
+      models: {
+        chat: async () => ({ object: { bundles: [] }, model: 'e2e' }) as never,
+        modelId: 'e2e-suggestion-model',
+      },
+    }),
+    review.data,
+  );
   const pending = await scope.suggestions.listPendingSuggestions();
   expect(
     pending.some((bundle) =>

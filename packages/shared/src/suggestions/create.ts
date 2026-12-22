@@ -31,6 +31,7 @@ import {
   normalizeSuggestionItemForStorage,
   objectTypesForItems,
 } from '#src/suggestions/payload-refs.js';
+import { restatesPendingItem } from '#src/suggestions/pending-identity.js';
 import {
   rawEventSupportsAudience,
   rawEventVisibilityPredicate,
@@ -264,7 +265,7 @@ export async function createOrMergeSuggestionBundle(
       actionableChangedPackSuggestionIds.length > 0
         ? (
             await tx
-              .select({ id: agentSuggestionItems.id })
+              .select()
               .from(agentSuggestionItems)
               .where(
                 and(
@@ -272,7 +273,9 @@ export async function createOrMergeSuggestionBundle(
                   inArray(agentSuggestionItems.status, ACTIONABLE_ITEM_STATUSES),
                 ),
               )
-          ).map((item) => item.id)
+          )
+            .filter((item) => normalizedItems.some((next) => restatesPendingItem(item, next)))
+            .map((item) => item.id)
         : [];
     const evidencePackChanged = actionableChangedPackSuggestions.length > 0;
     if (existing?.status === 'superseded' && !evidencePackChanged) {

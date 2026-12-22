@@ -2,8 +2,8 @@
 
 Canonical engine narrative:
 [`docs/relational-memory.md`](../relational-memory.md). This ADR records the
-pack-builder decision. Pack rollout gates live in
-[engine rollout contract](../relational-memory.md#cross-source-evidence-rollout).
+pack-builder decision. Current pack behavior lives in
+[evidence packs](../relational-memory.md#evidence-packs).
 
 ## Status
 
@@ -226,7 +226,7 @@ identifiers, or provider payloads.
 
 ### Rollout
 
-Promotion gates and rollback thresholds have one owner: [evidence rollout](../relational-memory.md#cross-source-evidence-rollout).
+Packs are no longer staged: every proposal source builds one. Current behavior has one owner: [evidence packs](../relational-memory.md#evidence-packs).
 
 ## Consequences
 
@@ -298,7 +298,7 @@ retaining the same visibility and citation primitives.
 ## Related documents
 
 - [Operating memory engine](../relational-memory.md)
-- [Evidence-pack rollout](../relational-memory.md#cross-source-evidence-rollout)
+- [Evidence-pack rollout](../relational-memory.md#evidence-packs)
 - [ADR 0004](./0004-conversation-reviews-drive-conversational-proposals.md)
 - [ADR 0005](./0005-workspace-reconciliation-is-artifact-centered-and-approval-backed.md)
 - [ADR 0009](./0009-ingest-webhooks-are-evidence-only.md)

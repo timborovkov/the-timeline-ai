@@ -382,6 +382,67 @@ describe('suggestion scope', () => {
     expect(await automation.applyPendingRecordMaintenance()).toBe(2);
   });
 
+  it('automatically applies a report despite uncited provider rows in its evidence pack', async () => {
+    const cited = crypto.randomUUID();
+    const uncited = crypto.randomUUID();
+    const occurredAt = new Date('2026-06-01T12:00:00Z');
+    await db.insert(rawEvents).values([
+      {
+        id: cited,
+        teamId: TEAM_ID,
+        source: 'slack',
+        contentText: 'The login page is broken.',
+        visibility: 'team',
+        occurredAt,
+      },
+      {
+        id: uncited,
+        teamId: TEAM_ID,
+        source: 'integration',
+        contentText: 'acme/web#12 opened',
+        sourceMetadata: { signal_class: 'pulse' },
+        visibility: 'team',
+        occurredAt,
+      },
+    ]);
+    const propose = (name: string, evidenceRawEventIds: string[]) =>
+      withTeam(db as never, TEAM_ID, USER_ID).suggestions.createOrMergeSuggestionBundle({
+        source: 'background',
+        title: name,
+        dedupeKey: name,
+        confidence: 'high',
+        metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+        evidence: [{ rawEventId: cited }, { rawEventId: uncited }],
+        items: [
+          {
+            operation: 'create',
+            targetKind: 'task',
+            title: name,
+            dedupeKey: `${name}:item`,
+            proposedPayload: { canonicalName: name },
+            evidenceRawEventIds,
+          },
+        ],
+      });
+    await propose('Broken login page', [cited]);
+    await propose('Review the provider pull request', [cited, uncited]);
+    await db.execute(sql`UPDATE agent_suggestion_items
+      SET updated_at = TIMESTAMPTZ '2026-06-01 12:00:00.123456+00'`);
+
+    await withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+      skipMembershipCheck: true,
+      recordMaintenanceWorker: true,
+    }).suggestions.applyPendingRecordMaintenance();
+
+    const rows = await db
+      .select({ title: agentSuggestionItems.title, status: agentSuggestionItems.status })
+      .from(agentSuggestionItems);
+    expect(rows.map((row) => `${row.title}: ${row.status}`).sort()).toEqual([
+      'Broken login page: accepted',
+      'Review the provider pull request: pending',
+    ]);
+  });
+
   it('automatically applies a pending team report once through the worker capability', async () => {
     const sourceId = crypto.randomUUID();
     const text = 'The login page is broken.';
@@ -1672,6 +1733,104 @@ describe('suggestion scope', () => {
       { status: 'superseded', supersededReason: 'The selected source evidence changed.' },
       { status: 'pending', supersededReason: null },
     ]);
+  });
+
+  it('keeps a pending item that a later evidence pack revision does not mention', async () => {
+    await db.insert(rawEvents).values({
+      id: TEAM_RAW_EVENT_ID,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: 'Send the quote and book the venue.',
+      occurredAt: new Date('2026-05-27T10:00:00.000Z'),
+      visibility: 'team',
+    });
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const review = (fingerprint: string, names: string[]) =>
+      scope.suggestions.createOrMergeSuggestionBundle({
+        source: 'background' as const,
+        title: 'Acme renewal',
+        dedupeKey: 'conversation-title',
+        metadata: { evidence_pack_fingerprint: fingerprint },
+        evidence: [{ rawEventId: TEAM_RAW_EVENT_ID }],
+        items: names.map((name) => ({
+          operation: 'create' as const,
+          targetKind: 'task' as const,
+          title: name,
+          dedupeKey: `conversation-title:${fingerprint.slice(0, 1)}:${name}`,
+          proposedPayload: { canonicalName: name },
+          evidenceRawEventIds: [TEAM_RAW_EVENT_ID],
+        })),
+      });
+
+    await review('a'.repeat(64), ['Send the quote', 'Book the venue']);
+    await review('b'.repeat(64), ['Book the venue', 'Order the catering']);
+
+    const rows = await db
+      .select({ title: agentSuggestionItems.title, status: agentSuggestionItems.status })
+      .from(agentSuggestionItems);
+    expect(rows.map((row) => `${row.title}: ${row.status}`).sort()).toEqual([
+      'Book the venue: pending',
+      'Book the venue: superseded',
+      'Order the catering: pending',
+      'Send the quote: pending',
+    ]);
+  });
+
+  it('keeps a pending change to another field of the same record across a pack revision', async () => {
+    const taskId = crypto.randomUUID();
+    await db.insert(entities).values({
+      id: taskId,
+      teamId: TEAM_ID,
+      type: 'task',
+      canonicalName: 'Retention review',
+      status: 'todo',
+    });
+    await db.insert(rawEvents).values({
+      id: TEAM_RAW_EVENT_ID,
+      teamId: TEAM_ID,
+      authorUserId: USER_ID,
+      source: 'web',
+      contentText: 'The retention review started and is due Friday.',
+      occurredAt: new Date('2026-05-27T10:00:00.000Z'),
+      visibility: 'team',
+    });
+    const review = (fingerprint: string, proposedPayload: Record<string, unknown>) =>
+      withTeam(db as never, TEAM_ID, USER_ID).suggestions.createOrMergeSuggestionBundle({
+        source: 'background' as const,
+        title: 'Retention review',
+        dedupeKey: 'conversation-title',
+        metadata: { evidence_pack_fingerprint: fingerprint },
+        evidence: [{ rawEventId: TEAM_RAW_EVENT_ID }],
+        items: [
+          {
+            operation: 'update' as const,
+            targetKind: 'task' as const,
+            targetId: taskId,
+            title: 'Update the retention review',
+            dedupeKey: `conversation-title:${fingerprint.slice(0, 1)}`,
+            proposedPayload,
+            evidenceRawEventIds: [TEAM_RAW_EVENT_ID],
+          },
+        ],
+      });
+
+    await review('a'.repeat(64), { dueAt: '2026-06-05T00:00:00.000Z' });
+    await review('b'.repeat(64), { status: 'doing' });
+    await review('c'.repeat(64), { status: 'done' });
+
+    const rows = await db
+      .select({
+        payload: agentSuggestionItems.proposedPayload,
+        status: agentSuggestionItems.status,
+      })
+      .from(agentSuggestionItems);
+    expect(
+      rows
+        .filter((row) => row.status === 'pending')
+        .map((row) => JSON.stringify(row.payload))
+        .sort(),
+    ).toEqual(['{"dueAt":"2026-06-05T00:00:00.000Z"}', '{"status":"done"}']);
   });
 
   it('keeps exactly one actionable revision when evidence revisions race', async () => {
@@ -12746,6 +12905,41 @@ describe('suggestion scope', () => {
     );
     const result = await pg.query<{ due_at: Date | null }>(
       `SELECT due_at FROM entities WHERE canonical_name = 'Prepare the schema audit'`,
+    );
+    expect(result.rows[0]?.due_at?.toISOString()).toBe('2026-06-16T09:00:00.000Z');
+  });
+
+  it('moves a task due date written with a UTC offset', async () => {
+    const taskId = crypto.randomUUID();
+    await db.insert(entities).values({
+      id: taskId,
+      teamId: TEAM_ID,
+      type: 'task',
+      canonicalName: 'Retention review',
+      status: 'todo',
+    });
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: 'Move the retention review',
+      dedupeKey: 'task-update-offset-due-date',
+      items: [
+        {
+          operation: 'update',
+          targetKind: 'task',
+          targetId: taskId,
+          title: 'Move the retention review',
+          dedupeKey: 'task-update-offset-due-date:item',
+          proposedPayload: { dueAt: '2026-06-16T11:00:00+02:00' },
+        },
+      ],
+    });
+
+    await expect(scope.suggestions.acceptSuggestionItem(bundle.items[0]?.id ?? '')).resolves.toBe(
+      true,
+    );
+    const result = await pg.query<{ due_at: Date | null }>(
+      `SELECT due_at FROM entities WHERE canonical_name = 'Retention review'`,
     );
     expect(result.rows[0]?.due_at?.toISOString()).toBe('2026-06-16T09:00:00.000Z');
   });

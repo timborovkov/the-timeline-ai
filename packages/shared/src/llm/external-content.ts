@@ -15,7 +15,11 @@ export function fenceExternalContent(
   attrs: FenceAttributes,
 ): string | null {
   if (text === null || text === undefined) return null;
-  const sanitized = text.replace(/<\/?external_content[^>]*>/gi, '[fence-removed]');
+  // An unclosed marker loses only its opening, so it cannot swallow later records of
+  // serialized JSON up to an unrelated `>`.
+  const sanitized = text
+    .replace(/<\/?external_content(?:\s+[a-z_]+=\\?"[^"<>]*")*\s*>/gi, '[fence-removed]')
+    .replace(/<\/?external_content/gi, '[fence-removed]');
   const eventId = attrs.eventId === undefined ? '' : ` event_id="${fenceAttribute(attrs.eventId)}"`;
   return `<external_content source="${fenceAttribute(attrs.source)}"${eventId}>${sanitized}</external_content>`;
 }

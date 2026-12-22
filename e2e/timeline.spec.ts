@@ -8,6 +8,7 @@ import { withTeam } from '@timeline/shared/team-scope';
 import { handleUpdate, type TelegramApi } from '@timeline/shared/telegram';
 
 import { controlledCommunicationAudit } from '../apps/worker/src/test/communication-audit.js';
+import { citeEvidencePackRows } from '../apps/worker/src/test/evidence-pack-citations.js';
 import { processEmbedJob } from '../apps/worker/src/workers/embed.js';
 import { processSuggestionJob } from '../apps/worker/src/workers/suggestions.js';
 import { suggestionDeps } from '../apps/worker/src/workers/suggestions/deps.js';
@@ -289,32 +290,34 @@ async function processCapturedSuggestion(
     suggestionDeps(db, {
       getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
       models: {
-        chat: async () =>
-          ({
-            object: {
-              bundles: [
-                {
-                  title: `Commitment: ${taskTitle}`,
-                  summary: text,
-                  reason: 'A captured note contains a clear commitment.',
-                  confidence: 'medium',
-                  quote: text,
-                  items: [
-                    {
-                      operation: 'create',
-                      targetKind: 'task',
-                      title: taskTitle,
-                      proposedPayload: {
-                        canonicalName: taskTitle,
-                        ...taskPayload,
+        chat: citeEvidencePackRows(
+          async () =>
+            ({
+              object: {
+                bundles: [
+                  {
+                    title: `Commitment: ${taskTitle}`,
+                    summary: text,
+                    reason: 'A captured note contains a clear commitment.',
+                    confidence: 'medium',
+                    quote: text,
+                    items: [
+                      {
+                        operation: 'create',
+                        targetKind: 'task',
+                        title: taskTitle,
+                        proposedPayload: {
+                          canonicalName: taskTitle,
+                          ...taskPayload,
+                        },
                       },
-                    },
-                  ],
-                },
-              ],
-            },
-            model: 'e2e-suggestion-model',
-          }) as never,
+                    ],
+                  },
+                ],
+              },
+              model: 'e2e-suggestion-model',
+            }) as never,
+        ),
         audit: controlledCommunicationAudit,
         modelId: 'e2e-suggestion-model',
       },
@@ -336,30 +339,32 @@ async function processObjectUpdateSuggestion(input: {
     suggestionDeps(db, {
       getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
       models: {
-        chat: async () =>
-          ({
-            object: {
-              bundles: [
-                {
-                  title: `Object update: ${input.title}`,
-                  summary: input.text,
-                  reason: 'The source event describes a change to an existing object.',
-                  confidence: 'high',
-                  quote: input.text,
-                  items: [
-                    {
-                      operation: 'update',
-                      targetKind: 'object',
-                      targetId: input.targetId,
-                      title: input.title,
-                      proposedPayload: input.proposedPayload,
-                    },
-                  ],
-                },
-              ],
-            },
-            model: 'e2e-object-update',
-          }) as never,
+        chat: citeEvidencePackRows(
+          async () =>
+            ({
+              object: {
+                bundles: [
+                  {
+                    title: `Object update: ${input.title}`,
+                    summary: input.text,
+                    reason: 'The source event describes a change to an existing object.',
+                    confidence: 'high',
+                    quote: input.text,
+                    items: [
+                      {
+                        operation: 'update',
+                        targetKind: 'object',
+                        targetId: input.targetId,
+                        title: input.title,
+                        proposedPayload: input.proposedPayload,
+                      },
+                    ],
+                  },
+                ],
+              },
+              model: 'e2e-object-update',
+            }) as never,
+        ),
         audit: controlledCommunicationAudit,
         modelId: 'e2e-object-update-model',
       },
@@ -490,32 +495,34 @@ async function processTelegramVoiceSuggestion(transcript: string): Promise<strin
     suggestionDeps(db, {
       getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
       models: {
-        chat: async () =>
-          ({
-            object: {
-              bundles: [
-                {
-                  title: `Commitment: ${taskTitle}`,
-                  summary: transcript,
-                  reason: 'A Telegram voice note contains a clear commitment.',
-                  confidence: 'medium',
-                  quote: transcript,
-                  items: [
-                    {
-                      operation: 'create',
-                      targetKind: 'task',
-                      title: taskTitle,
-                      proposedPayload: {
-                        canonicalName: taskTitle,
-                        metadata: { extracted_from_telegram_voice_e2e: true },
+        chat: citeEvidencePackRows(
+          async () =>
+            ({
+              object: {
+                bundles: [
+                  {
+                    title: `Commitment: ${taskTitle}`,
+                    summary: transcript,
+                    reason: 'A Telegram voice note contains a clear commitment.',
+                    confidence: 'medium',
+                    quote: transcript,
+                    items: [
+                      {
+                        operation: 'create',
+                        targetKind: 'task',
+                        title: taskTitle,
+                        proposedPayload: {
+                          canonicalName: taskTitle,
+                          metadata: { extracted_from_telegram_voice_e2e: true },
+                        },
                       },
-                    },
-                  ],
-                },
-              ],
-            },
-            model: 'e2e-telegram-conversation-review',
-          }) as never,
+                    ],
+                  },
+                ],
+              },
+              model: 'e2e-telegram-conversation-review',
+            }) as never,
+        ),
         audit: controlledCommunicationAudit,
         modelId: 'e2e-telegram-conversation-review-model',
       },

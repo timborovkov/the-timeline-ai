@@ -5,7 +5,10 @@ import type { preparePendingTaskAmendments } from '#src/workers/suggestions/amen
 import type { RawEventRow } from '#src/workers/suggestions/common.js';
 import type { SuggestionJobState } from '#src/workers/suggestions/deps.js';
 import { packRawEventIds } from '#src/workers/suggestions/evidence.js';
-import { normalizeSuggestionItemPayload } from '#src/workers/suggestions/payload.js';
+import {
+  itemCanonicalName,
+  normalizeSuggestionItemPayload,
+} from '#src/workers/suggestions/payload.js';
 import { endpointKeyForItem } from '#src/workers/suggestions/relationships.js';
 import type { ExtractionSource } from '#src/workers/suggestions/sources/types.js';
 import type { finalizeProposalBundles } from '#src/workers/suggestions/stages/finalize.js';
@@ -14,6 +17,23 @@ import type { WorkspaceObjects } from '#src/workers/suggestions/stages/workspace
 
 type PendingAmendment = Awaited<ReturnType<typeof preparePendingTaskAmendments>>[number];
 type FinalizedProposals = Awaited<ReturnType<typeof finalizeProposalBundles>>;
+
+// Bundle and item fields the model sometimes repeats inside a record payload.
+const ITEM_ONLY_FIELDS = [
+  'title',
+  'description',
+  'evidenceRawEventIds',
+  'grounding',
+  'verdict',
+  'coverage',
+  'sourceDraftId',
+  'operation',
+  'targetKind',
+  'targetId',
+  'summary',
+  'reason',
+  'confidence',
+] as const;
 
 /**
  * Publishes the proposals and selected amendments, recording pending items for
@@ -78,6 +98,7 @@ export async function persistProposals(
     )
       throw new Error('Pending communication amendment changed during inference');
   }
+  const titles = bundles.filter((bundle) => bundle.items.length).map((bundle) => bundle.title);
   for (const [bundleIndex, bundle] of bundles.entries()) {
     if (bundle.items.length === 0) continue;
     if (source.isCurrent && !(await source.isCurrent(db))) {
@@ -89,6 +110,16 @@ export async function persistProposals(
       conversationKey: source.dedupe.conversationKey,
       title: bundle.title,
       items: source.dedupe.includeItems ? bundle.items : null,
+      // A key without items is only as distinct as its title. When one run repeats a
+      // title, name the proposed records too, so neither bundle replaces the other.
+      ...(!source.dedupe.includeItems &&
+      titles.indexOf(bundle.title) !== titles.lastIndexOf(bundle.title)
+        ? {
+            records: bundle.items
+              .map((item) => `${item.targetKind}:${item.targetId ?? itemCanonicalName(item)}`)
+              .sort(),
+          }
+        : {}),
     });
     const evidence = evidenceByBundle[bundleIndex] ?? [];
     const groundedEvidenceIds = new Set(
@@ -107,9 +138,15 @@ export async function persistProposals(
         ];
       }),
     );
+    const verifiedQuotes = new Map(
+      bundle.items
+        .flatMap((item) => (item.auditId ? (input.claims.quotes.get(item.auditId) ?? []) : []))
+        .map((entry) => [entry.rawEventId, entry.quote] as const)
+        .reverse(),
+    );
     const groundedEvidence = [...groundedEvidenceIds]
       .filter((id) => !evidence.some((entry) => entry.rawEventId === id))
-      .map((id) => ({ rawEventId: id }));
+      .map((id) => ({ rawEventId: id, quote: verifiedQuotes.get(id) ?? null }));
     const suggestion = await scope.suggestions.createOrMergeSuggestionBundle({
       maintenanceLease: state.maintenanceLease,
       source: 'background',
@@ -153,6 +190,14 @@ export async function persistProposals(
             ? (objectTypeById.get(item.targetId ?? '') ?? null)
             : null,
         );
+        // The model sometimes nests item fields inside a record payload. They
+        // are not record fields, and automatic approval rejects unknown keys.
+        const misplacedDescription =
+          item.targetKind === 'task' || item.targetKind === 'object'
+            ? proposedPayload.description
+            : undefined;
+        if (item.targetKind === 'task' || item.targetKind === 'object')
+          for (const field of ITEM_ONLY_FIELDS) Reflect.deleteProperty(proposedPayload, field);
         const relationshipEvidence = item.auditId
           ? verifiedRelationships.get(item.auditId)
           : undefined;
@@ -165,7 +210,9 @@ export async function persistProposals(
           targetKind: item.targetKind,
           targetId: item.targetId ?? null,
           title: item.title,
-          description: item.description ?? null,
+          description:
+            item.description ??
+            (typeof misplacedDescription === 'string' ? misplacedDescription.slice(0, 500) : null),
           dedupeKey: suggestions.suggestionDedupeKey({
             documentChunkId: source.dedupe.documentChunkId,
             rawEventId: source.dedupe.rawEventId,

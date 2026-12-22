@@ -26,6 +26,8 @@ export async function draftProposals(
     modelId: string;
     prompt: string;
     sourceInstructions: string;
+    /** Pack rows with content, the only rows an unaudited draft may cite. */
+    packRowIds: readonly string[];
   },
 ): Promise<SuggestionBundleOutput[]> {
   const { profile, modelId, prompt } = input;
@@ -41,7 +43,9 @@ export async function draftProposals(
       stage: 'suggestion.draft',
       schema: (auditedSource
         ? humanExtractionSchemaCited
-        : suggestionExtractionSchema) as typeof suggestionExtractionSchema,
+        : suggestionExtractionSchema(input.packRowIds)) as ReturnType<
+        typeof suggestionExtractionSchema
+      >,
       model: modelId,
       maxOutputTokens: SUGGESTION_EXTRACTION_MAX_OUTPUT_TOKENS,
       ...(profile.humanCommunication ? { reasoningEffort: 'low' as const } : {}),

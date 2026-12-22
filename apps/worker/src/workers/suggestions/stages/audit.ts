@@ -4,14 +4,9 @@ import { z } from 'zod';
 import {
   COMMUNICATION_AUDIT_INSTRUCTIONS,
   COMMUNICATION_AUDIT_VERSION,
-  communicationCoverageQuotes,
   communicationCoverageSchema,
   communicationDraftAccountingErrors,
-  referenceCommunicationCoverageQuotes,
-  resolveCommunicationCitation,
-  validateCommunicationCoverage,
 } from '#src/workers/communication-audit.js';
-import { communicationGroundingSchema } from '#src/workers/communication-grounding.js';
 import {
   COMMUNICATION_CONTEXT_POLICY,
   COMMUNICATION_OUTPUT_POLICY,
@@ -21,14 +16,12 @@ import type { preparePendingTaskAmendments } from '#src/workers/suggestions/amen
 import type { RawEventRow } from '#src/workers/suggestions/common.js';
 import type { SuggestionModels } from '#src/workers/suggestions/deps.js';
 import { localRefSlug } from '#src/workers/suggestions/payload.js';
-import {
-  fenceExternalContent,
-  SUGGESTION_PROMPT_MAX_INPUT_TOKENS,
-} from '#src/workers/suggestions/prompt.js';
+import { SUGGESTION_PROMPT_MAX_INPUT_TOKENS } from '#src/workers/suggestions/prompt.js';
 import {
   COMMUNICATION_AUDIT_MAX_ACCOUNTING,
   COMMUNICATION_AUDIT_MAX_COVERAGE,
   COMMUNICATION_AUDIT_MAX_REQUEST_TOKENS,
+  groundingClaimSchema,
   humanBundleSchema,
   refineHumanItem,
   SUGGESTION_EXTRACTION_MAX_OUTPUT_TOKENS,
@@ -37,21 +30,22 @@ import {
   SUGGESTION_MAX_ITEMS,
   type SuggestionBundleOutput,
   suggestionItemObjectSchema,
+  VERIFICATION_VERDICTS,
 } from '#src/workers/suggestions/schemas.js';
 import type { SourceProfile } from '#src/workers/suggestions/sources/profile.js';
-import type { ConversationEvidence } from '#src/workers/suggestions/sources/types.js';
 import { EVIDENCE_CITATION_SYSTEM } from '#src/workers/suggestions/stages/draft.js';
 import type { SourceEvidencePack } from '#src/workers/suggestions/stages/evidence-pack.js';
-import type { ProposalGrounding } from '#src/workers/suggestions/stages/grounding.js';
+import { quoteOccursIn } from '#src/workers/suggestions/stages/grounding.js';
 import type { PlanningContext } from '#src/workers/suggestions/stages/planning-context.js';
 import type { WorkspaceObjects } from '#src/workers/suggestions/stages/workspace-objects.js';
 
 type PendingAmendment = Awaited<ReturnType<typeof preparePendingTaskAmendments>>[number];
 
 /**
- * The second model pass for audited communication: replaces the drafts with a
- * checked set that accounts for every draft, pending amendment and coverage
- * claim against quoted source evidence.
+ * The one check for audited communication: replaces the drafts with a checked
+ * set that accounts for every draft and pending amendment, and gives each
+ * change and claim a verdict with verbatim source quotes. A quote that does not
+ * occur in its cited row invalidates the evidence it supports.
  */
 export async function auditCommunicationDrafts(
   auditModel: SuggestionModels['audit'],
@@ -63,19 +57,15 @@ export async function auditCommunicationDrafts(
     prompt: string;
     drafts: SuggestionBundleOutput[];
     amendmentCandidates: PendingAmendment[];
-    grounding: ProposalGrounding;
-    conversation: ConversationEvidence | null;
     objects: WorkspaceObjects;
     pack: SourceEvidencePack;
     planning: PlanningContext;
   },
 ): Promise<{ bundles: SuggestionBundleOutput[]; selectedAmendments: PendingAmendment[] }> {
-  const { row, text, modelId, prompt, drafts, amendmentCandidates, grounding, conversation } =
-    input;
+  const { row, text, modelId, prompt, drafts, amendmentCandidates } = input;
   const { matchingEntityRows } = input.objects;
   const { packSources } = input.pack;
-  const { objectRowsForMatching, hubRows, pendingTaskRows, pendingCalendarRows, calendarRows } =
-    input.planning;
+  const { hubRows, pendingTaskRows, pendingCalendarRows, calendarRows } = input.planning;
   const draftRecords = drafts.flatMap((bundle, b) =>
     bundle.items.map((item, i) => ({ id: `draft-${b}-${i}`, item })),
   );
@@ -83,45 +73,17 @@ export async function auditCommunicationDrafts(
     ...bundle,
     items: bundle.items.map((item, i) => ({ ...item, sourceDraftId: `draft-${b}-${i}` })),
   }));
-  // The audit sees the original drafts, including their mistakes. Tell it which
-  // optional task claims the same source verifier could not substantiate.
-  const provisional = grounding.preview(objectRowsForMatching, draftInput);
-  const groundedByDraft = new Map(
-    provisional.flatMap((bundle) =>
-      bundle.items.map((item) => [item.sourceDraftId, item.proposedPayload] as const),
-    ),
-  );
-  const unsupportedDraftFields = draftRecords.flatMap(({ id, item }) => {
-    if (item.operation !== 'create' || item.targetKind !== 'task') return [];
-    const fields = [
-      'dueAt',
-      'plannedDate',
-      'assigneeUserId',
-      'assigneeName',
-      'ownerUserId',
-      'ownerName',
-      'status',
-    ].filter(
-      (field) =>
-        item.proposedPayload[field] !== undefined &&
-        item.proposedPayload[field] !== null &&
-        groundedByDraft.get(id)?.[field] === undefined,
-    );
-    return fields.length ? [{ sourceDraftId: id, fields }] : [];
-  });
-  const auditPrompt = `${prompt}\n\nDRAFT_PROPOSALS_JSON\n${JSON.stringify(draftInput)}\nEND_DRAFT_PROPOSALS_JSON\nFIELDS_WITHOUT_VERIFIED_DRAFT_EVIDENCE\n${JSON.stringify(unsupportedDraftFields)}\nEND_FIELDS_WITHOUT_VERIFIED_DRAFT_EVIDENCE\nPENDING_AMENDMENTS_JSON\n${JSON.stringify(amendmentCandidates)}\nEND_PENDING_AMENDMENTS_JSON`;
+  const auditPrompt = `${prompt}\n\nDRAFT_PROPOSALS_JSON\n${JSON.stringify(draftInput)}\nEND_DRAFT_PROPOSALS_JSON\nPENDING_AMENDMENTS_JSON\n${JSON.stringify(amendmentCandidates)}\nEND_PENDING_AMENDMENTS_JSON`;
   // Preserve the original evidence verbatim; never truncate it to make room for a check.
   if (
     llm.estimateTextTokens(auditPrompt) >
     SUGGESTION_PROMPT_MAX_INPUT_TOKENS + SUGGESTION_EXTRACTION_MAX_OUTPUT_TOKENS
   )
     throw new Error('Communication completeness prompt exceeds budget');
+  // Only pack rows can be cited: a long email page shows context rows the pack leaves
+  // out, and citing one of those would fail the job when its evidence is resolved.
   const auditSources = [
     ...packSources.map((item) => ({ id: item.rawEventId, text: item.contentText })),
-    ...(conversation?.window ?? []).map((event) => ({
-      id: event.id,
-      text: event.contentText,
-    })),
     { id: row.id, text },
   ];
   const visibleSourceIds = [
@@ -140,36 +102,12 @@ export async function auditCommunicationDrafts(
   ];
   if (!visibleSourceIds.length) throw new Error('Communication audit has no visible source');
   const sourceIdSchema = z.enum(visibleSourceIds);
-  const coverageQuotes = communicationCoverageQuotes({
-    sources: auditSources.filter((source) => visibleSourceIds.includes(source.id)),
-    packet: prompt,
-    draftQuotes: drafts.flatMap((bundle) => [
-      ...(bundle.quote ? [bundle.quote] : []),
-      ...bundle.items.flatMap((item) =>
-        (item.grounding ?? []).flatMap((support) => [
-          support.quote,
-          ...(support.context ? [support.context.quote] : []),
-        ]),
-      ),
-    ]),
-  });
-  if (!coverageQuotes.length) throw new Error('Communication audit has no visible quote');
-
-  const quoteOptions: Record<string, string> = Object.fromEntries(
-    coverageQuotes.map((quote, index) => [`quote-${index}`, quote]),
-  );
   const citedSources = auditSources.filter((source) => visibleSourceIds.includes(source.id));
-  // A compact reference schema: an enum of every quote repeated at each citation
-  // position grows past provider schema limits on long transcripts. Membership
-  // and source binding are checked right after parsing instead.
   const citationSchema = z.object({
     rawEventId: sourceIdSchema,
-    quote: z
-      .string()
-      .regex(/^quote-(?:0|[1-9]\d*)$/u)
-      .refine((key) => Object.hasOwn(quoteOptions, key), 'Unknown quote key')
-      .describe('A quote-N key from COVERAGE_QUOTE_OPTIONS found in the cited source'),
+    quote: z.string().min(1).max(800).describe('A short verbatim span copied from that source row'),
   });
+  const verdictSchema = z.enum(VERIFICATION_VERDICTS);
   const itemCoverageSchema = communicationCoverageSchema.element
     .pick({ kind: true, evidence: true, reason: true })
     .extend({
@@ -182,11 +120,14 @@ export async function auditCommunicationDrafts(
       sourceDraftId: draftRecords.length
         ? z.enum(draftRecords.map((draft) => draft.id)).nullable()
         : z.null(),
+      verdict: verdictSchema,
       grounding: z
         .array(
-          communicationGroundingSchema
-            .omit({ rawEventId: true, quote: true })
-            .extend({ citation: citationSchema, context: citationSchema.optional() }),
+          groundingClaimSchema.extend({
+            rawEventId: sourceIdSchema,
+            context: citationSchema.optional(),
+            verdict: verdictSchema,
+          }),
         )
         .max(12),
       evidenceRawEventIds: z.array(sourceIdSchema).min(1).max(32),
@@ -212,6 +153,7 @@ export async function auditCommunicationDrafts(
       : z.uuid(),
     coverage: itemCoverageSchema,
   });
+  const pendingTaskIds = new Set(pendingTaskRows.map((item) => item.id));
   const auditSchema = z
     .object({
       bundles: z
@@ -293,6 +235,16 @@ export async function auditCommunicationDrafts(
           path: ['coverage'],
           message: `Return 1–${COMMUNICATION_AUDIT_MAX_ACCOUNTING} total coverage entries, including an evidenced no_action entry when no proposal is needed`,
         });
+      if (
+        audit.bundles.some((bundle) =>
+          bundle.items.some((item) => item.targetId && pendingTaskIds.has(item.targetId)),
+        )
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['bundles'],
+          message: 'A pending approval is not a canonical record and cannot be a targetId',
+        });
       const decisions = [...audit.pendingAmendments, ...audit.rejectedAmendments];
       for (const candidate of amendmentCandidates) {
         if (decisions.filter((decision) => decision.id === candidate.id).length !== 1)
@@ -308,10 +260,10 @@ export async function auditCommunicationDrafts(
       }))
         ctx.addIssue({ code: 'custom', path: ['bundles'], message });
     });
-  const checkedPrompt = `${auditPrompt}\nCOVERAGE_QUOTE_OPTIONS\n${fenceExternalContent(JSON.stringify(quoteOptions), { source: 'communication-coverage-quotes', eventId: row.id })}\nEND_COVERAGE_QUOTE_OPTIONS`;
+  const checkedPrompt = auditPrompt;
   const checkedInstructions = `${COMMUNICATION_AUDIT_VERSION}\n${COMMUNICATION_AUDIT_INSTRUCTIONS}\n${COMMUNICATION_CONTEXT_POLICY}\n${COMMUNICATION_OUTPUT_POLICY}\n${COMMUNICATION_REVIEW_FOCUS}${EVIDENCE_CITATION_SYSTEM}`;
-  // Include the serialized schema and the single quote mapping in the request budget.
-  // The original evidence/draft prompt retains its existing tighter bound above.
+  // Include the serialized schema in the request budget. The original
+  // evidence/draft prompt retains its existing tighter bound above.
   if (
     llm.estimateTextTokens(
       checkedPrompt + checkedInstructions + JSON.stringify(z.toJSONSchema(auditSchema)),
@@ -321,7 +273,6 @@ export async function auditCommunicationDrafts(
   const checked = await auditModel({
     stage: 'suggestion.audit',
     schema: auditSchema,
-    normalizeOutput: (value) => referenceCommunicationCoverageQuotes(value, coverageQuotes),
     model: modelId,
     // Reasoning shares the completion limit. The full replacement plus grounded
     // coverage needs room even when a provider exceeds the requested low effort.
@@ -334,60 +285,62 @@ export async function auditCommunicationDrafts(
     instructions: checkedInstructions,
     prompt: checkedPrompt,
   });
-  const checkedAudit = auditSchema.parse(
-    referenceCommunicationCoverageQuotes(checked.object, coverageQuotes),
+  const audited = auditSchema.parse(checked.object);
+  // Evidence whose quote is not in its cited row is discarded. A proposal left
+  // without evidence becomes unsupported; a no-action entry without evidence is
+  // dropped, since it proposes nothing.
+  const sourceText = new Map(citedSources.map((source) => [source.id, source.text]));
+  const evidenced = <T extends { evidence: { rawEventId: string; quote: string }[] }>(
+    coverage: T,
+  ): T => ({
+    ...coverage,
+    evidence: coverage.evidence.filter((entry) =>
+      quoteOccursIn(sourceText.get(entry.rawEventId) ?? '', entry.quote),
+    ),
+  });
+  audited.coverage = audited.coverage.map(evidenced).filter((entry) => entry.evidence.length);
+  audited.removedDrafts = audited.removedDrafts.map((draft) => ({
+    ...draft,
+    coverage: evidenced(draft.coverage),
+  }));
+  // A selected amendment whose quotes all fail the check is rejected rather than
+  // applied, so every candidate stays accounted for exactly once.
+  const checkedAmendments = audited.pendingAmendments.map((decision) => ({
+    ...decision,
+    coverage: evidenced(decision.coverage),
+  }));
+  audited.pendingAmendments = checkedAmendments.filter(
+    (decision) => decision.coverage.evidence.length,
   );
-  const audited = {
-    ...checkedAudit,
-    bundles: checkedAudit.bundles.map((bundle) => ({
-      ...bundle,
-      items: bundle.items.map((item) => ({
-        ...item,
-        grounding: item.grounding.map(({ citation, ...support }) => ({
-          ...support,
-          ...citation,
-        })),
-      })),
+  audited.rejectedAmendments = [
+    ...audited.rejectedAmendments.map((decision) => ({
+      ...decision,
+      coverage: evidenced(decision.coverage),
     })),
-  };
-  for (const coverage of [
-    ...audited.coverage,
-    ...audited.removedDrafts.map((draft) => draft.coverage),
-    ...audited.bundles.flatMap((bundle) => bundle.items.map((item) => item.coverage)),
-    ...audited.pendingAmendments.map((item) => item.coverage),
-    ...audited.rejectedAmendments.map((item) => item.coverage),
-  ])
-    for (const evidence of coverage.evidence)
-      Object.assign(evidence, resolveCommunicationCitation(evidence, quoteOptions, citedSources));
-  for (const item of audited.bundles.flatMap((bundle) => bundle.items)) {
-    for (const support of item.grounding) {
-      Object.assign(support, resolveCommunicationCitation(support, quoteOptions, citedSources));
-      if (support.context)
-        support.context = resolveCommunicationCitation(support.context, quoteOptions, citedSources);
+    ...checkedAmendments.filter((decision) => !decision.coverage.evidence.length),
+  ];
+  for (const bundle of audited.bundles)
+    for (const item of bundle.items) {
+      item.coverage = evidenced(item.coverage);
+      if (!item.coverage.evidence.length) item.verdict = 'unsupported';
     }
-  }
   const amendmentIds = audited.pendingAmendments.map((candidate) => candidate.id);
   if (
     new Set(amendmentIds).size !== amendmentIds.length ||
     amendmentIds.some((id) => !amendmentCandidates.some((candidate) => candidate.id === id))
   )
     throw new Error('Communication audit selected an unavailable pending amendment');
-  const pendingTaskIds = new Set(pendingTaskRows.map((item) => item.id));
-  if (
-    audited.bundles.some((bundle) =>
-      bundle.items.some((item) => item.targetId && pendingTaskIds.has(item.targetId)),
-    )
-  )
-    throw new Error(
-      'Communication audit cannot target a pending task approval as a canonical record',
-    );
   const selectedAmendments = amendmentCandidates.filter((candidate) =>
     amendmentIds.includes(candidate.id),
   );
   const auditedBundles = audited.bundles.map((bundle, b) => ({
     ...bundle,
-    items: bundle.items.map(({ coverage, sourceDraftId: _sourceDraftId, ...item }, i) => ({
+    items: bundle.items.map(({ coverage, sourceDraftId, ...item }, i) => ({
       ...item,
+      proposedPayload: withDraftPriority(
+        withUtcDeadline(item.proposedPayload),
+        draftRecords.find((draft) => draft.id === sourceDraftId)?.item.proposedPayload,
+      ),
       auditId: `checked-${b}-${i}`,
       evidenceRawEventIds: [
         ...new Set([
@@ -400,55 +353,26 @@ export async function auditCommunicationDrafts(
       ],
     })),
   }));
-  // The flattened ledger also carries removals and per-item entries, so it is
-  // bounded by the same aggregate limit the audit schema enforced.
-  const coverage = z
-    .array(communicationCoverageSchema.element)
-    .min(1)
-    .max(COMMUNICATION_AUDIT_MAX_ACCOUNTING)
-    .parse([
-      ...audited.coverage.map((entry) => ({ ...entry, proposalIds: [] })),
-      ...audited.removedDrafts.map((draft) => ({
-        ...draft.coverage,
-        disposition: 'no_action',
-        proposalIds: [],
-        existingIds: [],
-      })),
-      ...audited.bundles.flatMap((bundle, b) =>
-        bundle.items.map((item, i) => ({
-          ...item.coverage,
-          disposition: 'proposed',
-          existingIds: [],
-          proposalIds: [`checked-${b}-${i}`],
-        })),
-      ),
-      ...audited.rejectedAmendments.map((candidate) => ({
-        ...candidate.coverage,
-        disposition: 'no_action',
-        existingIds: [],
-        proposalIds: [],
-      })),
-      ...audited.pendingAmendments.map((candidate) => ({
-        ...candidate.coverage,
-        disposition: 'proposed',
-        existingIds: [],
-        proposalIds: [`pending-${candidate.id}`],
-      })),
-    ]);
-  validateCommunicationCoverage({
-    coverage,
-    bundles: [
-      ...auditedBundles,
-      {
-        items: selectedAmendments.map((candidate) => ({
-          auditId: `pending-${candidate.id}`,
-          proposedPayload: {},
-        })),
-      },
-    ],
-    packet: prompt,
-    sources: auditSources,
-    existingIds: visibleExistingIds,
-  });
   return { bundles: auditedBundles, selectedAmendments };
+}
+
+/** Stored deadlines are UTC instants; the model may answer with the workspace's offset. */
+function withUtcDeadline(payload: Record<string, unknown>): Record<string, unknown> {
+  if (typeof payload.dueAt !== 'string' || !/T.*[+-]\d{2}:?\d{2}$/u.test(payload.dueAt))
+    return payload;
+  const due = new Date(payload.dueAt);
+  return Number.isNaN(due.getTime()) ? payload : { ...payload, dueAt: due.toISOString() };
+}
+
+/**
+ * Priority has no claim for the check to rule on, so a kept draft's priority
+ * survives a replacement that leaves it out. An explicit null still clears it.
+ */
+function withDraftPriority(
+  payload: Record<string, unknown>,
+  draft: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  return payload.priority === undefined && typeof draft?.priority === 'number'
+    ? { ...payload, priority: draft.priority }
+    : payload;
 }

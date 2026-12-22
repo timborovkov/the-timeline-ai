@@ -60,6 +60,27 @@ export async function classifyTaskCategories(
     }
     keys.add(item.key);
   }
+  const first = await classifyBatchOnce(items, deps);
+  const omitted = items.filter((item) => !first.has(item.key));
+  // A job retry replays a completed call with the same prompt, so an incomplete answer
+  // would fail every attempt. Ask once more, with a different prompt, for what is missing.
+  const second = omitted.length > 0 ? await classifyBatchOnce(omitted, deps, true) : first;
+  const predictions = items.flatMap((item) => first.get(item.key) ?? second.get(item.key) ?? []);
+  if (predictions.length !== items.length) {
+    throw new Error(
+      `Task category classification omitted ${String(items.length - predictions.length)} of ${String(items.length)} proposals`,
+    );
+  }
+  return predictions;
+}
+
+/** Predictions by key; a key answered twice with different categories counts as unanswered. */
+async function classifyBatchOnce(
+  items: readonly TaskCategoryBatchItem[],
+  deps: Parameters<typeof classifyTaskCategories>[1] & object,
+  repeat = false,
+): Promise<Map<string, TaskCategoryBatchPrediction>> {
+  const prompt = buildTaskCategoryBatchPrompt(items);
   const result = await runStructuredTask(
     {
       stage: 'task_category.classify_batch',
@@ -68,23 +89,23 @@ export async function classifyTaskCategories(
       instructions: TASK_CATEGORY_SYSTEM_PROMPT,
       model: deps.modelId ?? TIMELINE_MODELS.taskCategorization.id,
     },
-    { prompt: buildTaskCategoryBatchPrompt(items), abortSignal: deps.abortSignal },
+    {
+      prompt: repeat
+        ? `${prompt}\n\nAn earlier answer left these tasks out. Return a prediction for every key.`
+        : prompt,
+      abortSignal: deps.abortSignal,
+    },
     { chatStructured: deps.chatStructured },
   );
-  const seen = new Set<string>();
-  const predictions: TaskCategoryBatchPrediction[] = [];
+  const keys = new Set(items.map((item) => item.key));
+  const predictions = new Map<string, TaskCategoryBatchPrediction>();
+  const conflicting = new Set<string>();
   for (const prediction of result.object.predictions) {
     if (!keys.has(prediction.key)) continue;
-    if (seen.has(prediction.key)) {
-      throw new Error('Task category classification returned a duplicate proposal key');
-    }
-    seen.add(prediction.key);
-    predictions.push({ ...prediction, model: result.model });
+    const earlier = predictions.get(prediction.key);
+    if (earlier && earlier.category !== prediction.category) conflicting.add(prediction.key);
+    predictions.set(prediction.key, { ...prediction, model: result.model });
   }
-  if (seen.size !== keys.size) {
-    throw new Error(
-      `Task category classification omitted ${String(keys.size - seen.size)} of ${String(keys.size)} proposals`,
-    );
-  }
+  for (const key of conflicting) predictions.delete(key);
   return predictions;
 }

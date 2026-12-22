@@ -1,16 +1,22 @@
 import type { Db } from '@timeline/db';
 import type { conversationReview, evidencePacks, withTeam } from '@timeline/shared';
 
-import type { emailChronologyStatements } from '#src/workers/communication-grounding.js';
 import type { RawEventRow } from '#src/workers/suggestions/common.js';
 import type { SuggestionBundleOutput } from '#src/workers/suggestions/schemas.js';
+
+/** A message body from later in an email thread, at its original time. */
+export interface EmailThreadStatement {
+  id: string;
+  contentText: string;
+  occurredAt: Date;
+}
 
 export interface ConversationEvidence {
   window: conversationReview.ConversationEvidenceEvent[];
   linkedContext: conversationReview.ConversationLinkedContextEvent[];
   completeEmailIds?: ReadonlySet<string>;
   reviewedLaterEmailIds?: ReadonlySet<string>;
-  emailChronologyLookahead?: ReturnType<typeof emailChronologyStatements>;
+  emailChronologyLookahead?: readonly EmailThreadStatement[];
 }
 
 /**

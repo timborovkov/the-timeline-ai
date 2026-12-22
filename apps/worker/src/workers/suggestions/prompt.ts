@@ -5,10 +5,9 @@ import {
   suggestions,
   type time,
 } from '@timeline/shared';
-import { textMentionsAnyValue } from '@timeline/shared/sql-like';
 
-import type { emailChronologyStatements } from '#src/workers/communication-grounding.js';
 import { truncate } from '#src/workers/suggestions/common.js';
+import type { EmailThreadStatement } from '#src/workers/suggestions/sources/types.js';
 
 /**
  * Hard cap for suggestion prompt input. Still well below the extraction model
@@ -66,7 +65,7 @@ export function evidencePackPrompt(
   ].join('\n');
 }
 
-export function sourceContextForPrompt(
+function sourceContextForPrompt(
   source: string,
   sourceMetadata: unknown,
   authorUserId: string | null,
@@ -285,7 +284,7 @@ export function buildPromptParts(args: {
   authorUserId: string | null;
   completeEmailIds?: ReadonlySet<string> | undefined;
   reviewedLaterEmailIds?: ReadonlySet<string> | undefined;
-  emailChronologyLookahead?: ReturnType<typeof emailChronologyStatements> | undefined;
+  emailChronologyLookahead?: readonly EmailThreadStatement[] | undefined;
   conversationWindow: conversationReview.ConversationEvidenceEvent[] | null;
   /** The rendered evidence pack: a required section the other evidence cannot evict. */
   evidencePack: string;
@@ -448,19 +447,13 @@ export function buildPromptParts(args: {
     })}`;
   const window = args.conversationWindow ?? [];
   const completeEmails = window.filter((event) => args.completeEmailIds?.has(event.id));
-  const projectNames = args.projects.flatMap((project) => [project.name, ...project.aliases]);
-  const laterDecisions = (args.emailChronologyLookahead ?? [])
-    .filter((event) => !event.routingOnly || textMentionsAnyValue(event.contentText, projectNames))
-    .map(
-      (event) =>
-        `- [${event.id} ${event.occurredAt.toISOString()}] ${fenceExternalContent(
-          event.contentText,
-          {
-            source: 'email-thread-chronology',
-            eventId: event.id,
-          },
-        )}`,
-    );
+  const laterDecisions = (args.emailChronologyLookahead ?? []).map(
+    (event) =>
+      `- [${event.id} ${event.occurredAt.toISOString()}] ${fenceExternalContent(event.contentText, {
+        source: 'email-thread-chronology',
+        eventId: event.id,
+      })}`,
+  );
   const evidence = args.conversationWindow
     ? [
         ...(laterDecisions.length

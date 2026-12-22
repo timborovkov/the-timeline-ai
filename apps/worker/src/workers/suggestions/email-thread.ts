@@ -1,12 +1,12 @@
 import { conversationReviews, rawEvents } from '@timeline/db';
-import { conversationReview, evidencePacks, type reconciliation } from '@timeline/shared';
+import { conversationReview, type reconciliation, suggestions } from '@timeline/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
-import { emailChronologyStatements } from '#src/workers/communication-grounding.js';
 import {
   makeModelVersion,
   type RawEventRow,
   recordFromUnknown,
+  truncate,
 } from '#src/workers/suggestions/common.js';
 import type { SuggestionDeps, SuggestionJobState } from '#src/workers/suggestions/deps.js';
 import { runSuggestionExtraction } from '#src/workers/suggestions/extraction.js';
@@ -17,11 +17,16 @@ import {
   markReviewComplete,
 } from '#src/workers/suggestions/review-state.js';
 import { conversationSource } from '#src/workers/suggestions/sources/conversation.js';
+import type { EmailThreadStatement } from '#src/workers/suggestions/sources/types.js';
 
 // Each page is up to a conversation window of emails and several model calls.
 // A long thread continues in a follow-up job from the review checkpoint, so one
 // job's run time and spend stay bounded while every email is still reviewed.
 const EMAIL_THREAD_PAGES_PER_JOB = 4;
+/** Later thread messages are context for stale changes, never proposal evidence. */
+const EMAIL_THREAD_STATEMENT_CHARS = 600;
+/** The newest statements decide what is stale; older ones give way on a long thread. */
+const EMAIL_THREAD_LOOKAHEAD_STATEMENTS = 40;
 
 export async function processEmailThreadPages(
   deps: SuggestionDeps,
@@ -42,7 +47,7 @@ export async function processEmailThreadPages(
   const thread = { teamId: review.teamId, identity, through: last };
   // A newer envelope can contain an older dated assertion. Scan the thread
   // through the fixed anchor once independently of the model context.
-  let threadChronology: ReturnType<typeof emailChronologyStatements> | undefined;
+  let threadChronology: EmailThreadStatement[] | undefined;
   const laterThan = (
     event: Pick<RawEventRow, 'id' | 'occurredAt'>,
     anchor: Pick<RawEventRow, 'id' | 'occurredAt'>,
@@ -73,6 +78,7 @@ export async function processEmailThreadPages(
     pagesReviewed++;
     if (!threadChronology) {
       threadChronology = [];
+      const seenStatements = new Set<string>();
       let after: RawEventRow | undefined;
       while (!after || laterThan(last, after)) {
         const events = await conversationReview.listEmailThreadEvents(deps.db, {
@@ -81,15 +87,19 @@ export async function processEmailThreadPages(
         });
         const tail = events.at(-1);
         if (!tail) break;
-        for (const { id, occurredAt, contentText, sourceMetadata } of events) {
-          threadChronology.push(
-            ...emailChronologyStatements({
-              id,
-              occurredAt,
-              contentText: contentText ?? '',
-              senderEmail: evidencePacks.emailEvidenceSender(sourceMetadata).envelopeEmail,
-            }),
-          );
+        for (const { id, occurredAt, contentText } of events) {
+          for (const { quoted, ...statement } of emailThreadStatements({
+            id,
+            occurredAt,
+            contentText: contentText ?? '',
+          })) {
+            // Quoted history repeats bodies the thread already holds. An email's own
+            // message is kept even when it repeats earlier wording.
+            const body = statement.contentText.replace(/\s+/g, ' ').toLowerCase();
+            if (quoted && seenStatements.has(body)) continue;
+            seenStatements.add(body);
+            threadChronology.push(statement);
+          }
         }
         after = tail;
       }
@@ -147,9 +157,9 @@ export async function processEmailThreadPages(
               linkedContext,
               completeEmailIds,
               reviewedLaterEmailIds,
-              emailChronologyLookahead: threadChronology.filter(
-                ({ id }) => !completeEmailIds.has(id) && !reviewedLaterEmailIds.has(id),
-              ),
+              emailChronologyLookahead: threadChronology
+                .filter(({ id }) => !completeEmailIds.has(id) && !reviewedLaterEmailIds.has(id))
+                .slice(-EMAIL_THREAD_LOOKAHEAD_STATEMENTS),
               reviewAnchorRawEventId: last.id,
               reviewAnchorQuietUntil: review.quietUntil,
             },
@@ -213,4 +223,26 @@ export async function processEmailThreadPages(
       }),
     );
   }
+}
+
+/** Each message of an email, split from its quoted history, at its original time. */
+function emailThreadStatements(
+  event: Pick<RawEventRow, 'id' | 'occurredAt'> & { contentText: string },
+): (EmailThreadStatement & { quoted: boolean })[] {
+  // The email's own message comes last; a quoted date the parser cannot read falls
+  // back to the email's time, so position, not time, tells them apart.
+  return suggestions
+    .chronologicalLifecycleEvidence([{ ...event, source: 'email' }])
+    .flatMap((part, index, parts) =>
+      part.contentText.trim()
+        ? [
+            {
+              id: event.id,
+              contentText: truncate(part.contentText.trim(), EMAIL_THREAD_STATEMENT_CHARS),
+              occurredAt: part.occurredAt ?? event.occurredAt,
+              quoted: index < parts.length - 1,
+            },
+          ]
+        : [],
+    );
 }

@@ -5,7 +5,6 @@ import { textMentionsAnyValue } from '@timeline/shared/sql-like';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { normalizeKnownRelationshipReferences } from '#src/workers/communication-grounding.js';
 import { evidenceNamePattern, repairEvidencePassages } from '#src/workers/proposal-evidence.js';
 import type { CleanupObjectRow, EntityType } from '#src/workers/suggestions/common.js';
 import type { SuggestionModels } from '#src/workers/suggestions/deps.js';
@@ -609,6 +608,7 @@ export function normalizeBundleAgainstExistingObjects(
     ...item,
     grounding: item.grounding?.map((support) =>
       ['customer', 'project', 'relationship'].includes(support.field) &&
+      support.value !== undefined &&
       references.has(support.value)
         ? { ...support, value: references.get(support.value) ?? support.value }
         : support,
@@ -750,9 +750,6 @@ export function normalizeBundleAgainstExistingObjects(
             return {
               ...item,
               title: scopedName,
-              ...(subject.type === 'task' && labels.length > 0
-                ? { scopedSourceIdentity: { name, scopeLabels: labels } }
-                : {}),
               proposedPayload: {
                 ...item.proposedPayload,
                 canonicalName: scopedName,
@@ -864,4 +861,23 @@ export function normalizeBundleAgainstExistingObjects(
         }
       : {}),
   };
+}
+
+/** Canonicalize an existing object ID placed in a local-ref slot, never guessing identity. */
+function normalizeKnownRelationshipReferences(
+  input: Record<string, unknown>,
+  localRefs: string[],
+  objectIds: string[],
+): Record<string, unknown> | null {
+  const payload = { ...input };
+  for (const side of ['from', 'to']) {
+    const ref = payload[`${side}Ref`];
+    if (typeof ref !== 'string' || localRefs.includes(ref) || !objectIds.includes(ref)) continue;
+    const existing = payload[`${side}EntityId`];
+    if (typeof existing === 'string' && existing !== ref) return null;
+    payload[`${side}EntityId`] = ref;
+    if (side === 'from') delete payload.fromRef;
+    else delete payload.toRef;
+  }
+  return payload;
 }

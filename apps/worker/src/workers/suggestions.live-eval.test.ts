@@ -21,6 +21,8 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
+import { COMMUNICATION_AUDIT_VERSION } from '#src/workers/communication-audit.js';
+import { COMMUNICATION_POLICY_VERSION } from '#src/workers/communication-policy.js';
 import { suggestionDeps } from '#src/workers/suggestions/deps.js';
 import { processSuggestionJob } from '#src/workers/suggestions.js';
 if (process.env.SUGGESTIONS_LIVE_ENV_FILE) {
@@ -527,8 +529,11 @@ maybeDescribe('live suggestion worker evals', () => {
     const sourceMetadata = rawEvent?.sourceMetadata;
     expect(isRecord(sourceMetadata)).toBe(true);
     if (!isRecord(sourceMetadata)) throw new Error('expected raw event source metadata');
+    // Email is audited, so its extraction version pins the communication policy.
     expect(sourceMetadata.suggestion_pre_extract_model_version).toMatch(
-      /@2026-11-engine-v4-evidence$/,
+      new RegExp(
+        `@2026-11-engine-v4-evidence-${COMMUNICATION_POLICY_VERSION}-${COMMUNICATION_AUDIT_VERSION}$`,
+      ),
     );
     expect(typeof sourceMetadata.suggestions_pre_extracted_at).toBe('string');
   }, 240_000);

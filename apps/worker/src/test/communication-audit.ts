@@ -1,7 +1,9 @@
 import type { chatStructured } from '@timeline/shared/llm';
 
 /** Explicit pass-through checker fixture for downstream pipeline tests, not a semantic checker.
- * Checker behavior and failure handling have separate controlled tests. Never used by live evals.
+ * It keeps every draft and echoes any verdict a fixture scripted on a draft item or claim,
+ * judging the rest supported; the deterministic quote check still applies. Checker behavior and failure handling have separate controlled tests.
+ * Never used by live evals.
  */
 export function controlledCommunicationAuditForSource(rawEventId?: string): typeof chatStructured {
   return (input) => {
@@ -9,9 +11,8 @@ export function controlledCommunicationAuditForSource(rawEventId?: string): type
     const start = input.prompt.lastIndexOf(marker) + marker.length;
     const end = input.prompt.lastIndexOf('\nEND_DRAFT_PROPOSALS_JSON');
     const bundles = JSON.parse(input.prompt.slice(start, end)) as {
-      items: { grounding?: unknown[] }[];
+      items: { verdict?: string; grounding?: Record<string, unknown>[] }[];
     }[];
-    for (const bundle of bundles) for (const item of bundle.items) item.grounding ??= [];
     const sources = [
       ...input.prompt
         .slice(0, start - marker.length)
@@ -20,7 +21,8 @@ export function controlledCommunicationAuditForSource(rawEventId?: string): type
     const evidence = rawEventId
       ? sources.filter((source) => source[1] === rawEventId).at(-1)
       : sources.at(-1);
-    if (!evidence?.[1] || !evidence[2]?.trim()) throw new Error('Missing controlled audit source');
+    const quote = evidence?.[2]?.trim().slice(0, 200).trim();
+    if (!evidence?.[1] || !quote) throw new Error('Missing controlled audit source');
     const pendingMarker = '\nPENDING_AMENDMENTS_JSON\n';
     const candidates = JSON.parse(
       input.prompt.slice(
@@ -28,30 +30,24 @@ export function controlledCommunicationAuditForSource(rawEventId?: string): type
         input.prompt.lastIndexOf('\nEND_PENDING_AMENDMENTS_JSON'),
       ),
     ) as { id: string }[];
-    const quoteMarker = '\nCOVERAGE_QUOTE_OPTIONS\n';
-    const quoteOptions = JSON.parse(
-      input.prompt
-        .slice(
-          input.prompt.lastIndexOf(quoteMarker) + quoteMarker.length,
-          input.prompt.lastIndexOf('\nEND_COVERAGE_QUOTE_OPTIONS'),
-        )
-        .replace(/^<external_content[^>]*>/u, '')
-        .replace(/<\/external_content>$/u, ''),
-    ) as Record<string, string>;
-    const quoteRef = Object.entries(quoteOptions).find(([, quote]) =>
-      evidence[2]?.includes(quote),
-    )?.[0];
-    if (!quoteRef) throw new Error('Missing controlled audit quote reference');
     const coverage = {
       kind: 'other',
-      evidence: [{ rawEventId: evidence[1], quote: quoteRef }],
+      evidence: [{ rawEventId: evidence[1], quote }],
       reason: 'Controlled checker output for a downstream pipeline test.',
     };
     const object = {
       removedDrafts: [],
       bundles: bundles.map((bundle) => ({
         ...bundle,
-        items: bundle.items.map((item) => ({ ...item, coverage })),
+        items: bundle.items.map((item) => ({
+          ...item,
+          verdict: item.verdict ?? 'supported',
+          grounding: (item.grounding ?? []).map((claim) => ({
+            ...claim,
+            verdict: claim.verdict ?? 'supported',
+          })),
+          coverage,
+        })),
       })),
       coverage:
         bundles.length || candidates.length
@@ -60,7 +56,7 @@ export function controlledCommunicationAuditForSource(rawEventId?: string): type
       pendingAmendments: candidates.map((candidate) => ({ id: candidate.id, coverage })),
     };
     return Promise.resolve({
-      object: input.schema.parse(input.normalizeOutput ? input.normalizeOutput(object) : object),
+      object: input.schema.parse(object),
       model: 'controlled-audit',
     });
   };

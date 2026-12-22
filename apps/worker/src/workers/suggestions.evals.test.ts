@@ -149,11 +149,12 @@ describe('background proposal evals', () => {
                       ],
                       reason: 'The visible message requests this task.',
                     },
+                    verdict: 'supported',
                     grounding: [
                       {
                         field: 'project',
                         value: PROJECT_ID,
-                        subject: 'Send Acme pricing packet',
+                        verdict: 'supported',
                         rawEventId: VISIBLE_EVENT_ID,
                         quote:
                           'For the Northstar rollout, I will send the Acme pricing packet by Friday.',

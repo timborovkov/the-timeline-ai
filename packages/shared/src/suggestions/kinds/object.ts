@@ -49,7 +49,7 @@ export const objectUpdatePayload = z.object({
   parentObjectId: uuid.nullable().optional(),
   ownerUserId: blankStringAsUndefined(uuid.nullable()),
   assigneeUserId: blankStringAsUndefined(uuid.nullable()),
-  dueAt: blankStringAsUndefined(z.iso.datetime().nullable()),
+  dueAt: blankStringAsUndefined(z.iso.datetime({ offset: true }).nullable()),
   canonicalName: z.string().trim().min(1).max(200).optional(),
   // A superseded decision names the decision that replaced it: an existing
   // decision id, or the localRef of a decision created in the same bundle.
