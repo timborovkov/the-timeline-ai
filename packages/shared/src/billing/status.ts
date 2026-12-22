@@ -193,7 +193,6 @@ export interface SidebarBillingSummary {
   /** Optional overage line, e.g. "+$4.20 overage". Null when none. */
   overageLabel: string | null;
   overageCents: number;
-  href: string;
   canManageBilling: boolean;
 }
 
@@ -210,7 +209,6 @@ export function deriveSidebarBillingSummary(input: {
   freeRemaining: FreeAllowanceRemaining;
 }): SidebarBillingSummary {
   const plan = PLAN_CATALOG[input.planId];
-  const href = input.canManageBilling ? '/app/team?section=billing' : '/app/usage';
 
   if (input.planId === 'free') {
     const fractions = [
@@ -238,7 +236,6 @@ export function deriveSidebarBillingSummary(input: {
       detailLabel: atLimit ? 'Allowance used up' : `${progressPercent}% of Free`,
       overageLabel: null,
       overageCents: 0,
-      href,
       canManageBilling: input.canManageBilling,
     };
   }
@@ -282,7 +279,6 @@ export function deriveSidebarBillingSummary(input: {
     detailLabel,
     overageLabel,
     overageCents,
-    href,
     canManageBilling: input.canManageBilling,
   };
 }
@@ -320,16 +316,16 @@ export function applyBillingPresentationToSidebar(
       summary.reset = { label: 'Usage resets', at: resetAt };
       summary.resetLabel = `Usage resets ${new Date(resetAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })} (UTC)`;
     }
-  } else if (presentation.planId === 'free') {
-    summary.href = '/app/usage';
-  } else if (!presentation.comped && presentation.credit.status !== 'not_applicable') {
+  } else if (presentation.planId === 'free' || presentation.comped) {
+    // Free and comped plans keep the progress already derived from their allowance or cap.
+  } else if (presentation.credit.status !== 'not_applicable') {
     summary.progressPercent =
       presentation.credit.status === 'available' &&
       presentation.credit.usedCents !== null &&
       presentation.credit.totalCents > 0
         ? Math.round((presentation.credit.usedCents / presentation.credit.totalCents) * 100)
         : 0;
-  } else if (!presentation.comped && !presentation.cap.applicable) {
+  } else if (!presentation.cap.applicable) {
     summary.progressPercent = 0;
   }
   Object.assign(summary, formatSidebarBillingLabels(summary));

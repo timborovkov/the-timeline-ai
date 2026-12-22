@@ -90,7 +90,6 @@ describe('DesktopSidebar', () => {
           detailLabel: '20% of Free',
           overageLabel: null,
           overageCents: 0,
-          href: '/app/team?section=billing',
           canManageBilling: true,
         }}
       />,

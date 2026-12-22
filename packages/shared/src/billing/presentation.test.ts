@@ -346,7 +346,6 @@ it('labels Free remaining allowances and keeps cap warnings separate from credit
   });
   applyBillingPresentationToSidebar(base, free);
   expect(base.detailLabel).toBe('0% of Included usage');
-  expect(base.href).toBe('/app/usage');
   expect(base.reset).toEqual({ label: 'Month resets', at: free.calendarPeriod.end });
   const capped = summary({ account: { ...account, spendCapCents: 0 } });
   applyBillingPresentationToSidebar(base, capped);
