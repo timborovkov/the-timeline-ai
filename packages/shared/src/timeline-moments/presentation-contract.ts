@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { classifyCapturedEvent } from '#src/event-class.js';
 import { fenceExternalText } from '#src/llm/external-content.js';
-import { TIMELINE_MODELS } from '#src/llm/models.js';
+import { TIMELINE_MODELS, truncateTextToTokenBudget } from '#src/llm/models.js';
 import { stableStringify } from '#src/stable-stringify.js';
 import type { TimelineMoment, TimelineMomentEvent } from '#src/timeline-moments/index.js';
 
@@ -12,6 +12,10 @@ import type { TimelineMoment, TimelineMomentEvent } from '#src/timeline-moments/
 const LONG_CHAT_MESSAGE = 120;
 
 export const TIMELINE_MOMENT_PRESENTATION_PROMPT_VERSION = 'timeline_moment_presentation.v1';
+
+const PRESENTATION_EVENT_LIMIT = 24;
+/** Shared by a moment's events: a headline needs the topic, not every word. */
+const PRESENTATION_EVIDENCE_TOKEN_BUDGET = 6_000;
 
 const PRESENTATION_TITLE_MAX = 120;
 const PRESENTATION_SUMMARY_MAX = 600;
@@ -318,9 +322,21 @@ function fenceEventText(text: string | null | undefined, event: TimelineMomentEv
   return fenceExternalText(text, { source: event.source, eventId: event.id });
 }
 
+/** A finalized meeting already carries a summary of its transcript. */
+function eventEvidenceText(event: TimelineMomentEvent): string | null | undefined {
+  const summary =
+    event.source === 'meeting'
+      ? (event.sourceMetadata as { summary?: unknown } | null)?.summary
+      : undefined;
+  return typeof summary === 'string' && summary.trim() ? summary : event.contentText;
+}
+
 function eventPromptRows(moment: TimelineMoment): string {
-  return moment.rawEvents
-    .slice(0, 24)
+  const events = moment.rawEvents.slice(0, PRESENTATION_EVENT_LIMIT);
+  const eventTokenBudget = Math.floor(
+    PRESENTATION_EVIDENCE_TOKEN_BUDGET / Math.max(1, events.length),
+  );
+  return events
     .map((event, index) => {
       const occurredAt =
         event.occurredAt instanceof Date ? event.occurredAt.toISOString() : event.occurredAt;
@@ -331,7 +347,10 @@ function eventPromptRows(moment: TimelineMoment): string {
         `source: ${event.source}`,
         `occurred_at: ${occurredAt}`,
         `metadata: ${fenceEventText(metadata.slice(0, 1200), event)}`,
-        fenceEventText(event.contentText, event),
+        fenceEventText(
+          truncateTextToTokenBudget(eventEvidenceText(event) ?? '', eventTokenBudget),
+          event,
+        ),
       ].join('\n');
     })
     .join('\n\n');

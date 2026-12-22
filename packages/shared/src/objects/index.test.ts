@@ -5284,10 +5284,12 @@ describe('object scope — merge cleanup', () => {
       expect(rows[0]?.staleAt).toBeInstanceOf(Date);
       expect(rows[0]?.plainText).toBe('NVP is in discovery.');
     });
-    expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
-      { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
-      { delayMs: 120_000 },
-    );
+    await vi.waitFor(() => {
+      expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
+        { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
+        { delayMs: 600_000 },
+      );
+    });
   });
 
   it('uses generator source windows for object detail summary eligibility', async () => {
@@ -5590,10 +5592,12 @@ describe('object scope — merge cleanup', () => {
       expect(rows[0]?.status).toBe('pending');
       expect(rows[0]?.plainText).toBe('');
     });
-    expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
-      { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
-      { delayMs: 120_000 },
-    );
+    await vi.waitFor(() => {
+      expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
+        { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
+        { delayMs: 120_000 },
+      );
+    });
   });
 
   it('marks a pending summary with existing prose stale when memory changes mid-generation', async () => {
@@ -5642,10 +5646,12 @@ describe('object scope — merge cleanup', () => {
       expect(rows[0]?.staleAt).toBeInstanceOf(Date);
       expect(rows[0]?.plainText).toBe('NVP is in discovery.');
     });
-    expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
-      { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
-      { delayMs: 120_000 },
-    );
+    await vi.waitFor(() => {
+      expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
+        { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
+        { delayMs: 600_000 },
+      );
+    });
   });
 
   it('keeps stale summaries available for object search snippets', async () => {
@@ -6140,6 +6146,14 @@ describe('object scope — merge cleanup', () => {
         ),
       );
     };
+    // Creating the object and its note each request a refresh in the background.
+    await vi.waitFor(() => {
+      expect(
+        vi
+          .mocked(queue.enqueueObjectSummaryJob)
+          .mock.calls.filter(([data]) => data.objectId === object.id),
+      ).toHaveLength(2);
+    });
     vi.mocked(queue.enqueueObjectSummaryJob).mockClear();
 
     await expect(
@@ -6586,7 +6600,7 @@ describe('object scope — merge cleanup', () => {
     expect(rows[0]?.plainText).not.toContain('Outdated');
     expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
       { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
-      { delayMs: 120_000 },
+      { delayMs: 600_000 },
     );
   });
 
@@ -6659,7 +6673,7 @@ describe('object scope — merge cleanup', () => {
     expect(rows[0]?.plainText).toBe('NVP is in discovery.');
     expect(queue.enqueueObjectSummaryJob).toHaveBeenCalledWith(
       { teamId: TEAM_A, objectId: object.id, trigger: 'auto' },
-      { delayMs: 120_000 },
+      { delayMs: 600_000 },
     );
   });
 

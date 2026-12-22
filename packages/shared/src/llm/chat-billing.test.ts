@@ -184,6 +184,74 @@ describe('structured billing operation ids', () => {
     });
   });
 
+  it('records the tokens of every attempt a call paid for', async () => {
+    process.env.AUTH_SECRET = 'a'.repeat(32);
+    process.env.DATABASE_URL = 'postgres://x:y@localhost:5432/x';
+    process.env.OPENROUTER_API_KEY = 'sk-test-key';
+    process.env.OPENROUTER_BASE_URL = 'https://example.test/v1';
+    resetEnvForTests();
+    let requests = 0;
+    const fetchStub: ProviderFetch = () => {
+      requests += 1;
+      const cutOff = requests === 1;
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: `chatcmpl-tokens-${String(requests)}`,
+            object: 'chat.completion',
+            created: 0,
+            model: TIMELINE_MODELS.extraction.id,
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: cutOff ? '{"bundles":["comm' : '{"bundles":["commitment"]}',
+                },
+                finish_reason: cutOff ? 'length' : 'stop',
+              },
+            ],
+            usage: {
+              prompt_tokens: 100,
+              completion_tokens: cutOff ? 40 : 60,
+              total_tokens: cutOff ? 140 : 160,
+              prompt_tokens_details: { cached_tokens: cutOff ? 0 : 80 },
+              completion_tokens_details: { reasoning_tokens: 30 },
+              cost: 0.01,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    };
+
+    await runWorkerBilling(
+      db,
+      TEAM_ID,
+      'suggestions',
+      () =>
+        chatStructured(
+          {
+            stage: 'drive.judge',
+            model: TIMELINE_MODELS.extraction.id,
+            schema: extractSchema,
+            prompt: 'extract-stage',
+          },
+          { fetch: fetchStub },
+        ),
+      { operationId: 'suggestions:tokens' },
+    );
+
+    const [row] = await db
+      .select({ metadata: billingUsageLedger.metadata })
+      .from(billingUsageLedger)
+      .where(eq(billingUsageLedger.teamId, TEAM_ID));
+    expect(row?.metadata).toMatchObject({
+      openrouter_usd: 0.02,
+      tokens: { input: 200, cached_input: 80, output: 100, reasoning: 60 },
+    });
+  });
+
   it('settles OpenRouter cost when json_object fallback JSON fails the schema', async () => {
     process.env.AUTH_SECRET = 'a'.repeat(32);
     process.env.DATABASE_URL = 'postgres://x:y@localhost:5432/x';

@@ -32,6 +32,7 @@ export async function classifyTaskCategory(
       normalizeOutput: normalizeTaskCategoryModelJson,
       instructions: TASK_CATEGORY_SYSTEM_PROMPT,
       model: deps.modelId ?? TIMELINE_MODELS.taskCategorization.id,
+      reasoningEffort: 'low',
     },
     { prompt: buildTaskCategoryPrompt(packet), abortSignal: deps.abortSignal },
     { chatStructured: deps.chatStructured },
@@ -88,6 +89,7 @@ async function classifyBatchOnce(
       normalizeOutput: normalizeTaskCategoryModelJson,
       instructions: TASK_CATEGORY_SYSTEM_PROMPT,
       model: deps.modelId ?? TIMELINE_MODELS.taskCategorization.id,
+      reasoningEffort: 'low',
     },
     {
       prompt: repeat

@@ -47,8 +47,10 @@ import {
 import { BillingAdmissionError } from '#src/billing/errors.js';
 import { FULL_MEMBER_ROLES } from '#src/billing/membership.js';
 import {
+  aiTokenUsageFromFinishEvent,
   openRouterFinishFromCaughtError,
   openRouterUsdCostFromFinishEvent,
+  type AiTokenUsage,
   type OpenRouterFinishEvent,
 } from '#src/billing/openrouter-usage.js';
 import {
@@ -759,9 +761,13 @@ export async function withAiMetering<T>(
     callMaterial?: readonly string[];
   },
   /** `model` names the model that answered when it can differ from the requested one. */
-  fn: (
-    visionBudgetEnforced: boolean,
-  ) => Promise<{ value: T; finish?: OpenRouterFinishEvent; model?: string }>,
+  fn: (visionBudgetEnforced: boolean) => Promise<{
+    value: T;
+    finish?: OpenRouterFinishEvent;
+    model?: string;
+    /** Pass when `finish` carries cost only. Otherwise read from `finish`. */
+    tokens?: AiTokenUsage | undefined;
+  }>,
 ): Promise<T> {
   const ctx = getBillingContext();
   if (!ctx || ctx.skipMeters?.has('ai')) {
@@ -802,7 +808,12 @@ export async function withAiMetering<T>(
     reserved.alreadySettled === true ||
     (reserved.reused && existingMeta.provider_completed === true);
 
-  const settleUsd = async (settleOperationId: string, usd: number, responseModel?: string) => {
+  const settleUsd = async (
+    settleOperationId: string,
+    usd: number,
+    responseModel?: string,
+    tokens?: unknown,
+  ) => {
     const { providerCostCents, customerChargeExactCents } =
       customerAiChargeCentsFromOpenRouterUsd(usd);
     await billing.settle({
@@ -817,7 +828,7 @@ export async function withAiMetering<T>(
       ...(ctx.source ? { source: ctx.source } : {}),
       ...(ctx.deliverySurface ? { deliverySurface: ctx.deliverySurface } : {}),
       billable: ctx.billable !== false,
-      metadata: aiLedgerMetadata({ usd, stage: input.stage, responseModel }),
+      metadata: aiLedgerMetadata({ usd, stage: input.stage, responseModel, tokens }),
     });
   };
 
@@ -826,7 +837,7 @@ export async function withAiMetering<T>(
       const usd = typeof existingMeta.openrouter_usd === 'number' ? existingMeta.openrouter_usd : 0;
       const responseModel =
         typeof existingMeta.response_model === 'string' ? existingMeta.response_model : undefined;
-      await settleUsd(operationId, usd, responseModel);
+      await settleUsd(operationId, usd, responseModel, existingMeta.tokens);
     }
     return existingMeta.provider_value as T;
   }
@@ -834,11 +845,13 @@ export async function withAiMetering<T>(
   let value: T;
   let finish: OpenRouterFinishEvent | undefined;
   let responseModel: string | undefined;
+  let tokens: AiTokenUsage | undefined;
   try {
     ({
       value,
       finish,
       model: responseModel,
+      tokens,
     } = await fn(existingMeta.vision_budget_enforced === true));
   } catch (err) {
     const failedFinish = openRouterFinishFromCaughtError(err);
@@ -867,6 +880,7 @@ export async function withAiMetering<T>(
     throw err;
   }
   const usd = finish ? openRouterUsdCostFromFinishEvent(finish) : 0;
+  tokens ??= finish ? aiTokenUsageFromFinishEvent(finish) : undefined;
   // Guest answers are only delivered after the caller rechecks sharing. Keep
   // settlement recoverable without retaining or replaying the answer.
   const providerValue =
@@ -879,6 +893,7 @@ export async function withAiMetering<T>(
     stage: input.stage,
     ...(input.model ? { model: input.model } : {}),
     ...(responseModel ? { response_model: responseModel } : {}),
+    ...(tokens ? { tokens } : {}),
     ...(ctx.source ? { source: ctx.source } : {}),
     ...(ctx.deliverySurface ? { delivery_surface: ctx.deliverySurface } : {}),
     ...(ctx.billable === false ? { billable: false } : {}),
@@ -887,7 +902,7 @@ export async function withAiMetering<T>(
   // Keep the reservation if settle fails after OpenRouter work succeeded.
   // Releasing here would let a worker retry mint a new `ai:` operation id
   // and pay the provider a second time while the first call stays uncharged.
-  await settleUsd(operationId, usd, responseModel);
+  await settleUsd(operationId, usd, responseModel, tokens);
   return value;
 }
 
@@ -1443,6 +1458,7 @@ async function settleCompletedWorkerAiReservation(
       usd,
       stage: metadataString(metadata, 'stage'),
       responseModel: metadataString(metadata, 'response_model'),
+      tokens: metadata.tokens,
     }),
   });
 }
@@ -1599,11 +1615,14 @@ function aiLedgerMetadata(input: {
   usd: number;
   stage: string | undefined;
   responseModel?: string | undefined;
+  /** Counts from `AiTokenUsage`, live or read back from the reservation. */
+  tokens?: unknown;
 }): Record<string, unknown> {
   return {
     openrouter_usd: input.usd,
     ...(input.stage ? { stage: input.stage } : {}),
     ...(input.responseModel ? { response_model: input.responseModel } : {}),
+    ...(input.tokens ? { tokens: input.tokens } : {}),
   };
 }
 

@@ -41,7 +41,10 @@ import { stableStringify } from '#src/stable-stringify.js';
 import type { TeamScopeCore } from '#src/team-scope-core.js';
 
 const OBJECT_SUMMARY_PROMPT_VERSION = 'object-summary-v1';
-const OBJECT_SUMMARY_AUTO_DELAY_MS = 2 * 60 * 1000;
+const OBJECT_SUMMARY_FIRST_DELAY_MS = 2 * 60 * 1000;
+// Readers keep the previous summary meanwhile, so a busy object can collect more
+// changes before the next full rewrite.
+const OBJECT_SUMMARY_REFRESH_DELAY_MS = 10 * 60 * 1000;
 const OBJECT_SUMMARY_PROMPT_TOKEN_BUDGET = 24_000;
 // One oversized source (a long email body) must not crowd out every other source.
 const OBJECT_SUMMARY_SOURCE_TOKEN_BUDGET = 4_000;
@@ -710,11 +713,11 @@ function promptForPacket(packet: ObjectSummaryPacket): {
     ),
   }));
   for (;;) {
-    const prompt = JSON.stringify(
-      { instructions: OBJECT_SUMMARY_PROMPT_INSTRUCTIONS, object: packet.object, sources },
-      null,
-      2,
-    );
+    const prompt = JSON.stringify({
+      instructions: OBJECT_SUMMARY_PROMPT_INSTRUCTIONS,
+      object: packet.object,
+      sources,
+    });
     if (estimateTextTokens(prompt) <= OBJECT_SUMMARY_PROMPT_TOKEN_BUDGET || !sources.length) {
       return { prompt, sources };
     }
@@ -929,7 +932,7 @@ export async function fireAndForgetObjectSummaryRefresh(
   context: Record<string, unknown>,
 ): Promise<void> {
   const now = new Date();
-  await Promise.all([
+  const [marked] = await Promise.all([
     db
       .update(objectSummaries)
       .set({
@@ -938,8 +941,10 @@ export async function fireAndForgetObjectSummaryRefresh(
         updatedAt: now,
       })
       .where(and(eq(objectSummaries.teamId, scope.teamId), eq(objectSummaries.entityId, entityId)))
+      .returning({ status: objectSummaries.status })
       .catch((err: unknown) => {
         console.error('failed to mark object summary stale', { err, ...context });
+        return [];
       }),
     db
       .insert(objectSummaries)
@@ -956,15 +961,20 @@ export async function fireAndForgetObjectSummaryRefresh(
       .catch((err: unknown) => {
         console.error('failed to create pending object summary', { err, ...context });
       }),
-    queue
-      .enqueueObjectSummaryJob(
-        { teamId: scope.teamId, objectId: entityId, trigger: 'auto' },
-        { delayMs: OBJECT_SUMMARY_AUTO_DELAY_MS },
-      )
-      .catch((err: unknown) => {
-        console.error('failed to enqueue object summary refresh', { err, ...context });
-      }),
   ]);
+  await queue
+    .enqueueObjectSummaryJob(
+      { teamId: scope.teamId, objectId: entityId, trigger: 'auto' },
+      { delayMs: autoSummaryDelayMs(marked[0]?.status) },
+    )
+    .catch((err: unknown) => {
+      console.error('failed to enqueue object summary refresh', { err, ...context });
+    });
+}
+
+/** Only a `stale` row still has earlier text to show while it waits. */
+function autoSummaryDelayMs(status: string | undefined): number {
+  return status === 'stale' ? OBJECT_SUMMARY_REFRESH_DELAY_MS : OBJECT_SUMMARY_FIRST_DELAY_MS;
 }
 
 async function objectIdsTouchedByRawEvent(
@@ -1054,7 +1064,7 @@ export async function invalidateObjectSummariesForRawEvent(
         queue
           .enqueueObjectSummaryJob(
             { teamId: scope.teamId, objectId: entityId, trigger: 'auto' },
-            { delayMs: OBJECT_SUMMARY_AUTO_DELAY_MS },
+            { delayMs: OBJECT_SUMMARY_FIRST_DELAY_MS },
           )
           .catch((err: unknown) => {
             console.error('failed to enqueue object summary refresh', {
@@ -1215,7 +1225,7 @@ export async function generateAndStoreObjectSummary(
     ) {
       await queue.enqueueObjectSummaryJob(
         { teamId: scope.teamId, objectId: entityId, trigger: 'auto' },
-        { delayMs: OBJECT_SUMMARY_AUTO_DELAY_MS },
+        { delayMs: autoSummaryDelayMs(currentSummary.status) },
       );
       if (runId) {
         await db
