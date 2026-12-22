@@ -10,6 +10,12 @@ import { notifyAction } from '@/lib/notify';
 import { objectDetailHref } from '@/lib/object-links';
 import { statusOptionsForType } from '@/lib/object-status-options';
 
+// The project select stays pending until the action response, which carries the
+// re-rendered project, so choosing and committing need no extra work here.
+function ignoreProjectEvent(): void {
+  return undefined;
+}
+
 export function ObjectIndexPeek({
   detail,
   pinned,
@@ -19,7 +25,6 @@ export function ObjectIndexPeek({
   primaryProject,
   closeHref,
   returnTo,
-  taskCategoriesEnabled,
 }: {
   detail: ObjectDetail;
   pinned: boolean;
@@ -29,10 +34,11 @@ export function ObjectIndexPeek({
   primaryProject: TaskPrimaryProjectRow | null;
   closeHref: string;
   returnTo: string;
-  taskCategoriesEnabled: boolean;
 }) {
   const router = useRouter();
-  const refresh = () => {
+  // updateObjectAction and setTaskProjectAction revalidate on success, so their
+  // responses already re-render this peek. Refresh only to resync after a failure.
+  const resync = () => {
     router.refresh();
   };
   return (
@@ -55,7 +61,6 @@ export function ObjectIndexPeek({
         columns={statusOptionsForType(detail.type, detail.status)}
         members={members}
         projects={projects}
-        taskCategoriesEnabled={taskCategoriesEnabled}
         primaryProject={primaryProject}
         closeHref={closeHref}
         objectHref={objectDetailHref(detail.id, returnTo)}
@@ -72,12 +77,11 @@ export function ObjectIndexPeek({
                 ...(patch.dueAt !== undefined ? { dueAt: patch.dueAt?.toISOString() ?? null } : {}),
               }),
           });
-          if (!result.error) refresh();
           return result;
         }}
-        onProjectChange={refresh}
-        onProjectChangeCommitted={refresh}
-        onProjectChangeReverted={refresh}
+        onProjectChange={ignoreProjectEvent}
+        onProjectChangeCommitted={ignoreProjectEvent}
+        onProjectChangeReverted={resync}
       />
     </>
   );

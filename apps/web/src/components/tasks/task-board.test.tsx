@@ -341,7 +341,6 @@ describe('TaskBoard', () => {
         }) as unknown as MediaQueryList,
     );
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
-    delete document.body.dataset.taskCategoriesEnabled;
     fakes.refresh.mockReset();
     fakes.updateObjectAction.mockReset();
     fakes.loadTaskRowsAction.mockReset();
@@ -535,59 +534,6 @@ describe('TaskBoard', () => {
     );
   }, 7_000);
 
-  it('does not poll pending categories while the category UI is disabled', () => {
-    vi.useFakeTimers();
-    document.body.dataset.taskCategoriesEnabled = 'false';
-    try {
-      renderBoard(null, [task({ taskCategoryStatus: 'pending' })]);
-      act(() => {
-        vi.advanceTimersByTime(60_000);
-      });
-
-      expect(fakes.loadTaskCategoryStatesAction).not.toHaveBeenCalled();
-    } finally {
-      delete document.body.dataset.taskCategoriesEnabled;
-      vi.useRealTimers();
-    }
-  });
-
-  it('does not expose the category column or bulk editing while the category UI is disabled', () => {
-    render(
-      <TaskBoard
-        rows={[task()]}
-        columns={['todo', 'doing', 'done', 'blocked', 'cancelled']}
-        selectedTaskId={null}
-        view="list"
-        members={[]}
-        totalCount={1}
-        nextCursor={null}
-        taskCategoriesEnabled={false}
-      />,
-    );
-
-    expect(screen.queryByRole('button', { name: 'Set category' })).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'Category' })).toBeNull();
-    expect(screen.queryByText('Needs category')).toBeNull();
-  });
-
-  it('does not render the category field in the selected-task panel while disabled', () => {
-    render(
-      <TaskBoard
-        rows={[task()]}
-        columns={['todo', 'doing', 'done', 'blocked', 'cancelled']}
-        selectedTaskId="task-1"
-        view="kanban"
-        members={[]}
-        totalCount={1}
-        nextCursor={null}
-        taskCategoriesEnabled={false}
-      />,
-    );
-
-    expect(screen.queryByText('Category')).toBeNull();
-    expect(screen.queryByRole('combobox', { name: 'Task category' })).toBeNull();
-  });
-
   it('removes an asynchronously-hydrated project from the task card after clearing it', async () => {
     fakes.loadTaskPrimaryProjectsAction.mockResolvedValue({
       rows: [
@@ -642,7 +588,10 @@ describe('TaskBoard', () => {
 
     await chooseTaskProject('Clover redesign');
     await waitFor(() => {
-      expect(fakes.refresh).toHaveBeenCalled();
+      expect(fakes.setTaskProjectAction).toHaveBeenCalledWith({
+        id: 'task-1',
+        projectId: 'project-new',
+      });
     });
 
     view.rerender(

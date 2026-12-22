@@ -61,10 +61,13 @@ export function VisibilityDefaultSettings({
       </p>
       {defaults.map((row) => {
         const userKey = (row.visibilityUserIds ?? []).join(',');
+        // The key remounts the form when the saved default changes, so the
+        // selection starts from the new value.
         return (
           <VisibilityDefaultForm
             key={`${row.source}:${row.sourceOwnerUserId ?? 'none'}:${row.visibility}:${userKey}`}
             row={row}
+            initialVisibility={row.visibility}
             members={members}
           />
         );
@@ -73,11 +76,19 @@ export function VisibilityDefaultSettings({
   );
 }
 
-function VisibilityDefaultForm({ row, members }: { row: DefaultRow; members: Member[] }) {
+function VisibilityDefaultForm({
+  row,
+  initialVisibility,
+  members,
+}: {
+  row: DefaultRow;
+  initialVisibility: Visibility;
+  members: Member[];
+}) {
   const fieldId = useId();
   const [state, action, pending] = useActionState(setVisibilityDefaultAction, {});
   const specificAllowed = SPECIFIC_OK.has(row.source);
-  const [selectedVisibility, setSelectedVisibility] = useState(row.visibility);
+  const [selectedVisibility, setSelectedVisibility] = useState(initialVisibility);
   const selectedMemberIds = new Set(row.visibilityUserIds ?? []);
   return (
     <form

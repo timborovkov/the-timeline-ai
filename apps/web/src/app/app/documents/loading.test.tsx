@@ -40,7 +40,7 @@ describe('Documents route states', () => {
 
     const visuals = container.querySelector('[aria-busy="true"] > [aria-hidden="true"][inert]');
     expect(visuals).toBeTruthy();
-    expect(visuals?.classList.contains('space-y-6')).toBe(true);
+    expect(visuals?.classList.contains('space-y-4')).toBe(true);
     expect(
       visuals?.querySelectorAll('a, button, input, select, textarea, [tabindex]'),
     ).toHaveLength(0);

@@ -21,6 +21,7 @@ import {
   REQUEST_BODY_LIMITS,
 } from '@/lib/request-body';
 import { protectSensitiveLinkResponse } from '@/lib/sensitive-links';
+import { withSessionAccountStates } from '@/lib/session-version';
 import { applySignupPlanIntentFromRequest } from '@/lib/signup-plan-intent';
 import { schedulePersonlessSurfaceRequest } from '@/lib/surface-request-analytics';
 
@@ -113,7 +114,7 @@ export const proxy: ProxyHandler = async (request, context) => {
     ? NextResponse.rewrite(new URL(discoveryRewrite, request.url))
     : isCookieIndependentPublicRead(request)
       ? NextResponse.next()
-      : await authProxy(request, context);
+      : await withSessionAccountStates(() => authProxy(request, context));
   if (response && !request.nextUrl.pathname.startsWith('/api/')) {
     for (const { key, value } of contentSecurityPolicyHeaders(process.env)) {
       response.headers.set(key, value);

@@ -84,8 +84,14 @@ describe('MarkAllReadButton', () => {
 
     await waitFor(() => {
       expect(fakes.markAllRead).toHaveBeenCalledTimes(2);
-      expect(fakes.refresh).toHaveBeenCalledTimes(1);
     });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Mark all read' }).getAttribute('aria-busy')).toBe(
+        'false',
+      );
+    });
+    // The revalidating action response carries the re-render; no second GET.
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('announces when marking notifications as read is in progress', async () => {
@@ -107,11 +113,15 @@ describe('MarkAllReadButton', () => {
     );
     resolveAction({ ok: true });
     await waitFor(() => {
-      expect(fakes.refresh).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: 'Mark all read' }).getAttribute('aria-busy')).toBe(
+        'false',
+      );
     });
+    // The revalidating action response carries the re-render; no second GET.
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
-  it('refreshes the inbox after marking every notification read', async () => {
+  it('settles after marking every notification read without a second render', async () => {
     const user = userEvent.setup();
     fakes.markAllRead.mockResolvedValue({ ok: true });
 
@@ -120,13 +130,13 @@ describe('MarkAllReadButton', () => {
     await user.click(button);
 
     await waitFor(() => {
-      expect(fakes.refresh).toHaveBeenCalledTimes(1);
+      expect(fakes.markAllRead).toHaveBeenCalledTimes(1);
     });
-
     await waitFor(() => {
       expect(button.getAttribute('aria-busy')).toBe('false');
     });
     expect(button.hasAttribute('disabled')).toBe(false);
     expect(button.querySelector('svg')).toBeNull();
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 });

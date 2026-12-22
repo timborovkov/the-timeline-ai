@@ -123,6 +123,38 @@ describe('InfiniteScroll', () => {
     expect(screen.queryByText('Loading more…')).toBeNull();
   });
 
+  it('keeps one observer across unrelated re-renders and calls the latest onLoadMore', () => {
+    const first = vi.fn();
+    const latest = vi.fn();
+    const { rerender } = render(
+      <InfiniteScroll hasMore onLoadMore={first} boundLabel="No more" className="a" />,
+    );
+    rerender(<InfiniteScroll hasMore onLoadMore={vi.fn()} boundLabel="No more" className="b" />);
+    rerender(<InfiniteScroll hasMore onLoadMore={latest} boundLabel="No more" className="c" />);
+
+    expect(FakeIntersectionObserver.instances).toHaveLength(1);
+    expect(FakeIntersectionObserver.instances[0]?.disconnect).not.toHaveBeenCalled();
+    FakeIntersectionObserver.instances[0]?.trigger(true);
+    expect(first).not.toHaveBeenCalled();
+    expect(latest).toHaveBeenCalledOnce();
+  });
+
+  it('stops observing while disabled and resumes when re-enabled', () => {
+    const onLoadMore = vi.fn();
+    const { rerender } = render(
+      <InfiniteScroll hasMore onLoadMore={onLoadMore} boundLabel="No more" />,
+    );
+    const firstObserver = FakeIntersectionObserver.instances[0];
+    rerender(<InfiniteScroll hasMore disabled onLoadMore={onLoadMore} boundLabel="No more" />);
+    expect(firstObserver?.disconnect).toHaveBeenCalledOnce();
+    expect(FakeIntersectionObserver.instances).toHaveLength(1);
+
+    rerender(<InfiniteScroll hasMore onLoadMore={onLoadMore} boundLabel="No more" />);
+    expect(FakeIntersectionObserver.instances).toHaveLength(2);
+    FakeIntersectionObserver.instances[1]?.trigger(true);
+    expect(onLoadMore).toHaveBeenCalledOnce();
+  });
+
   it('locks a second load request until the first call can report loading', () => {
     const onLoadMore = vi.fn();
     render(<InfiniteScroll hasMore onLoadMore={onLoadMore} boundLabel="No more matching tasks" />);

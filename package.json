@@ -78,6 +78,7 @@
     "@eslint/config-array": {
       "minimatch": "11.0.1"
     },
+    "@opentelemetry/api": "1.10.0",
     "@sentry/cli": {
       "undici": "6.29.1"
     },

@@ -165,18 +165,17 @@ The harness uses migrated disposable PGlite records, the real event dispatcher,
 conversation scheduling, proposal validation/persistence, and workspace-scoped
 pending-suggestion reads. An in-memory queue drains the scheduled review after
 advancing its synthetic quiet window. Live runs call the current extraction model
-through shared inference, including reconciliation planning. Task-category
-classification, vector retrieval and evidence-pack construction are disabled to
-isolate proposal behavior. The harness uses the application extraction policy; it does
+through shared inference, including reconciliation planning. Vector retrieval is
+disabled to isolate proposal behavior; task-category classification and
+evidence packs run as in production. The harness uses the application extraction policy; it does
 not replace the prompt with an evaluation-only prompt. Model configuration is unchanged.
 
 Success means required actions reach the visible approval queue with the expected
 structured fields and source IDs. One-to-one matching counts missed actions and
 unmatched proposals separately. Deadline cases permit at most one optional calendar
 companion with matching intent and start time; extra or incorrect companions remain
-noise. Empty output remains in the denominator. Provider
-errors remain failures even if the worker catches them and produces fallback
-output. Private source leakage, invalid evidence IDs, or canonical entity mutation
+noise. Empty output remains in the denominator. Provider errors remain failures.
+Private source leakage, invalid evidence IDs, or canonical entity mutation
 before approval are hard failures. Reports include individual outputs, execution
 errors, scenario denominators, missed/noisy action counts, latency and observed
 harness stages. These stages identify dispatch, inference and visibility-read

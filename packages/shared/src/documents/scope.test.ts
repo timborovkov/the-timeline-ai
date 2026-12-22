@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
+import { NIL_UUID } from '#src/identifiers.js';
 import type { EmbedResult } from '#src/llm/embed.js';
 import type { SearchHit, SearchOpts } from '#src/qdrant/client.js';
 import type * as S3Client from '#src/s3/client.js';
@@ -37,8 +38,13 @@ await vi.mock(
   () => import('#src/s3/client.js'),
 );
 
-const { documentVersions, documents, reconciliationEvidence, reconciliationEvidenceAnchors } =
-  await import('@timeline/db');
+const {
+  documentChunks,
+  documentVersions,
+  documents,
+  reconciliationEvidence,
+  reconciliationEvidenceAnchors,
+} = await import('@timeline/db');
 const { BYTES_PER_MIB, CAPACITY_BY_PLAN, FREE_STORAGE_MIB } =
   await import('#src/billing/catalog.js');
 const { BillingAdmissionError } = await import('#src/billing/errors.js');
@@ -285,6 +291,123 @@ describe('document scope — finalizeDocumentVersion idempotency (P1 fix)', () =
       [created.document.id],
     );
     expect(events.rows[0]?.count).toBe('1');
+  });
+});
+
+describe('document scope — list descriptions', () => {
+  async function uploadWithChunks(
+    visibility: 'team' | 'private',
+    chunks: { text: string; summary?: string }[],
+  ): Promise<string> {
+    const created = await withTeam(db, TEAM_ID, USER_A).documents.createDocument({
+      name: `${visibility}-${randomUUID()}.txt`,
+      folderId: null,
+      filename: `${visibility}.txt`,
+      contentType: 'text/plain',
+      visibility,
+    });
+    const versionId = created.version.id;
+    await db.insert(documentChunks).values(
+      chunks.map((chunk, index) => ({
+        teamId: TEAM_ID,
+        documentId: created.document.id,
+        documentVersionId: versionId,
+        chunkIndex: index,
+        text: chunk.text,
+        summary: chunk.summary ?? null,
+        tokenCount: 4,
+      })),
+    );
+    return versionId;
+  }
+
+  it('prefers the version summary and never falls back to raw chunk text', async () => {
+    const summarized = await uploadWithChunks('team', [{ text: '# Raw heading' }]);
+    await db
+      .update(documentVersions)
+      .set({ summary: 'Consulting agreement between Acme and Northwind.' })
+      .where(eq(documentVersions.id, summarized));
+    const chunkSummarized = await uploadWithChunks('team', [
+      { text: '# Raw heading' },
+      { text: 'Body', summary: 'Chunk-level description.' },
+    ]);
+    const rawOnly = await uploadWithChunks('team', [{ text: '# Raw heading <u>x</u>' }]);
+
+    const previews = await withTeam(db, TEAM_ID, USER_B).documents.listDocumentVersionChunkPreviews(
+      [summarized, chunkSummarized, rawOnly],
+    );
+    expect(previews).toEqual({
+      [summarized]: 'Consulting agreement between Acme and Northwind.',
+      [chunkSummarized]: 'Chunk-level description.',
+    });
+  });
+
+  it("does not reveal a private document's summary to another member", async () => {
+    const versionId = await uploadWithChunks('private', [{ text: 'Secret' }]);
+    await db
+      .update(documentVersions)
+      .set({ summary: 'Private compensation notes.' })
+      .where(eq(documentVersions.id, versionId));
+
+    expect(
+      await withTeam(db, TEAM_ID, USER_B).documents.listDocumentVersionChunkPreviews([versionId]),
+    ).toEqual({});
+    expect(
+      await withTeam(db, TEAM_ID, USER_A).documents.listDocumentVersionChunkPreviews([versionId]),
+    ).toEqual({ [versionId]: 'Private compensation notes.' });
+  });
+});
+
+describe('document scope — summary backfill candidates', () => {
+  async function chunkedUpload(visibility: 'team' | 'private'): Promise<{
+    documentId: string;
+    versionId: string;
+  }> {
+    const created = await withTeam(db, TEAM_ID, USER_A).documents.createDocument({
+      name: `backfill-${randomUUID()}.txt`,
+      folderId: null,
+      filename: 'backfill.txt',
+      contentType: 'text/plain',
+      visibility,
+    });
+    await db
+      .update(documentVersions)
+      .set({ processingStatus: 'chunked' })
+      .where(eq(documentVersions.id, created.version.id));
+    // Finalize makes the upload current before extraction runs.
+    await db
+      .update(documents)
+      .set({ currentVersionId: created.version.id })
+      .where(eq(documents.id, created.document.id));
+    return { documentId: created.document.id, versionId: created.version.id };
+  }
+
+  it('lists only current, live, finished versions that have no summary', async () => {
+    const teamDoc = await chunkedUpload('team');
+    const privateDoc = await chunkedUpload('private');
+    const summarized = await chunkedUpload('team');
+    await db
+      .update(documentVersions)
+      .set({ summary: 'Already described.' })
+      .where(eq(documentVersions.id, summarized.versionId));
+    const pending = await chunkedUpload('team');
+    await db
+      .update(documentVersions)
+      .set({ processingStatus: 'pending' })
+      .where(eq(documentVersions.id, pending.versionId));
+    const deleted = await chunkedUpload('team');
+    await db
+      .update(documents)
+      .set({ deletedAt: new Date() })
+      .where(eq(documents.id, deleted.documentId));
+
+    const candidates = await withTeam(db, TEAM_ID, NIL_UUID, {
+      skipMembershipCheck: true,
+    }).documents.listVersionsMissingSummary(1_000);
+    expect(candidates).toEqual(expect.arrayContaining([teamDoc.versionId, privateDoc.versionId]));
+    for (const excluded of [summarized, pending, deleted]) {
+      expect(candidates).not.toContain(excluded.versionId);
+    }
   });
 });
 

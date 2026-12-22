@@ -1,5 +1,6 @@
-import { chatStructured as defaultChatStructured } from '#src/llm/chat.js';
+import type { chatStructured } from '#src/llm/chat.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
+import { runStructuredTask } from '#src/llm/structured-task.js';
 import type { TimelineMoment } from '#src/timeline-moments/index.js';
 import {
   TIMELINE_MOMENT_PRESENTATION_PROMPT_VERSION,
@@ -7,6 +8,7 @@ import {
   timelineMomentPresentationEligibility,
   buildTimelineMomentPresentationPrompt,
   timelineMomentPresentationSuggestionSchema,
+  normalizeTimelineMomentPresentationOutput,
   isWeakGeneratedTitle,
   type TimelineMomentPresentationResult,
 } from '#src/timeline-moments/presentation-contract.js';
@@ -17,7 +19,7 @@ export interface GenerateTimelineMomentPresentationOptions {
   teamId: string;
   model?: string | undefined;
   promptVersion?: string | undefined;
-  chatStructured?: typeof defaultChatStructured | undefined;
+  chatStructured?: typeof chatStructured | undefined;
 }
 
 export async function generateTimelineMomentPresentation(
@@ -37,13 +39,17 @@ export async function generateTimelineMomentPresentation(
     return { status: 'skipped', reason: 'not_eligible', cacheKey };
   }
   const prompt = buildTimelineMomentPresentationPrompt(moment, { model, promptVersion });
-  const chatStructured = options.chatStructured ?? defaultChatStructured;
-  const result = await chatStructured({
-    schema: timelineMomentPresentationSuggestionSchema,
-    instructions: prompt.instructions,
-    prompt: prompt.prompt,
-    model,
-  });
+  const result = await runStructuredTask(
+    {
+      stage: 'moment.presentation',
+      schema: timelineMomentPresentationSuggestionSchema,
+      normalizeOutput: normalizeTimelineMomentPresentationOutput,
+      instructions: prompt.instructions,
+      model,
+    },
+    { prompt: prompt.prompt },
+    { chatStructured: options.chatStructured },
+  );
   if (isWeakGeneratedTitle(result.object.title)) {
     return { status: 'skipped', reason: 'weak_generated_title', cacheKey };
   }

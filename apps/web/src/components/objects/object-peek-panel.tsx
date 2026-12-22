@@ -3,8 +3,7 @@ import type * as objects from '@timeline/shared/objects/types';
 import { taskDisplayStatus } from '@timeline/shared/task-statuses';
 import { ArrowUpRight, X } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useReducer, useTransition } from 'react';
+import { useOptimistic, useReducer, useTransition } from 'react';
 
 import { createNoteAction, deleteNoteAction, updateNoteAction } from '@/app/actions/objects';
 import { ImportSourceControl } from '@/components/boards/import-source-control';
@@ -13,6 +12,7 @@ import { priorityTone } from '@/components/collections/collection-status-tone';
 import { EditableMetadata } from '@/components/collections/editable-metadata';
 import { MetadataDueDateEditor } from '@/components/collections/metadata-date-editor';
 import { DueDateDisplay } from '@/components/due-date-display';
+import { ParamLink } from '@/components/navigation-pending';
 import { ObjectDiscussionPanel } from '@/components/objects/object-discussion-panel';
 import { ObjectOrigin } from '@/components/objects/object-origin';
 import { ObjectPeekFrame } from '@/components/objects/object-peek-frame';
@@ -86,7 +86,6 @@ export function ObjectPeekPanel({
   columns,
   members,
   projects,
-  taskCategoriesEnabled,
   primaryProject,
   closeHref,
   objectHref,
@@ -105,7 +104,6 @@ export function ObjectPeekPanel({
   columns: string[];
   members: TaskMemberOption[];
   projects: TaskMemberOption[];
-  taskCategoriesEnabled: boolean;
   primaryProject: objects.TaskPrimaryProjectRow | null;
   closeHref: string;
   objectHref: string;
@@ -123,9 +121,15 @@ export function ObjectPeekPanel({
   });
   const { saving, error, noteBody, editingNoteId, editingBody } = panelUi;
   const [notePending, startNoteTransition] = useTransition();
-  const router = useRouter();
+  const [, startSaveTransition] = useTransition();
+  // Field edits show at once; the base task catches up from the revalidating action
+  // response, and a failed save falls back to it when the transition ends.
+  const [displayTask, applyTaskPatch] = useOptimistic(
+    task,
+    (current, patch: TaskPatch): objects.ObjectRow => ({ ...current, ...patch }),
+  );
   const title = displayObjectTitle(task);
-  const assignee = members.find((member) => member.id === task.assigneeUserId);
+  const assignee = members.find((member) => member.id === displayTask.assigneeUserId);
 
   function dispatchObjectUi(
     action:
@@ -149,7 +153,6 @@ export function ObjectPeekPanel({
         run: () => createNoteAction({ entityId: task.id, body }),
       });
       if (result.error) dispatchPanelUi({ noteBody: body });
-      else router.refresh();
     });
   }
 
@@ -167,40 +170,38 @@ export function ObjectPeekPanel({
       });
       if (result.error) {
         dispatchPanelUi({ editingNoteId: noteId, editingBody: body });
-      } else router.refresh();
+      }
     });
   }
 
   function deleteNote(noteId: string): void {
     startNoteTransition(async () => {
-      const result = await notifyAction({
+      await notifyAction({
         id: `task:${task.id}:note`,
         loading: 'Deleting comment…',
         success: 'Comment deleted',
         error: 'Couldn’t delete comment',
         run: () => deleteNoteAction({ noteId, entityId: task.id }),
       });
-      if (!result.error) router.refresh();
     });
   }
 
   function save(field: string, patch: TaskPatch): void {
     dispatchPanelUi({ type: 'save-start', field });
-    void onUpdate(task.id, patch)
-      .then((result) => {
-        if (result.error) {
-          dispatchPanelUi({ type: 'error', error: result.error });
-        }
-      })
-      .catch((err: unknown) => {
+    startSaveTransition(async () => {
+      applyTaskPatch(patch);
+      try {
+        const result = await onUpdate(task.id, patch);
+        if (result.error) dispatchPanelUi({ type: 'error', error: result.error });
+      } catch (err: unknown) {
         dispatchPanelUi({
           type: 'error',
           error: err instanceof Error && err.message ? err.message : 'Save failed',
         });
-      })
-      .finally(() => {
+      } finally {
         dispatchPanelUi({ type: 'save-end' });
-      });
+      }
+    });
   }
 
   return (
@@ -215,15 +216,16 @@ export function ObjectPeekPanel({
           </h2>
           <div className="flex shrink-0 items-center">
             <ObjectPinButton key={task.id} objectId={task.id} initialPinned={initialPinned} />
-            <Link
+            <ParamLink
               href={closeHref}
               scroll={false}
+              pendingRegion={false}
               aria-label="Close"
               data-peek-close
               className="inline-flex size-8 items-center justify-center rounded-sm text-fg-muted hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X aria-hidden="true" className="size-3.5" />
-            </Link>
+            </ParamLink>
           </div>
           <Link
             href={objectHref}
@@ -237,7 +239,7 @@ export function ObjectPeekPanel({
         {
           <TaskDetailMetadata
             saving={saving}
-            task={task}
+            task={displayTask}
             save={save}
             columns={columns}
             assignee={assignee}
@@ -247,7 +249,6 @@ export function ObjectPeekPanel({
             onProjectChange={onProjectChange}
             onProjectChangeCommitted={onProjectChangeCommitted}
             onProjectChangeReverted={onProjectChangeReverted}
-            taskCategoriesEnabled={taskCategoriesEnabled}
           />
         }
 
@@ -295,7 +296,6 @@ function TaskDetailMetadata({
   onProjectChange,
   onProjectChangeCommitted,
   onProjectChangeReverted,
-  taskCategoriesEnabled,
 }: {
   saving: string | null;
   task: objects.ObjectRow;
@@ -308,7 +308,6 @@ function TaskDetailMetadata({
   onProjectChange: (project: { id: string; label: string } | null) => void;
   onProjectChangeCommitted: () => void;
   onProjectChangeReverted: () => void;
-  taskCategoriesEnabled: boolean;
 }) {
   return (
     <div className="space-y-1 px-5 py-5">
@@ -378,7 +377,7 @@ function TaskDetailMetadata({
           />
         </DetailField>
       ) : null}
-      {task.type === 'task' && taskCategoriesEnabled ? (
+      {task.type === 'task' ? (
         <DetailField label="Category">
           <TaskCategorySelect
             taskId={task.id}

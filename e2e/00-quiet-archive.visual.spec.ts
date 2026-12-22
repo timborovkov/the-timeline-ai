@@ -64,6 +64,11 @@ async function stabilize(page: Page) {
       if (briefTime && briefTime.textContent !== 'Dec 1, 12:00 AM') {
         briefTime.textContent = 'Dec 1, 12:00 AM';
       }
+      // Rows group by the workspace day but show viewer-local time, so a row adds
+      // its date, and a second line, while the two time zones are on different days.
+      for (const time of document.querySelectorAll('[data-visual-dynamic="timeline-time"]')) {
+        if (time.textContent !== '12:00 PM') time.textContent = '12:00 PM';
+      }
       // Recent row ages ("Updated now", "Updated 9 minutes ago") depend on test
       // order, and the mask follows the text width.
       for (const time of document.querySelectorAll('time:not([data-home-root] time)')) {

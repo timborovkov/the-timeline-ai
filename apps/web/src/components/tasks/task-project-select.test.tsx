@@ -80,7 +80,8 @@ describe('TaskProjectSelect', () => {
     await waitFor(() => {
       expect((selector as HTMLButtonElement).disabled).toBe(false);
     });
-    expect(fakes.refresh).toHaveBeenCalledOnce();
+    // The revalidating action response already carries the re-render; no second GET.
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('exposes the selected project through the trigger and option semantics', async () => {

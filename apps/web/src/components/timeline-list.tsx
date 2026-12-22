@@ -3,8 +3,6 @@
 import { truncateFilenameMiddle } from '@timeline/shared/documents/presentation';
 import { isMachineIdentityLabel } from '@timeline/shared/event-class';
 import { ExternalLink, History, Trash2 } from 'lucide-react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   Fragment,
   memo,
@@ -25,6 +23,7 @@ import { DocumentPreview } from '@/components/documents/document-preview';
 import { EmptyState } from '@/components/empty-state';
 import { EventVisibilityForm, type SavedEventVisibility } from '@/components/event-visibility-form';
 import { useInspector } from '@/components/inspector-context';
+import { IntentLink, ParamLink } from '@/components/navigation-pending';
 import { PinOverflowMenu } from '@/components/pins/pin-overflow-menu';
 import { TimestampTooltip } from '@/components/relative-timestamp';
 import { SourceOriginalDisclosure } from '@/components/source-original';
@@ -701,12 +700,12 @@ function InspectorBody({
             </a>
           ) : null}
           {meetingHref ? (
-            <Link
+            <IntentLink
               href={meetingHref}
               className="inline-flex items-center text-sm text-fg-muted underline decoration-border underline-offset-4 transition-colors hover:text-signal hover:decoration-signal"
             >
               Open transcript
-            </Link>
+            </IntentLink>
           ) : null}
         </div>
       ) : null}
@@ -720,13 +719,13 @@ function InspectorBody({
                 className="rounded-md bg-surface-2 px-3 py-2.5"
               >
                 {item.href ? (
-                  <Link
+                  <IntentLink
                     href={item.href}
                     className="inline-flex max-w-full items-center gap-1 break-words text-fg underline decoration-border underline-offset-4 transition-colors hover:text-signal hover:decoration-signal"
                   >
                     <span className="min-w-0 break-words">{humanizeImpact(item)}</span>
                     <ExternalLink aria-hidden="true" className="size-3 shrink-0" />
-                  </Link>
+                  </IntentLink>
                 ) : (
                   <span className="break-words">{humanizeImpact(item)}</span>
                 )}
@@ -927,12 +926,13 @@ function ArtifactEvidenceBundle({
               >
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-dim">
                   {evidence.rawEventId ? (
-                    <Link
+                    <ParamLink
+                      pendingRegion={false}
                       href={`/app/timeline?event=${evidence.rawEventId}#ev-${evidence.rawEventId}`}
                       className="text-fg-muted transition-colors hover:text-signal"
                     >
                       {label}
-                    </Link>
+                    </ParamLink>
                   ) : (
                     <span className="text-fg-muted">{label}</span>
                   )}
@@ -1018,13 +1018,13 @@ function SourceEvidenceCard({
       </div>
       {documentLink ? (
         <div className="mt-2 flex min-w-0 flex-wrap items-start gap-2">
-          <Link
+          <IntentLink
             href={documentLink.href}
             title={documentLink.title}
             className="inline-flex min-h-7 max-w-full min-w-0 items-center rounded-sm border border-border bg-surface px-2 py-1 text-xs text-fg-muted transition-colors hover:text-signal"
           >
             <span className="min-w-0 truncate">Attachment · {documentLink.label}</span>
-          </Link>
+          </IntentLink>
           {documentLink.canPreview ? (
             <DocumentPreview
               target={{
@@ -1201,7 +1201,6 @@ function EvidenceRemovalAction({
   const [pending, setPending] = useState(false);
   const dialog = useAppDialog();
   const inspector = useInspector();
-  const router = useRouter();
 
   const requestRemoval = () => {
     void dialog
@@ -1228,7 +1227,6 @@ function EvidenceRemovalAction({
           setPending(false);
           if (result.error) return;
           inspector.hide();
-          router.refresh();
           window.setTimeout(() => {
             const active = document.activeElement;
             if (
@@ -1277,13 +1275,13 @@ function CapturedFileEvidence({ file }: { file: TimelineCapturedFile }) {
   return (
     <div className="min-w-0 rounded-sm border border-border bg-surface-2 p-2">
       <div className="flex min-w-0 flex-wrap items-start gap-2">
-        <Link
+        <IntentLink
           href={`/app/documents/${file.id}`}
           title={file.name}
           className="inline-flex min-h-7 max-w-full min-w-0 items-center rounded-sm border border-border bg-bg px-2 py-1 text-xs text-fg-muted transition-colors hover:text-signal"
         >
           <span className="min-w-0 truncate">Attachment · {displayTitle}</span>
-        </Link>
+        </IntentLink>
         {canPreview && version ? (
           <DocumentPreview
             target={{ documentId: file.id, versionId: version.id }}
@@ -1430,7 +1428,8 @@ const TimelineMomentRow = memo(function TimelineMomentRow({
         data-moment-id={moment.id}
       >
         {selectedChatBinder}
-        <Link
+        <ParamLink
+          pendingRegion={false}
           href={compactTimelineMomentHref(moment)}
           className="grid min-h-9 min-w-0 grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 py-3 text-left sm:flex sm:gap-3 sm:py-1.5"
         >
@@ -1446,7 +1445,7 @@ const TimelineMomentRow = memo(function TimelineMomentRow({
           <span className="order-first col-span-2 min-w-0 pr-6 text-sm leading-5 text-fg underline decoration-fg-dim underline-offset-2 group-hover:text-signal group-hover:decoration-signal sm:order-none sm:flex-1 sm:truncate sm:pr-0">
             {title}
           </span>
-        </Link>
+        </ParamLink>
         <div className="absolute right-2 top-1.5 flex items-center">
           <PinOverflowMenu
             target={{ kind: 'timeline_moment', key: moment.id }}
@@ -1531,12 +1530,12 @@ const TimelineMomentRow = memo(function TimelineMomentRow({
             </span>
           ) : null}
           {meetingHref ? (
-            <Link
+            <IntentLink
               href={meetingHref}
               className="mt-1 inline-flex text-xs text-fg-dim transition-colors hover:text-signal"
             >
               Open transcript
-            </Link>
+            </IntentLink>
           ) : null}
         </div>
       </div>

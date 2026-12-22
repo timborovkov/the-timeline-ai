@@ -1,91 +1,19 @@
+import { CHAT_TOOL_GROUPS, chatToolNames, type ChatToolGroup } from '@timeline/shared/agent';
 import { contextIdsFromTrail, type ChatContextRef } from '@timeline/shared/chat-context';
 import { isToolUIPart, type ToolSet, type UIMessage } from 'ai';
 
 /**
- * Dashboard chat sends a subset of native agent tools per turn. Every tool in
- * `buildAgentTools` must appear here except `propose_object_change`, which
- * stays on proposal-only MCP/Telegram agents. `list_team_members` stays in
+ * Dashboard chat sends a subset of native agent tools per turn: each tool
+ * declares the keyword groups that offer it. `list_team_members` stays in
  * `core` so the model can resolve teammate names even when the user message
  * is only "assign Cameron". Keyword matchers must cover the system prompt's
  * example phrases (scheduled, pins, sentry) and any snake_case tool name the
  * user mentions.
  */
-const nativeToolGroups = {
-  core: [
-    'retrieve_workspace_context',
-    'search_timeline_moments',
-    'get_timeline_moment',
-    'search_timeline',
-    'search_object_notes',
-    'get_entity',
-    'get_event',
-    'list_events',
-    'list_team_members',
-    'resolve_time_context',
-  ],
-  guide: ['search_app_guide', 'get_app_route'],
-  objects: ['search_objects', 'get_object', 'list_objects', 'list_tasks', 'recent_changes'],
-  objectMemory: [
-    'get_object_note',
-    'list_pending_approvals',
-    'revise_suggestion',
-    'suggest_object_memory',
-  ],
-  suggestions: [
-    'list_pending_approvals',
-    'revise_suggestion',
-    'suggest_task',
-    'suggest_object_memory',
-    'suggest_calendar_event',
-    'propose_calendar_update',
-  ],
-  boards: ['search_boards', 'get_board'],
-  documents: [
-    'search_documents_structured',
-    'search_documents',
-    'get_document',
-    'get_document_chunk',
-    'list_recent_document_changes',
-  ],
-  calendar: ['list_calendar_events', 'get_calendar_event'],
-  approvals: ['list_pending_approvals', 'revise_suggestion'],
-  actions: [
-    'revise_suggestion',
-    'execute_board_create',
-    'execute_board_update',
-    'execute_board_archive',
-    'execute_object_restore',
-    'execute_object_note_create',
-    'execute_object_note_update',
-    'execute_object_note_delete',
-    'execute_object_relationship_add',
-    'execute_object_relationship_remove',
-    'execute_object_create',
-    'execute_object_update',
-    'execute_object_archive',
-    'execute_object_merge',
-    'execute_board_add_item',
-    'execute_board_update_item',
-    'execute_board_remove_item',
-    'execute_calendar_create',
-    'execute_calendar_update',
-    'execute_calendar_cancel',
-    'suggest_task',
-    'suggest_object_memory',
-    'suggest_calendar_event',
-    'propose_calendar_update',
-  ],
-  integrations: ['list_integrations', 'search_integration_events', 'get_integration_resource'],
-  pins: ['list_pins', 'pin_item', 'unpin_item', 'move_pin'],
-} as const;
-
-type NativeToolGroup = keyof typeof nativeToolGroups;
-
-const nativeToolNamePatterns: { group: NativeToolGroup; pattern: RegExp }[] = (
-  Object.entries(nativeToolGroups) as [NativeToolGroup, readonly string[]][]
-).flatMap(([group, names]) =>
-  names.map((name) => ({ group, pattern: new RegExp(`\\b${name}\\b`) })),
-);
+const nativeToolNamePatterns: { group: ChatToolGroup; pattern: RegExp }[] =
+  CHAT_TOOL_GROUPS.flatMap((group) =>
+    chatToolNames(group).map((name) => ({ group, pattern: new RegExp(`\\b${name}\\b`) })),
+  );
 
 interface ChatToolDashboardContext {
   pathname?: string;
@@ -101,14 +29,14 @@ interface ChatToolDashboardContext {
 }
 
 interface ToolSelection {
-  groups: NativeToolGroup[];
+  groups: ChatToolGroup[];
 }
 
 function matchesAny(value: string, patterns: RegExp[]): boolean {
   return patterns.some((pattern) => pattern.test(value));
 }
 
-function addGroupsForNamedNativeTools(question: string, groups: Set<NativeToolGroup>): void {
+function addGroupsForNamedNativeTools(question: string, groups: Set<ChatToolGroup>): void {
   const lower = question.toLowerCase();
   for (const { group, pattern } of nativeToolNamePatterns) {
     if (pattern.test(lower)) groups.add(group);
@@ -153,7 +81,7 @@ export function selectAgentToolGroups(input: {
   const text = `${input.question} ${contextText} ${input.dashboardContext?.routeKind ?? ''} ${
     input.dashboardContext?.pathname ?? ''
   }`.toLowerCase();
-  const groups = new Set<NativeToolGroup>(['core', 'guide']);
+  const groups = new Set<ChatToolGroup>(['core', 'guide']);
   const hasObjectContext = Boolean(objectId ?? taskId ?? boardItemId);
   const onSetupSurface = matchesAny(text, [
     /\b(team|sources|connections|integrations|slack|telegram|mcp|settings)\b/,
@@ -290,13 +218,12 @@ export function filterToolSet(tools: ToolSet, names: readonly string[]): ToolSet
   return selected;
 }
 
-export function selectedNativeToolNames(groups: NativeToolGroup[]): string[] {
-  return [...new Set(groups.flatMap((group) => nativeToolGroups[group]))];
+export function selectedNativeToolNames(groups: ChatToolGroup[]): string[] {
+  // Sorted so the per-turn subset keeps a stable order for prompt caching.
+  return [...new Set(groups.flatMap(chatToolNames))].sort();
 }
 
-export function omittedNativeToolGroups(groups: NativeToolGroup[]): NativeToolGroup[] {
+export function omittedNativeToolGroups(groups: ChatToolGroup[]): ChatToolGroup[] {
   const selected = new Set(groups);
-  return (Object.keys(nativeToolGroups) as NativeToolGroup[]).filter(
-    (group) => !selected.has(group),
-  );
+  return CHAT_TOOL_GROUPS.filter((group) => !selected.has(group));
 }

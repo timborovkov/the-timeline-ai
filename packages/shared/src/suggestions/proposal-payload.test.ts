@@ -4,7 +4,7 @@ import { describe, it } from 'bun:test';
 import {
   canonicalProposalPayloadIssues,
   normalizeProposalPayload,
-} from '#src/suggestions/proposal-payload.js';
+} from '#src/suggestions/kinds/index.js';
 describe('normalizeProposalPayload', () => {
   it('moves non-UUID assignment ids onto name fields', () => {
     expect(

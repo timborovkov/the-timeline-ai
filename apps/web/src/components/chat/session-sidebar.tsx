@@ -1,7 +1,6 @@
 'use client';
 
 import { MessageSquare, Plus, Search, Trash2 } from 'lucide-react';
-import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useMemo, useRef, useState, useTransition } from 'react';
 
@@ -10,6 +9,7 @@ import { loadChatSessionsPageAction } from '@/app/actions/collection-pages';
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { EmptyState } from '@/components/empty-state';
+import { ParamLink } from '@/components/navigation-pending';
 import { RelativeTimestamp } from '@/components/relative-timestamp';
 import { useAppDialog } from '@/components/ui/app-dialog';
 import { Button } from '@/components/ui/button';
@@ -112,7 +112,7 @@ async function archiveChatSession({
   isActive: boolean;
   pathname: string;
   search: { toString(): string };
-  router: { push: (href: string) => void; refresh: () => void };
+  router: { push: (href: string) => void };
 }): Promise<{ error?: string }> {
   const result = await notifyAction({
     id: `chat:${sessionId}:archive`,
@@ -127,7 +127,6 @@ async function archiveChatSession({
     params.delete('session');
     router.push(params.toString() ? `${pathname}?${params.toString()}` : pathname);
   }
-  router.refresh();
   return result;
 }
 
@@ -252,7 +251,8 @@ function SessionSidebarContent({
                 return (
                   <div className="group relative">
                     {index > 0 ? <SessionHairline /> : null}
-                    <Link
+                    <ParamLink
+                      pendingRegion={false}
                       href={`/app/chat?session=${s.id}`}
                       aria-current={isActive ? 'page' : undefined}
                       className={cn(
@@ -263,7 +263,7 @@ function SessionSidebarContent({
                       )}
                     >
                       <SessionSummary session={s} />
-                    </Link>
+                    </ParamLink>
                     <ItemActionGroup
                       label={`Actions for ${label}`}
                       className="pointer-events-none absolute right-0.5 top-1 w-auto opacity-0 transition-opacity duration-[80ms] ease-out group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 motion-reduce:transition-none"
@@ -403,7 +403,8 @@ function MobileSessionNavContent({
                     <div>
                       {index > 0 ? <SessionHairline /> : null}
                       <div className="flex items-center gap-1">
-                        <Link
+                        <ParamLink
+                          pendingRegion={false}
                           href={`/app/chat?session=${session.id}`}
                           aria-current={isActive ? 'page' : undefined}
                           className={cn(
@@ -414,7 +415,7 @@ function MobileSessionNavContent({
                           )}
                         >
                           <SessionSummary session={session} />
-                        </Link>
+                        </ParamLink>
                         <ItemActionGroup label={`Actions for ${chatSessionLabel(session)}`}>
                           <button
                             type="button"

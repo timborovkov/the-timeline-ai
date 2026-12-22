@@ -142,7 +142,6 @@ interface Props {
   members?: { id: string; label: string; name?: string; email?: string }[];
   primaryProject?: objects.TaskPrimaryProjectRow | null;
   primaryCompany?: objects.PersonPrimaryCompanyRow | null;
-  taskCategoriesEnabled?: boolean;
   boardContext?: boards.ObjectBoardContextRow[];
   highlightCommentId?: string | null;
 }
@@ -536,12 +535,10 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
               undo: {
                 run: async () => {
                   applyFieldLocally(field, previousValue);
-                  const undoResult = await updateObjectAction({
+                  return updateObjectAction({
                     id: detail.id,
                     [field]: serializeEditableValue(previousValue),
                   });
-                  if (!undoResult.error) router.refresh();
-                  return undoResult;
                 },
               },
             }),
@@ -551,7 +548,9 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
       } else if (!batchHadFailureRef.current) {
         dispatchObjectUi({ error: null });
       }
-      router.refresh();
+      // Success needs no refresh: updateObjectAction revalidates, so its response
+      // already carries the re-rendered route. Resync only after a failure.
+      if (result.error) router.refresh();
       finishFieldSave(field, result.error ? undefined : value);
     });
   }
@@ -635,12 +634,10 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
                 (note) => note.id !== createdId && note.id !== tempId,
               ),
             }));
-            const undoResult = await deleteNoteAction({
+            return deleteNoteAction({
               noteId: createdId,
               entityId: detail.id,
             });
-            if (!undoResult.error) router.refresh();
-            return undoResult;
           },
         },
       });
@@ -660,7 +657,6 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
             ),
           }));
         }
-        router.refresh();
       }
     });
   }
@@ -694,21 +690,17 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
         undo: {
           run: async () => {
             dispatchLocalDetail({ noteUpdates: previousNoteUpdates });
-            const undoResult = await updateNoteAction({
+            return updateNoteAction({
               noteId,
               entityId: detail.id,
               body: currentNote.body,
             });
-            if (!undoResult.error) router.refresh();
-            return undoResult;
           },
         },
       });
       if (result.error) {
         dispatchLocalDetail({ noteUpdates: previousNoteUpdates });
         dispatchObjectUi({ editingNoteId: noteId, editingBody: body });
-      } else {
-        router.refresh();
       }
     });
   }
@@ -735,7 +727,7 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
           deletedNoteIds: previousDeletedNoteIds,
           pendingNotes: previousPendingNotes,
         });
-      } else router.refresh();
+      }
     });
   }
 
@@ -756,14 +748,13 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
         selectedLink: null,
       }));
       startTransition(async () => {
-        const result = await notifyAction({
+        await notifyAction({
           id: `object:${detail.id}:company:${link.id}`,
           loading: 'Setting company…',
           success: 'Company updated',
           error: 'Couldn’t update company',
           run: () => setPersonCompanyAction({ id: personId, companyId }),
         });
-        if (!result.error) router.refresh();
       });
       return;
     }
@@ -805,13 +796,11 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
                 (relationship) => relationship.id !== relationshipId && relationship.id !== tempId,
               ),
             }));
-            const undoResult = await removeRelationshipAction({
+            return removeRelationshipAction({
               id: relationshipId,
               entityId: detail.id,
               otherEntityId: link.id,
             });
-            if (!undoResult.error) router.refresh();
-            return undoResult;
           },
         },
       });
@@ -832,7 +821,6 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
             ),
           }));
         }
-        router.refresh();
       }
     });
   }
@@ -889,7 +877,6 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
                         toEntityId: otherEntityId,
                         kind: removed.kind,
                       });
-                  if (!undoResult.error) router.refresh();
                   return undoResult;
                 },
               }
@@ -900,7 +887,7 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
           deletedRelationshipIds: previousDeletedRelationshipIds,
           pendingRelationships: previousPendingRelationships,
         });
-      } else router.refresh();
+      }
     });
   }
 
@@ -946,7 +933,7 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
           stageDraft: previousDetail.stage ?? '',
           dueDraft: toLocalInputValue(previousDetail.dueAt, timezone),
         });
-      } else router.refresh();
+      }
     });
   }
 
@@ -967,7 +954,7 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
       });
       if (result.error) {
         dispatchLocalDetail({ recentChangeStatuses: previousRecentChangeStatuses });
-      } else router.refresh();
+      }
     });
   }
 
@@ -985,15 +972,13 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
         undo: {
           run: async () => {
             dispatchLocalDetail({ archivedAtOverride: previousArchivedAtOverride });
-            const undoResult = await unarchiveObjectAction({ id: detail.id });
-            if (!undoResult.error) router.refresh();
-            return undoResult;
+            return unarchiveObjectAction({ id: detail.id });
           },
         },
       });
       if (result.error) {
         dispatchLocalDetail({ archivedAtOverride: previousArchivedAtOverride });
-      } else router.refresh();
+      }
     });
   }
 
@@ -1002,14 +987,13 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
     setRepairPending(true);
     startTransition(async () => {
       try {
-        const result = await notifyAction({
+        await notifyAction({
           id: `object:${detail.id}:repair`,
           loading: 'Repairing memory…',
           success: 'Memory repair queued',
           error: 'Couldn’t repair memory',
           run: () => repairObjectMemoryAction({ id: detail.id }),
         });
-        if (!result.error) router.refresh();
       } finally {
         setRepairPending(false);
       }
@@ -1025,14 +1009,13 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
       const personId = detail.type === 'person' ? detail.id : other.id;
       const companyId = detail.type === 'company' ? detail.id : other.id;
       startTransition(async () => {
-        const result = await notifyAction({
+        await notifyAction({
           id: `object:${detail.id}:company:${other.id}`,
           loading: 'Setting company…',
           success: 'Company updated',
           error: 'Couldn’t update company',
           run: () => setPersonCompanyAction({ id: personId, companyId }),
         });
-        if (!result.error) router.refresh();
       });
       return;
     }
@@ -1069,8 +1052,6 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
             (relationship) => relationship.id !== tempId,
           ),
         }));
-      } else {
-        router.refresh();
       }
     });
   }
@@ -1143,7 +1124,6 @@ function ObjectDetailView(props: Props) {
             <ApprovalsClient
               suggestions={view.suggestions}
               allowBulkAccept={false}
-              taskCategoriesEnabled={props.taskCategoriesEnabled}
               folded={{
                 title: 'Pending approvals',
                 summary: {
@@ -1213,7 +1193,6 @@ function ObjectDetailView(props: Props) {
             members={props.members}
             primaryProject={props.primaryProject}
             primaryCompany={props.primaryCompany}
-            taskCategoriesEnabled={props.taskCategoriesEnabled}
           />
 
           <ObjectBoardContextSection
@@ -1302,7 +1281,6 @@ function ObjectSourceContext({ detail }: { detail: ObjectDetail }) {
 }
 
 function ObjectSummaryPanel({ detail }: { detail: ObjectDetail }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const summary = detail.summary ?? null;
   const generated = summary?.summary ?? null;
@@ -1312,15 +1290,15 @@ function ObjectSummaryPanel({ detail }: { detail: ObjectDetail }) {
   const actionLabel = summary?.status === 'failed' ? 'Retry' : 'Generate summary';
 
   function requestSummary(): void {
-    startTransition(() => {
-      void notifyAction({
+    // Awaiting keeps the button pending until the action response, which carries
+    // the re-rendered summary state.
+    startTransition(async () => {
+      await notifyAction({
         id: `object:${detail.id}:summary`,
         loading: 'Generating summary…',
         success: 'Summary queued',
         error: 'Couldn’t generate summary',
         run: () => generateObjectSummaryAction({ entityId: detail.id }),
-      }).then((result) => {
-        if (!result.error) router.refresh();
       });
     });
   }
@@ -1798,7 +1776,6 @@ function ObjectEditableFields({
   members = EMPTY_MEMBER_OPTIONS,
   primaryProject = null,
   primaryCompany = null,
-  taskCategoriesEnabled = true,
 }: {
   detail: ObjectDetail;
   aliasesDraft: string;
@@ -1812,7 +1789,6 @@ function ObjectEditableFields({
   members?: { id: string; label: string }[];
   primaryProject?: objects.TaskPrimaryProjectRow | null;
   primaryCompany?: objects.PersonPrimaryCompanyRow | null;
-  taskCategoriesEnabled?: boolean;
 }) {
   const assignee = members.find((member) => member.id === detail.assigneeUserId);
   const title = displayObjectTitle(detail);
@@ -1874,18 +1850,16 @@ function ObjectEditableFields({
               quiet
             />
           </ObjectRailRow>
-          {taskCategoriesEnabled ? (
-            <div className="px-2">
-              <TaskCategorySelect
-                taskId={detail.id}
-                category={detail.taskCategory}
-                mode={detail.taskCategoryMode}
-                status={detail.taskCategoryStatus}
-                updatedAt={detail.taskCategoryUpdatedAt}
-                quiet
-              />
-            </div>
-          ) : null}
+          <div className="px-2">
+            <TaskCategorySelect
+              taskId={detail.id}
+              category={detail.taskCategory}
+              mode={detail.taskCategoryMode}
+              status={detail.taskCategoryStatus}
+              updatedAt={detail.taskCategoryUpdatedAt}
+              quiet
+            />
+          </div>
         </>
       ) : null}
       {detail.type === 'person' && !detail.archivedAt ? (
@@ -2204,7 +2178,6 @@ function ConnectedTaskRow({
   task: ObjectDetail['connectedWork']['openTasks'][number];
   members: { id: string; label: string }[];
 }) {
-  const router = useRouter();
   const timezone = useWorkspaceTimezone();
   const [overlays, setOverlays] = useState<ConnectedTaskRowOverlays>({});
   const [saving, setSaving] = useState<keyof ConnectedTaskRowOverlays | null>(null);
@@ -2244,19 +2217,15 @@ function ConnectedTaskRow({
       undo: {
         run: async () => {
           setOverlays((existing) => ({ ...existing, [key]: current }));
-          const result = await updateObjectAction({
+          return updateObjectAction({
             id: task.id,
             [key]: current instanceof Date ? current.toISOString() : current,
           });
-          if (!result.error) router.refresh();
-          return result;
         },
       },
     }).then((result) => {
       if (result.error) {
         setOverlays((existing) => ({ ...existing, [key]: previous }));
-      } else {
-        router.refresh();
       }
       setSaving(null);
     });
@@ -2362,7 +2331,6 @@ function ConnectedTaskComposer({
   objectType: ObjectDetail['type'];
   disabled: boolean;
 }) {
-  const router = useRouter();
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
   const pendingLinkRef = useRef<{ id: string; name: string } | null>(null);
@@ -2421,7 +2389,6 @@ function ConnectedTaskComposer({
       if (result.error) return;
       pendingLinkRef.current = null;
       setName('');
-      router.refresh();
     });
   }
 

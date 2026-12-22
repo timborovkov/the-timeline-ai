@@ -13,6 +13,7 @@ import type { Session } from 'next-auth';
 import { ACTIVE_TEAM_COOKIE, parseActiveTeamCookie } from '@/lib/active-team-cookie';
 import { ACCOUNT_SETTINGS_PATH } from '@/lib/auth-redirect';
 import { db } from '@/lib/db';
+import { sessionAccountState } from '@/lib/session-version';
 
 const PERSONAL_PATHS =
   /\/(?:oauth|auth|mcp-keys|ingest-webhooks|calendar-subscription|integrations|connections|mcp-share|connect-agent|agent-provisioning|telegram|slack|legal|billing)(?:\/|$)/;
@@ -38,10 +39,15 @@ export async function platformRequestGate(
       await requirePlatformActor(db, actor);
       return null;
     }
-    const [user] = await db
-      .select({ suspendedAt: users.suspendedAt })
-      .from(users)
-      .where(eq(users.id, actor.userId));
+    // The proxy's session check already read this row; query only outside that scope.
+    const user =
+      sessionAccountState(actor.userId) ??
+      (
+        await db
+          .select({ suspendedAt: users.suspendedAt })
+          .from(users)
+          .where(eq(users.id, actor.userId))
+      )[0];
     if (
       user?.suspendedAt &&
       (path.startsWith('/app') || path.startsWith('/api/') || path === ACCOUNT_SETTINGS_PATH) &&

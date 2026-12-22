@@ -1,10 +1,10 @@
-import { getEnv } from '#src/env.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { recordFromUnknown } from '#src/objects/row.js';
 import {
   buildTaskCategoryPacket,
   classifyTaskCategories,
   classifyTaskCategory,
+  TASK_CATEGORY_BATCH_LIMIT,
   taskCategoryInputHash,
   type TaskCategoryBatchItem,
   type TaskCategoryBatchPrediction,
@@ -55,10 +55,8 @@ export async function enrichTaskProposalCategory(input: {
   proposedPayload: Record<string, unknown>;
   fallbackTitle: string;
   classify?: TaskProposalClassifier;
-  enabled?: boolean;
 }): Promise<Record<string, unknown>> {
   const payload = { ...input.proposedPayload };
-  if (!(input.enabled ?? getEnv().TASK_CATEGORY_CLASSIFICATION_ENABLED)) return payload;
   const packet = buildTaskCategoryPacket({
     title: typeof payload.canonicalName === 'string' ? payload.canonicalName : input.fallbackTitle,
     aliases: Array.isArray(payload.aliases)
@@ -83,12 +81,10 @@ export async function enrichTaskProposalCategories(input: {
     fallbackTitle: string;
   }[];
   classify?: TaskProposalBatchClassifier;
-  enabled?: boolean;
 }): Promise<Map<string, Record<string, unknown>>> {
   const payloads = new Map(
     input.proposals.map((proposal) => [proposal.key, { ...proposal.proposedPayload }]),
   );
-  if (!(input.enabled ?? getEnv().TASK_CATEGORY_CLASSIFICATION_ENABLED)) return payloads;
   const items = input.proposals.map((proposal) => {
     const payload = payloads.get(proposal.key) ?? {};
     return {
@@ -111,8 +107,12 @@ export async function enrichTaskProposalCategories(input: {
       }),
     };
   });
-  const predictions = await (input.classify ?? classifyTaskCategories)(items);
-  const predictionByKey = new Map<string, (typeof predictions)[number]>();
+  const classify = input.classify ?? classifyTaskCategories;
+  const predictions: TaskCategoryBatchPrediction[] = [];
+  for (let start = 0; start < items.length; start += TASK_CATEGORY_BATCH_LIMIT) {
+    predictions.push(...(await classify(items.slice(start, start + TASK_CATEGORY_BATCH_LIMIT))));
+  }
+  const predictionByKey = new Map<string, TaskCategoryBatchPrediction>();
   for (const prediction of predictions) {
     if (predictionByKey.has(prediction.key)) {
       throw new Error('Task category classification returned a duplicate proposal key');

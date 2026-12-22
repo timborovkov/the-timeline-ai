@@ -97,7 +97,7 @@ await vi.mock(
   () => import('@/components/collections/virtual-list'),
 );
 
-const { cleanup, fireEvent, render, screen, waitFor, within } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
 
@@ -1247,49 +1247,6 @@ describe('ApprovalsClient', () => {
     ).toBeTruthy();
     expect(screen.getAllByText('Design').length).toBeGreaterThan(0);
     expect(screen.queryByRole('combobox', { name: /Category for/ })).toBeNull();
-  });
-
-  it('hides category metadata when task categories are disabled', () => {
-    const html = renderToStaticMarkup(
-      createElement(ApprovalsClient, {
-        taskCategoriesEnabled: false,
-        suggestions: [
-          {
-            id: 'bundle-category-disabled',
-            source: 'background',
-            status: 'pending',
-            title: 'Prepare Clover wireframes',
-            summary: null,
-            reason: null,
-            confidence: 'high',
-            createdAt: '2026-06-01T10:00:00.000Z',
-            evidence: [],
-            items: [
-              {
-                id: 'item-category-disabled',
-                status: 'pending',
-                operation: 'create',
-                targetKind: 'task',
-                targetId: null,
-                title: 'Prepare homepage wireframes',
-                description: null,
-                proposedPayload: {
-                  canonicalName: 'Prepare homepage wireframes',
-                  taskCategory: 'design',
-                  taskCategoryMode: 'automatic',
-                  projectName: 'Clover website redesign',
-                },
-                failureReason: null,
-              },
-            ],
-          },
-        ],
-      }),
-    );
-
-    expect(html).toContain('Clover website redesign');
-    expect(html).not.toContain('Edit proposal');
-    expect(html).not.toContain('Category for Prepare homepage wireframes');
   });
 
   it('can hide bulk accept while keeping bulk reject for filtered approval surfaces', () => {
@@ -2934,6 +2891,11 @@ describe('ApprovalsClient', () => {
       expect(getByText('0 waiting')).toBeTruthy();
     });
     expect(fakes.acceptSuggestionItemAction).toHaveBeenCalledWith({ itemId: 'item-1' });
+    await act(async () => {
+      await fakes.notifyAction.mock.results[0]?.value;
+    });
+    // The accept action revalidates, so a successful decision needs no second render.
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('keeps optimistic rows hidden across equivalent suggestion refreshes', async () => {

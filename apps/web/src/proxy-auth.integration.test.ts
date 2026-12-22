@@ -36,6 +36,7 @@ await vi.mock(
 const { encode } = await import('next-auth/jwt');
 const { NextRequest } = await import('next/server');
 const { proxy } = await import('@/proxy');
+const { PRIVACY_VERSION, TERMS_VERSION } = await import('@/lib/legal-versions');
 
 const TEAM_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -96,4 +97,31 @@ it('rejects a revoked JWT in the real proxy and Auth.js session endpoint', async
     }),
   );
   expect(await sessionResponse.json()).toBeNull();
+});
+
+it('rejects a suspended account from the row the session check read', async () => {
+  const cookieName = '__Secure-authjs.session-token';
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) throw new Error('Test auth secret is required');
+  const jwt = await encode({
+    token: {
+      sub: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      sessionVersion: 0,
+      legalTermsVersion: TERMS_VERSION,
+      legalPrivacyVersion: PRIVACY_VERSION,
+      legalAcceptedAt: '2026-01-01T00:00:00.000Z',
+    },
+    secret,
+    salt: cookieName,
+  });
+  versionRow.mockResolvedValue([{ version: 0, suspendedAt: new Date('2026-01-01T00:00:00Z') }]);
+  const response = await proxy(
+    new NextRequest('https://timeline.test/app/timeline', {
+      headers: { cookie: `${cookieName}=${jwt}` },
+    }),
+    context(),
+  );
+  expect(response?.status).toBe(403);
+  expect(await response?.text()).toBe('Account suspended');
+  expect(versionRow).toHaveBeenCalledTimes(1);
 });

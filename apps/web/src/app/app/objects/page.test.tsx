@@ -38,13 +38,6 @@ await vi.mock(
   () => import('next/navigation'),
 );
 await vi.mock(
-  import.meta.resolve('@timeline/shared/env'),
-  () => ({
-    getEnv: () => ({ TASK_CATEGORY_UI_ENABLED: true }),
-  }),
-  () => import('@timeline/shared/env'),
-);
-await vi.mock(
   import.meta.resolve('@timeline/shared/team-scope'),
   () => ({
     withTeam: () => ({

@@ -13,13 +13,14 @@ const fakes = vi.hoisted(() => ({
   notifyError: vi.fn(),
   useQueryClient: vi.fn(),
   useDocumentListQuery: vi.fn(),
+  useDocumentSearchQuery: vi.fn(),
 }));
 
 await vi.mock(
   import.meta.resolve('next/navigation'),
   async () => ({
     ...(await import('next/navigation')),
-    useRouter: () => ({ refresh: vi.fn() }),
+    useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
   }),
   () => import('next/navigation'),
 );
@@ -46,6 +47,7 @@ await vi.mock(
   import.meta.resolve('@/hooks/use-paginated-queries'),
   () => ({
     useDocumentListQuery: fakes.useDocumentListQuery,
+    useDocumentSearchQuery: fakes.useDocumentSearchQuery,
   }),
   () => import('@/hooks/use-paginated-queries'),
 );
@@ -124,6 +126,7 @@ beforeEach(() => {
   fakes.useDocumentListQuery.mockImplementation((_folderId: string | null, initial: unknown) => ({
     data: { pages: [initial] },
   }));
+  fakes.useDocumentSearchQuery.mockReturnValue({ data: undefined, isFetching: false });
 });
 
 afterEach(() => {
@@ -132,15 +135,22 @@ afterEach(() => {
 });
 
 describe('DocumentDrive', () => {
-  it('renders empty drive actions in a named document location', () => {
-    const html = renderDrive();
+  it('renders one page title with drive actions and Library and Captured views', () => {
+    render(driveElement());
 
-    expect(html).toContain('New folder');
-    expect(html).toContain('Upload');
-    expect(html).toContain('No documents yet');
-    expect(html).toContain('Upload first document');
-    expect(html).toContain('aria-label="Document location"');
-    expect(html).toContain('aria-current="page"');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1, name: 'Documents' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New folder' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeTruthy();
+    expect(screen.getByText('No documents yet')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Upload first document' })).toBeTruthy();
+    const views = screen.getByRole('navigation', { name: 'Document views' });
+    expect(views.querySelector('[aria-current="page"]')?.textContent).toBe('Library');
+    expect(screen.getByRole('link', { name: 'Captured' }).getAttribute('href')).toBe(
+      '/app/documents/captured',
+    );
+    // The root needs no folder trail: the page title already names it.
+    expect(screen.queryByRole('navigation', { name: 'Document location' })).toBeNull();
   });
 
   it('labels document controls and keeps folder deletion keyboard reachable', () => {
@@ -157,16 +167,30 @@ describe('DocumentDrive', () => {
       }),
     );
 
-    expect(screen.getByRole('navigation', { name: 'Document location' })).toBeTruthy();
-    expect(screen.getByText('Documents').getAttribute('aria-current')).toBe('page');
-    expect(
-      screen.getByRole('combobox', {
-        name: 'Default visibility for new documents and folders',
+    expect(screen.getByRole('link', { name: 'Open folder Acme' }).getAttribute('href')).toBe(
+      '/app/documents?folder=folder-2',
+    );
+    const folderActions = screen.getByRole('button', { name: 'Actions for folder Acme' });
+    folderActions.focus();
+    expect(document.activeElement).toBe(folderActions);
+  });
+
+  it('shows the folder trail with a way up when browsing inside a folder', () => {
+    render(
+      driveElement({
+        currentFolderId: 'folder-1',
+        breadcrumbs: [
+          { id: null, name: 'Documents' },
+          { id: 'folder-1', name: 'Customers' },
+        ],
       }),
-    ).toBeTruthy();
-    const deleteFolder = screen.getByRole('button', { name: 'Delete folder Acme' });
-    deleteFolder.focus();
-    expect(document.activeElement).toBe(deleteFolder);
+    );
+
+    const trail = screen.getByRole('navigation', { name: 'Document location' });
+    expect(trail.querySelector('[aria-current="page"]')?.textContent).toBe('Customers');
+    expect(screen.getByRole('link', { name: 'Up to Documents' }).getAttribute('href')).toBe(
+      '/app/documents',
+    );
   });
 
   it('renders folders, documents, breadcrumbs, and visibility controls', () => {
@@ -228,18 +252,70 @@ describe('DocumentDrive', () => {
     expect(html).toContain('Customers');
     expect(html).toContain('Folders');
     expect(html).toContain('Acme');
-    expect(html).toContain('Documents');
+    expect(html).toContain('Files');
     expect(html).toContain('Proposal.pdf');
     expect(html).toContain('A customer proposal with pricing and terms.');
     expect(html).toContain('Telegram');
-    expect(html).toContain('Event');
-    expect(html).toContain('New item visibility');
-    expect(html).toContain('Ada');
-    expect(html).not.toMatch(/<h2[^>]*uppercase[^>]*>Folders<\/h2>/);
-    expect(html).not.toMatch(/<h2[^>]*uppercase[^>]*>Documents<\/h2>/);
+    expect(html).toContain('Private');
+    expect(html).toContain('New uploads');
+    // Searchable is the normal end state and earns no row badge.
+    expect(html).not.toContain('Searchable');
   });
 
-  it('groups new-item access controls with visible keyboard focus treatment', () => {
+  it('flags failed indexing and keeps upload-only summaries out of the row', () => {
+    render(
+      driveElement({
+        documents: [
+          {
+            id: 'doc-failed',
+            name: 'Contract.pdf',
+            metadata: {},
+            fileKind: 'document',
+            visibility: 'team',
+            updatedAt: '2026-06-01T10:00:00.000Z',
+            ownerUserId: 'user-1',
+            pinned: false,
+            currentVersion: {
+              id: 'version-failed',
+              version: 1,
+              byteSize: 301_773,
+              contentType: 'application/pdf',
+              processingStatus: 'failed',
+              sourceEventId: 'event-1',
+              createdAt: '2026-06-01T10:00:00.000Z',
+            },
+            provenance: {
+              source: 'manual',
+              sourceEventId: 'event-1',
+              parentEventId: null,
+              occurredAt: '2026-06-01T09:59:00.000Z',
+              summary: 'Uploaded Contract.pdf',
+            },
+            description: null,
+            presentation: {
+              displayTitle: 'Contract.pdf',
+              storedName: 'Contract.pdf',
+              suggestedTitle: null,
+              isGeneratedName: false,
+              fallbackTitle: 'PDF attachment',
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(screen.getByRole('link', { name: 'Open Contract.pdf' }).getAttribute('href')).toBe(
+      '/app/documents/doc-failed',
+    );
+    expect(screen.getByText('Failed')).toBeTruthy();
+    expect(screen.getByText('295 KB')).toBeTruthy();
+    expect(screen.queryByText('Uploaded Contract.pdf')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Find objects' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Actions for Contract.pdf' })).toBeTruthy();
+  });
+
+  it('groups new-item access controls with visible keyboard focus treatment', async () => {
+    const user = userEvent.setup();
     render(
       driveElement({
         defaultVisibility: 'specific_users',
@@ -251,7 +327,12 @@ describe('DocumentDrive', () => {
       }),
     );
 
+    await user.click(screen.getByRole('button', { name: 'Upload settings: visible to 1 person' }));
+
     expect(screen.getByRole('group', { name: 'New item visibility' })).toBeTruthy();
+    expect(
+      screen.getByRole('checkbox', { name: /Suggest objects and relationships/ }),
+    ).toHaveProperty('checked', true);
     const visibility = screen.getByRole('combobox', {
       name: 'Default visibility for new documents and folders',
     });
@@ -280,14 +361,10 @@ describe('DocumentDrive', () => {
       }),
     );
 
-    const deleteFolder = screen.getByRole('button', { name: 'Delete folder Acme' });
-    expect(deleteFolder.className).toContain('min-h-10');
-    expect(deleteFolder.className).toContain('focus-visible:ring-2');
-    expect(deleteFolder.className).not.toContain('opacity-0');
     expect(screen.getByRole('group', { name: 'Actions for Acme' })).toBeTruthy();
-
-    deleteFolder.focus();
+    screen.getByRole('button', { name: 'Actions for folder Acme' }).focus();
     await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete folder' }));
 
     expect(screen.getByRole('heading', { name: 'Delete folder?' })).toBeTruthy();
     expect(screen.getByText('Documents inside stay where they are.')).toBeTruthy();
@@ -379,7 +456,7 @@ describe('DocumentDrive', () => {
       }),
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Event' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Telegram' }));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalled();

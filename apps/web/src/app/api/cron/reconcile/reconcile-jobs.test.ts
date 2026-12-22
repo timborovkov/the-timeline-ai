@@ -183,4 +183,42 @@ describe('reconcileOrphanedJobs', () => {
     expect(embedBatch).toContain('notInArray');
     expect(embedBatch).toContain('team-paused');
   });
+
+  it('stops a stage after a failed enqueue, counting only rows it handed off', async () => {
+    const rows = ['e1', 'e2', 'e3', 'e4', 'e5', 'e6', 'e7', 'e8'].map((id, i) => ({
+      id,
+      teamId: i % 2 === 0 ? 'team-a' : 'team-b',
+    }));
+    const enqueueExtractJob = vi.fn((job: { rawEventId: string }) =>
+      job.rawEventId === 'e1' ? Promise.reject(new Error('redis down')) : Promise.resolve(),
+    );
+    const enqueueEmbedJob = vi.fn(() => Promise.resolve());
+    const update = vi.fn();
+    fakes.update = update;
+    fakes.queryResults = [[{ count: 0 }], [], [], rows, [{ id: 'e9', teamId: 'team-a' }]];
+    fakes.requireRedisQueue.mockResolvedValue({
+      getTranscribeQueue: () => ({ getJobs: vi.fn(() => Promise.resolve([])) }),
+      getExtractQueue: () => ({ getJobs: vi.fn(() => Promise.resolve([])) }),
+      getEmbedQueue: () => ({ getJobs: vi.fn(() => Promise.resolve([])) }),
+      enqueueExtractJob,
+      enqueueEmbedJob,
+    });
+    const isPaused = vi.fn((_teamId: string) => Promise.resolve(false));
+
+    const result = await reconcileOrphanedJobs({
+      now: new Date('2026-06-03T12:00:00.000Z'),
+      usage: { isPaused, pausedTeamIds: () => [], markPaused: () => undefined },
+    });
+
+    expect(result.errors).toEqual(['extract: redis down']);
+    // Rows not yet started when the enqueue failed are left for the next run.
+    expect(enqueueExtractJob.mock.calls.length).toBeLessThan(rows.length);
+    expect(result.extractReenqueued).toBe(enqueueExtractJob.mock.calls.length - 1);
+    // A failed stage does not stop the next one.
+    expect(result.embedReenqueued).toBe(1);
+    // Every counted row, and only those, had an attempt recorded.
+    expect(update).toHaveBeenCalledTimes(result.extractReenqueued + result.embedReenqueued);
+    // Billing state is read once per workspace in a batch, not once per row.
+    expect(isPaused.mock.calls.filter(([teamId]) => teamId === 'team-a')).toHaveLength(2);
+  });
 });

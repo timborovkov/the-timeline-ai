@@ -29,7 +29,6 @@ describe('GET /api/public/runtime', () => {
     vi.stubEnv('NODE_ENV', 'production');
     fakes.getEnv.mockReturnValue({
       TURNSTILE_SITE_KEY: '  runtime-site-key  ',
-      TASK_CATEGORY_UI_ENABLED: false,
       NEXT_PUBLIC_POSTHOG_KEY: 'ph-runtime',
       NEXT_PUBLIC_POSTHOG_HOST: 'https://eu.i.posthog.com',
     });
@@ -42,7 +41,6 @@ describe('GET /api/public/runtime', () => {
       supportEmail: 'help@example.test',
       turnstileSiteKey: 'runtime-site-key',
       requiresTurnstile: true,
-      taskCategoriesEnabled: false,
       publicPostHogKey: 'ph-runtime',
       publicPostHogHost: 'https://eu.i.posthog.com',
     });
@@ -51,9 +49,7 @@ describe('GET /api/public/runtime', () => {
   it('falls back to the canonical support address when SUPPORT_EMAIL is unset', async () => {
     vi.stubEnv('SUPPORT_EMAIL', '');
     vi.stubEnv('NODE_ENV', 'test');
-    fakes.getEnv.mockReturnValue({
-      TASK_CATEGORY_UI_ENABLED: true,
-    });
+    fakes.getEnv.mockReturnValue({});
 
     const response = GET();
 
@@ -61,7 +57,6 @@ describe('GET /api/public/runtime', () => {
       supportEmail: DEFAULT_SUPPORT_EMAIL,
       turnstileSiteKey: null,
       requiresTurnstile: false,
-      taskCategoriesEnabled: true,
       publicPostHogKey: null,
       publicPostHogHost: null,
     });

@@ -1,5 +1,6 @@
 'use client';
 
+import { isProposalTargetKind, PROPOSAL_KINDS } from '@timeline/shared/suggestions/kinds';
 import { taskCategoryLabel, type TaskCategory } from '@timeline/shared/task-categories/types';
 import { presentDueDate } from '@timeline/shared/time';
 import { ArrowRight, Check, ExternalLink, GitMerge, Inbox } from 'lucide-react';
@@ -262,7 +263,6 @@ interface Props {
   suggestions: SuggestionBundle[];
   nextCursor?: string | null;
   status?: 'pending' | 'failed' | 'resolved' | 'all';
-  taskCategoriesEnabled?: boolean;
   allowBulkAccept?: boolean;
   allowBulkReject?: boolean;
   timezone?: string;
@@ -460,15 +460,7 @@ function itemActionLabel(item: SuggestionItem): string {
 }
 
 function itemKindLabel(kind: string): string {
-  if (kind === 'task') return 'task';
-  if (kind === 'calendar_event') return 'calendar event';
-  if (kind === 'object_merge') return 'duplicate records';
-  if (kind === 'object_relationship') return 'relationship';
-  if (kind === 'object') return 'record';
-  if (kind === 'identity_facet') return 'contact detail';
-  if (kind === 'object_note') return 'note';
-  if (kind === 'document') return 'document record';
-  return kind.replace(/_/g, ' ');
+  return isProposalTargetKind(kind) ? PROPOSAL_KINDS[kind].label : kind.replace(/_/g, ' ');
 }
 
 function approvalHistoryStatus(item: SuggestionItem): string {
@@ -725,7 +717,6 @@ export function ApprovalsClient({
   projectId,
   decisionOnly,
   status = 'pending',
-  taskCategoriesEnabled = true,
   allowBulkAccept = true,
   allowBulkReject = true,
   timezone,
@@ -822,6 +813,9 @@ export function ApprovalsClient({
       signatures: serverItemSignatures,
     });
     startTransition(async () => {
+      // Suggestion actions revalidate on success, so the action response already
+      // re-renders the queue. Only a failure needs a separate resync.
+      let resync = true;
       try {
         const result = await notifyAction({
           id: messages.id,
@@ -830,6 +824,7 @@ export function ApprovalsClient({
           error: messages.error ?? 'Couldn’t finish this action',
           run: action,
         });
+        resync = Boolean(result.error);
         if (result.error) {
           const optimisticIds = new Set(optimisticItemIds);
           const failedItemIds =
@@ -851,7 +846,7 @@ export function ApprovalsClient({
       } finally {
         for (const id of optimisticItemIds) inFlightItemIdsRef.current?.delete(id);
         clearBusy(optimisticItemIds);
-        router.refresh();
+        if (resync) router.refresh();
       }
     });
   }
@@ -951,7 +946,6 @@ export function ApprovalsClient({
             run={run}
             selectedIds={selectedIds}
             timezone={resolvedTimezone}
-            taskCategoriesEnabled={taskCategoriesEnabled}
             visibleSuggestions={visibleSuggestions}
             onPreview={(bundle, item) => {
               previewTriggerRef.current =
@@ -1228,7 +1222,6 @@ function ApprovalListBody({
   run,
   selectedIds,
   timezone,
-  taskCategoriesEnabled,
   visibleSuggestions,
   onPreview,
   onSelectedChange,
@@ -1249,7 +1242,6 @@ function ApprovalListBody({
   run: ApprovalAction;
   selectedIds: Set<string>;
   timezone: string;
-  taskCategoriesEnabled: boolean;
   visibleSuggestions: SuggestionBundle[];
   onPreview: (bundle: SuggestionBundle, item: SuggestionItem) => void;
   onSelectedChange: (itemId: string, checked: boolean) => void;
@@ -1326,7 +1318,6 @@ function ApprovalListBody({
               selectable={selectable}
               selectedIds={selectedIds}
               timezone={timezone}
-              taskCategoriesEnabled={taskCategoriesEnabled}
               onPreview={onPreview}
               onSelectedChange={onSelectedChange}
               onSelectedMany={onSelectedMany}
@@ -1571,7 +1562,6 @@ function ApprovalBundleRow({
   selectable,
   selectedIds,
   timezone,
-  taskCategoriesEnabled,
   onPreview,
   onSelectedChange,
   onSelectedMany,
@@ -1584,7 +1574,6 @@ function ApprovalBundleRow({
   selectable: boolean;
   selectedIds: Set<string>;
   timezone: string;
-  taskCategoriesEnabled: boolean;
   onPreview: (bundle: SuggestionBundle, item: SuggestionItem) => void;
   onSelectedChange: (itemId: string, checked: boolean) => void;
   onSelectedMany: (itemIds: string[], checked: boolean) => void;
@@ -1611,7 +1600,6 @@ function ApprovalBundleRow({
           selectable={selectable}
           selected={selectedIds.has(item.id)}
           timezone={timezone}
-          taskCategoriesEnabled={taskCategoriesEnabled}
           onPreview={() => {
             onPreview(bundle, item);
           }}
@@ -1682,7 +1670,6 @@ function ApprovalItemRow({
   selectable,
   selected,
   timezone,
-  taskCategoriesEnabled,
   onPreview,
   onSelectedChange,
 }: {
@@ -1695,7 +1682,6 @@ function ApprovalItemRow({
   selectable: boolean;
   selected: boolean;
   timezone: string;
-  taskCategoriesEnabled: boolean;
   onPreview: () => void;
   onSelectedChange: (checked: boolean) => void;
 }) {
@@ -1766,12 +1752,7 @@ function ApprovalItemRow({
               {context}
               {relationship ? ` · ${relationship.kind.replaceAll('_', ' ')}` : ''}
             </span>
-            <ApprovalRowMetadata
-              bundle={bundle}
-              item={item}
-              timezone={timezone}
-              taskCategoriesEnabled={taskCategoriesEnabled}
-            />
+            <ApprovalRowMetadata bundle={bundle} item={item} timezone={timezone} />
           </span>
         </CollectionRow.Subtitle>
         {item.status === 'failed' ? (
@@ -1925,12 +1906,10 @@ function ApprovalRowMetadata({
   bundle,
   item,
   timezone,
-  taskCategoriesEnabled,
 }: {
   bundle: SuggestionBundle;
   item: SuggestionItem;
   timezone: string;
-  taskCategoriesEnabled: boolean;
 }) {
   const { locale } = useRegionalFormat();
   if (relationshipEndpoints(item, bundle)) return null;
@@ -1963,7 +1942,7 @@ function ApprovalRowMetadata({
     })
     .slice(0, 3);
   const category =
-    taskCategoriesEnabled && item.targetKind === 'task'
+    item.targetKind === 'task'
       ? (payloadString(item.proposedPayload, 'taskCategory') as TaskCategory | null)
       : null;
   const projectName =

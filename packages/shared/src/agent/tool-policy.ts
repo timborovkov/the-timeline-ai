@@ -15,7 +15,7 @@ export function userApprovalForTools(tools: ToolSet): Record<string, 'user-appro
 
 export type AgentToolMode = 'full' | 'proposal_only' | 'read_only';
 
-type AgentToolCapability = 'read' | 'proposal' | 'mutation' | 'pin_read' | 'pin_mutation';
+export type AgentToolCapability = 'read' | 'proposal' | 'mutation' | 'pin_read' | 'pin_mutation';
 
 export interface CapabilityTool {
   capability: AgentToolCapability;

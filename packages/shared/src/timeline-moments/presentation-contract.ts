@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import { classifyCapturedEvent } from '#src/event-class.js';
+import { fenceExternalText } from '#src/llm/external-content.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
+import { stableStringify } from '#src/stable-stringify.js';
 import type { TimelineMoment, TimelineMomentEvent } from '#src/timeline-moments/index.js';
 
 /** A single chat message this long is worth a headline of its own. */
@@ -11,38 +13,144 @@ const LONG_CHAT_MESSAGE = 120;
 
 export const TIMELINE_MOMENT_PRESENTATION_PROMPT_VERSION = 'timeline_moment_presentation.v1';
 
+const PRESENTATION_TITLE_MAX = 120;
+const PRESENTATION_SUMMARY_MAX = 600;
+const PRESENTATION_PREVIEW_EVENT_IDS_MAX = 5;
+const PRESENTATION_TOPIC_LABEL_MAX = 40;
+const PRESENTATION_TOPIC_LABELS_MAX = 5;
+const PRESENTATION_IMPACT_KIND_MAX = 40;
+const PRESENTATION_IMPACT_LABEL_MAX = 120;
+const PRESENTATION_IMPACT_HINTS_MAX = 5;
+const PRESENTATION_SOURCE_EVENT_IDS_MAX = 10;
+const PRESENTATION_ARTIFACT_LABEL_MAX = 120;
+const PRESENTATION_LINK_RATIONALE_MAX = 400;
+const PRESENTATION_CROSS_SOURCE_LINKS_MAX = 5;
+
 export const timelineMomentPresentationSuggestionSchema = z.object({
-  title: z.string().trim().min(1).max(120),
-  summary: z.string().trim().min(1).max(600),
-  previewEventIds: z.array(z.string().trim().min(1)).min(1).max(5),
-  topicLabels: z.array(z.string().trim().min(1).max(40)).max(5).default([]),
+  title: z.string().trim().min(1).max(PRESENTATION_TITLE_MAX),
+  summary: z.string().trim().min(1).max(PRESENTATION_SUMMARY_MAX),
+  previewEventIds: z.array(z.string().trim().min(1)).min(1).max(PRESENTATION_PREVIEW_EVENT_IDS_MAX),
+  topicLabels: z
+    .array(z.string().trim().min(1).max(PRESENTATION_TOPIC_LABEL_MAX))
+    .max(PRESENTATION_TOPIC_LABELS_MAX)
+    .default([]),
   impactHints: z
     .array(
       z.object({
-        kind: z.string().trim().min(1).max(40),
-        label: z.string().trim().min(1).max(120),
+        kind: z.string().trim().min(1).max(PRESENTATION_IMPACT_KIND_MAX),
+        label: z.string().trim().min(1).max(PRESENTATION_IMPACT_LABEL_MAX),
         confidence: z.number().min(0).max(1),
-        sourceEventIds: z.array(z.string().trim().min(1)).min(1).max(10),
+        sourceEventIds: z
+          .array(z.string().trim().min(1))
+          .min(1)
+          .max(PRESENTATION_SOURCE_EVENT_IDS_MAX),
       }),
     )
-    .max(5)
+    .max(PRESENTATION_IMPACT_HINTS_MAX)
     .default([]),
   crossSourceLinks: z
     .array(
       z.object({
-        artifactLabel: z.string().trim().min(1).max(120),
+        artifactLabel: z.string().trim().min(1).max(PRESENTATION_ARTIFACT_LABEL_MAX),
         confidence: z.number().min(0).max(1),
-        sourceEventIds: z.array(z.string().trim().min(1)).min(1).max(10),
-        rationale: z.string().trim().min(1).max(400),
+        sourceEventIds: z
+          .array(z.string().trim().min(1))
+          .min(1)
+          .max(PRESENTATION_SOURCE_EVENT_IDS_MAX),
+        rationale: z.string().trim().min(1).max(PRESENTATION_LINK_RATIONALE_MAX),
       }),
     )
-    .max(5)
+    .max(PRESENTATION_CROSS_SOURCE_LINKS_MAX)
     .default([]),
 });
 
 export type TimelineMomentPresentationSuggestion = z.infer<
   typeof timelineMomentPresentationSuggestionSchema
 >;
+
+function clampTrimmedString(value: unknown, max: number): unknown {
+  if (typeof value !== 'string') return value;
+  // A cut inside an emoji leaves half a surrogate pair, which Postgres jsonb rejects.
+  return value
+    .trim()
+    .slice(0, max)
+    .replace(/[\uD800-\uDBFF]$/, '');
+}
+
+function clampTrimmedStringList(value: unknown, maxItems: number, maxLength?: number): unknown {
+  if (!Array.isArray(value)) return value;
+  return (value as unknown[])
+    .slice(0, maxItems)
+    .map((item) =>
+      maxLength === undefined
+        ? typeof item === 'string'
+          ? item.trim()
+          : item
+        : clampTrimmedString(item, maxLength),
+    );
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function normalizeImpactHint(value: unknown): unknown {
+  const row = asRecord(value);
+  if (!row) return value;
+  return {
+    ...row,
+    kind: clampTrimmedString(row.kind, PRESENTATION_IMPACT_KIND_MAX),
+    label: clampTrimmedString(row.label, PRESENTATION_IMPACT_LABEL_MAX),
+    sourceEventIds: clampTrimmedStringList(row.sourceEventIds, PRESENTATION_SOURCE_EVENT_IDS_MAX),
+  };
+}
+
+function normalizeCrossSourceLink(value: unknown): unknown {
+  const row = asRecord(value);
+  if (!row) return value;
+  return {
+    ...row,
+    artifactLabel: clampTrimmedString(row.artifactLabel, PRESENTATION_ARTIFACT_LABEL_MAX),
+    sourceEventIds: clampTrimmedStringList(row.sourceEventIds, PRESENTATION_SOURCE_EVENT_IDS_MAX),
+    rationale: clampTrimmedString(row.rationale, PRESENTATION_LINK_RATIONALE_MAX),
+  };
+}
+
+/**
+ * Clamp over-length strings and extra array items from model JSON so strict
+ * presentation schema limits do not fail an otherwise usable suggestion.
+ * Non-objects and mistyped fields are left unchanged for schema rejection.
+ */
+export function normalizeTimelineMomentPresentationOutput(value: unknown): unknown {
+  const row = asRecord(value);
+  if (!row) return value;
+  return {
+    ...row,
+    title: clampTrimmedString(row.title, PRESENTATION_TITLE_MAX),
+    summary: clampTrimmedString(row.summary, PRESENTATION_SUMMARY_MAX),
+    previewEventIds: clampTrimmedStringList(
+      row.previewEventIds,
+      PRESENTATION_PREVIEW_EVENT_IDS_MAX,
+    ),
+    topicLabels: clampTrimmedStringList(
+      row.topicLabels,
+      PRESENTATION_TOPIC_LABELS_MAX,
+      PRESENTATION_TOPIC_LABEL_MAX,
+    ),
+    impactHints: Array.isArray(row.impactHints)
+      ? (row.impactHints as unknown[])
+          .slice(0, PRESENTATION_IMPACT_HINTS_MAX)
+          .map(normalizeImpactHint)
+      : row.impactHints,
+    crossSourceLinks: Array.isArray(row.crossSourceLinks)
+      ? (row.crossSourceLinks as unknown[])
+          .slice(0, PRESENTATION_CROSS_SOURCE_LINKS_MAX)
+          .map(normalizeCrossSourceLink)
+      : row.crossSourceLinks,
+  };
+}
 
 export interface TimelineMomentPresentationCacheKey {
   teamId: string;
@@ -88,21 +196,6 @@ export type TimelineMomentPresentationResult =
       reason: string;
       cacheKey: TimelineMomentPresentationCacheKey;
     };
-
-function stableStringify(value: unknown): string {
-  return JSON.stringify(value, (_key, val: unknown) => {
-    if (val instanceof Date) return val.toISOString();
-    if (val && typeof val === 'object' && !Array.isArray(val)) {
-      const record = val as Record<string, unknown>;
-      return Object.fromEntries(
-        Object.keys(record)
-          .sort()
-          .map((key) => [key, record[key]]),
-      );
-    }
-    return val;
-  });
-}
 
 function fingerprint(value: unknown): string {
   return createHash('sha256').update(stableStringify(value)).digest('hex');
@@ -221,19 +314,8 @@ export function timelineMomentPresentationEligibility(
   return { eligible: reasons.length > 0, reasons };
 }
 
-function fenceAttr(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-function fenceExternalContent(text: string | null | undefined, event: TimelineMomentEvent): string {
-  const sanitized = (text ?? '').replace(/<\/?external_content[^>]*>/gi, '[fence-removed]');
-  return `<external_content source="${fenceAttr(event.source)}" event_id="${fenceAttr(
-    event.id,
-  )}">${sanitized}</external_content>`;
+function fenceEventText(text: string | null | undefined, event: TimelineMomentEvent): string {
+  return fenceExternalText(text, { source: event.source, eventId: event.id });
 }
 
 function eventPromptRows(moment: TimelineMoment): string {
@@ -248,8 +330,8 @@ function eventPromptRows(moment: TimelineMoment): string {
         `id: ${event.id}`,
         `source: ${event.source}`,
         `occurred_at: ${occurredAt}`,
-        `metadata: ${fenceExternalContent(metadata.slice(0, 1200), event)}`,
-        fenceExternalContent(event.contentText, event),
+        `metadata: ${fenceEventText(metadata.slice(0, 1200), event)}`,
+        fenceEventText(event.contentText, event),
       ].join('\n');
     })
     .join('\n\n');

@@ -10,7 +10,6 @@ import {
 } from '@timeline/db';
 import { type SQL, type SQLWrapper, and, asc, eq, isNull, isNotNull, sql } from 'drizzle-orm';
 
-import { getEnv } from '#src/env.js';
 import { UUID_RE } from '#src/identifiers.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
@@ -694,7 +693,6 @@ export async function undoTaskCategoryChange(
         };
       }
     }
-    if (enqueueInputHash) assertTaskCategoryAutomationAvailable('retry');
     const now = new Date();
     const [updated] = await tx
       .update(entities)
@@ -749,23 +747,6 @@ export async function undoTaskCategoryChange(
   return toObjectRow(result.row);
 }
 
-function assertTaskCategoryAutomationAvailable(
-  trigger: 'context_change' | 'retry' | 'backfill',
-): void {
-  const env = getEnv();
-  const enqueueEnabled =
-    trigger === 'backfill'
-      ? env.TASK_CATEGORY_BACKFILL_ENABLED
-      : env.TASK_CATEGORY_AUTO_ENQUEUE_ENABLED;
-  if (
-    !env.TASK_CATEGORY_CLASSIFICATION_ENABLED ||
-    !env.TASK_CATEGORY_WORKER_ENABLED ||
-    !enqueueEnabled
-  ) {
-    throw new Error('Automatic task categorization is unavailable');
-  }
-}
-
 async function transitionTaskCategoryToPending(
   db: Db,
   scope: TeamScopeCore,
@@ -775,7 +756,6 @@ async function transitionTaskCategoryToPending(
   trigger: 'context_change' | 'retry' | 'backfill',
 ): Promise<{ object: ObjectRow; inputHash: string }> {
   await scope.requireMembership();
-  assertTaskCategoryAutomationAvailable(trigger);
   if (!UUID_RE.test(taskId)) throw new Error('Invalid entity id');
   const result = await db.transaction(async (tx) => {
     const [task] = await tx

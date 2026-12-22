@@ -1,6 +1,5 @@
 import { Queue, type JobsOptions } from 'bullmq';
 
-import { getEnv } from '#src/env.js';
 import { driveExtractResumeJobIdentity } from '#src/integrations/google-drive-scheduling.js';
 import { defaultDigestWindow } from '#src/messaging/digest-window.js';
 import { tagOperatorJob } from '#src/platform-admin/runtime.js';
@@ -691,12 +690,24 @@ export interface DriveTransientExtractJobData {
   filename: string;
 }
 
-export type DocumentExtractJobData = DocumentVersionExtractJobData | DriveTransientExtractJobData;
+/** Writes the library summary for an already-chunked uploaded version. */
+export interface DocumentSummaryJobData {
+  kind: 'document_summary';
+  teamId: string;
+  documentVersionId: string;
+}
+
+export type DocumentExtractJobData =
+  DocumentVersionExtractJobData | DriveTransientExtractJobData | DocumentSummaryJobData;
 
 export function isDriveTransientExtractJob(
   data: DocumentExtractJobData,
 ): data is DriveTransientExtractJobData {
   return data.kind === 'drive_transient';
+}
+
+export function isDocumentSummaryJob(data: DocumentExtractJobData): data is DocumentSummaryJobData {
+  return data.kind === 'document_summary';
 }
 
 const DOCUMENT_EXTRACT_JOB_DEDUPE_STATES = new Set([
@@ -734,9 +745,11 @@ export async function enqueueDocumentExtractJob(data: DocumentExtractJobData): P
         data.fileId,
         data.extractId,
       ])
-    : data.correctionAttemptId
-      ? bullmqCustomJobId(['document-extract', 'correction', data.correctionAttemptId])
-      : undefined;
+    : isDocumentSummaryJob(data)
+      ? bullmqCustomJobId(['document-extract', 'summary', data.documentVersionId])
+      : data.correctionAttemptId
+        ? bullmqCustomJobId(['document-extract', 'correction', data.correctionAttemptId])
+        : undefined;
   if (jobId) {
     const existing = (await q.getJob(jobId)) as ExistingJobLike | null;
     if (existing) {
@@ -1339,14 +1352,6 @@ export async function enqueueTaskCategoryJob(
           data.afterTaskId ?? 'start',
         ])
       : bullmqCustomJobId(['task-category', data.teamId, data.taskId, data.inputHash]);
-  const env = getEnv();
-  const isBackfill = data.kind !== 'project_fanout' && data.trigger === 'backfill';
-  if (
-    !env.TASK_CATEGORY_CLASSIFICATION_ENABLED ||
-    (isBackfill ? !env.TASK_CATEGORY_BACKFILL_ENABLED : !env.TASK_CATEGORY_AUTO_ENQUEUE_ENABLED)
-  ) {
-    return { enqueued: false, jobId };
-  }
   const q = getTaskCategoryQueue();
   const existing = (await q.getJob(jobId)) as ExistingJobLike | null;
   if (existing) {

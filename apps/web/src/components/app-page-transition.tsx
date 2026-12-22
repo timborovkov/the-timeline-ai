@@ -3,6 +3,8 @@
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, type ReactNode } from 'react';
 
+import { NavigationPendingProvider } from '@/components/navigation-pending';
+
 /** Preserve page state and scroll ownership while softening route replacement. */
 export function AppPageTransition({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -28,7 +30,7 @@ export function AppPageTransition({ children }: { children: ReactNode }) {
       }
       className="app-page-container mx-auto w-full min-w-0 max-w-6xl"
     >
-      {children}
+      <NavigationPendingProvider>{children}</NavigationPendingProvider>
     </div>
   );
 }

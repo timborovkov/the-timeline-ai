@@ -26,6 +26,7 @@ import {
   recordBillingPlan,
 } from '#src/billing/plan-history.js';
 import { handlePolarWebhookEvent } from '#src/billing/polar-webhook.js';
+import { buildBillingPresentation } from '#src/billing/presentation.js';
 import { createFakeBillingProvider } from '#src/billing/provider.js';
 import { expireStaleBillingReservations } from '#src/billing/reservations.js';
 import {
@@ -4913,4 +4914,105 @@ it('reads a settlement currency from its admission terms, not its stored provide
   expect(
     (await scope.getDashboard({ canManageBilling: true })).presentation?.charges.amounts,
   ).toMatchObject({ currency: 'EUR', totalCents: 300 });
+});
+
+async function seedRecordedChargesTeam(): Promise<ReturnType<typeof createBillingScope>> {
+  vi.setSystemTime(new Date('2026-11-24T12:00:00Z'));
+  const scope = createBillingScope({
+    db,
+    teamId: TEAM_ID,
+    userId: USER_ID,
+    ensureMember: () => Promise.resolve('owner'),
+  });
+  await scope.getAccount();
+  await db
+    .update(teamBillingAccounts)
+    .set({
+      planId: 'team',
+      billingState: 'team_active',
+      includedDiscountRemainingCents: 4500,
+      periodStartedAt: new Date('2026-11-20T00:00:00Z'),
+      periodEndsAt: new Date('2026-12-20T00:00:00Z'),
+      spendCapCents: 10000,
+    })
+    .where(eq(teamBillingAccounts.teamId, TEAM_ID));
+  const settlement = (operationId: string, metadata: Record<string, unknown>, billable = true) => ({
+    teamId: TEAM_ID,
+    operationId,
+    kind: 'settlement' as const,
+    meterId: 'ai' as const,
+    nativeUnits: '100',
+    customerChargeCents: 100,
+    billable,
+    metadata: { usage_at: '2026-11-23T12:00:00Z', ...metadata },
+  });
+  await db.insert(billingUsageLedger).values([
+    settlement('counted', { discount_cents: 1500, invoice_cents: 500 }),
+    // A string flag is not the boolean the presentation skips on, so it still counts.
+    settlement('string-comped-flag', {
+      presentation_comped: 'true',
+      discount_cents: 0,
+      invoice_cents: 100,
+    }),
+    settlement('null-chargeable-flag', {
+      presentation_chargeable: null,
+      discount_cents: 0,
+      invoice_cents: 200,
+    }),
+    // Skipped rows carry amounts that would make the period unavailable if they were read.
+    settlement('not-billable', { discount_cents: 0, invoice_cents: -1 }, false),
+    settlement('comped', { presentation_comped: true, discount_cents: 0, invoice_cents: -1 }),
+    settlement('not-chargeable', {
+      presentation_chargeable: false,
+      discount_cents: 0,
+      invoice_cents: -1,
+    }),
+  ]);
+  return scope;
+}
+
+it('sums recorded charges exactly as the presentation does over every settlement row', async () => {
+  const scope = await seedRecordedChargesTeam();
+  const dashboard = await scope.getDashboard({ canManageBilling: true });
+  const allRows = await db
+    .select()
+    .from(billingUsageLedger)
+    .where(and(eq(billingUsageLedger.teamId, TEAM_ID), eq(billingUsageLedger.kind, 'settlement')));
+  const account = await scope.getAccount();
+  const fromAllRows = buildBillingPresentation({
+    account,
+    meters: dashboard.meters,
+    meteredSpendCents: dashboard.meteredSpendCents,
+    activeMembers: dashboard.activeMemberCount,
+    shadowBilling: dashboard.account.shadowBilling,
+    settlements: allRows,
+    now: new Date(),
+  });
+  expect(dashboard.presentation?.charges).toEqual(fromAllRows.charges);
+  expect(dashboard.presentation?.charges.amounts).toMatchObject({
+    currency: 'EUR',
+    creditAppliedCents: 1500,
+    totalCents: 800,
+  });
+});
+
+it('gives the app shell every dashboard field except recorded charges', async () => {
+  const scope = await seedRecordedChargesTeam();
+  const full = await scope.getDashboard({ canManageBilling: true });
+  const summary = await scope.getDashboardSummary({ canManageBilling: true });
+  if (!full.presentation) throw new Error('Expected a billing presentation');
+  const { charges, ...presentationWithoutCharges } = full.presentation;
+  expect(charges.status).toBe('available');
+  expect(summary).toEqual({ ...full, presentation: presentationWithoutCharges });
+  expect(summary.sidebar.detailLabel).toBe(`${formatCustomerDollars(4500)} credit remaining`);
+
+  const member = createBillingScope({
+    db,
+    teamId: TEAM_ID,
+    userId: USER_ID,
+    ensureMember: () => Promise.resolve('member'),
+  });
+  expect(await member.getDashboardSummary({ canManageBilling: true })).toEqual(
+    await member.getDashboard({ canManageBilling: true }),
+  );
 });

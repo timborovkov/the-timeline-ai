@@ -108,7 +108,6 @@ export default async function CalendarPage({ searchParams }: PageProps) {
         <ApprovalsClient
           suggestions={calendarSuggestions}
           allowBulkAccept={false}
-          taskCategoriesEnabled={getEnv().TASK_CATEGORY_UI_ENABLED}
           timezone={settings.defaultTimezone}
           folded={{
             title: 'Calendar approvals',

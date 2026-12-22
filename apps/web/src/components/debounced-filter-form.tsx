@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef } from 'react';
 import type { ReactNode, SyntheticEvent } from 'react';
 
+import { useNavigationTransition } from '@/components/navigation-pending';
+
 const FILTER_DEBOUNCE_MS = 300;
 
 interface Props {
@@ -33,6 +35,7 @@ export function DebouncedFilterForm({
   id,
 }: Props) {
   const router = useRouter();
+  const startNavigation = useNavigationTransition();
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const navigate = useCallback(
@@ -46,9 +49,11 @@ export function DebouncedFilterForm({
       }
       const query = params.toString();
       const href = query ? `${basePath}?${query}` : basePath;
-      router.replace(href, { scroll: false });
+      startNavigation(() => {
+        router.replace(href, { scroll: false });
+      });
     },
-    [basePath, preservedParams, router],
+    [basePath, preservedParams, router, startNavigation],
   );
 
   const scheduleNavigation = useCallback(

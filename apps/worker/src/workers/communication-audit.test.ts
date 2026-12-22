@@ -1,90 +1,17 @@
 import { requireValue } from '@timeline/shared/evals/benchmark';
 import { attachUniqueHubsToBundles, qualifyWorkspaceHubs } from '@timeline/shared/suggestions';
 import { expect, test } from 'bun:test';
+import type { z } from 'zod';
 
 import {
-  validateCommunicationCoverage,
-  communicationCoverageSchema,
-  communicationCoverageQuotes,
-  resolveCommunicationCitation,
   communicationDraftAccountingErrors,
-  referenceCommunicationCoverageQuotes,
   communicationGroundingDegradations,
   markUnverifiedGrounding,
-  type CommunicationCoverage,
 } from '#src/workers/communication-audit.js';
+import { suggestionExtractionSchema } from '#src/workers/suggestions/schemas.js';
+import { auditCommunicationDrafts } from '#src/workers/suggestions/stages/audit.js';
 const event = '11111111-1111-4111-8111-111111111111';
-const quote = 'Please prepare the release checklist.';
-const coverage: CommunicationCoverage = [
-  {
-    kind: 'task',
-    disposition: 'proposed',
-    evidence: [{ rawEventId: event, quote }],
-    proposalIds: ['task'],
-    existingIds: [],
-    reason: 'Explicit request.',
-  },
-];
 const bundles = [{ items: [{ auditId: 'task', proposedPayload: {} }] }];
-const args = {
-  coverage,
-  bundles,
-  packet: quote,
-  sources: [{ id: event, text: quote }],
-  existingIds: [],
-};
-test('coverage requires actual visible source evidence and matching proposals', () => {
-  expect(() => {
-    validateCommunicationCoverage(args);
-  }).not.toThrow();
-  for (const patch of [
-    { packet: '' },
-    { sources: [] },
-    { bundles: [] },
-    { bundles: [...bundles, ...bundles] },
-  ])
-    expect(() => {
-      validateCommunicationCoverage({ ...args, ...patch });
-    }).toThrow();
-});
-test('no action must explain itself without referring to proposals', () => {
-  expect(() => {
-    validateCommunicationCoverage({
-      ...args,
-      bundles: [],
-      coverage: [
-        {
-          ...requireValue(coverage[0]),
-          disposition: 'no_action',
-          proposalIds: [],
-          reason: 'Hypothetical request only.',
-        },
-      ],
-    });
-  }).not.toThrow();
-  expect(() => {
-    validateCommunicationCoverage({
-      ...args,
-      coverage: [{ ...requireValue(coverage[0]), disposition: 'no_action' }],
-    });
-  }).toThrow();
-});
-test('existing disposition cannot reference an unavailable record', () => {
-  expect(() => {
-    validateCommunicationCoverage({
-      ...args,
-      bundles: [],
-      coverage: [
-        {
-          ...requireValue(coverage[0]),
-          disposition: 'existing',
-          proposalIds: [],
-          existingIds: [event],
-        },
-      ],
-    });
-  }).toThrow();
-});
 test('checked field or item removal is reported for review', () => {
   const original = [
     { items: [{ auditId: 'task', proposedPayload: { status: 'done', assigneeUserId: null } }] },
@@ -92,136 +19,6 @@ test('checked field or item removal is reported for review', () => {
   expect(communicationGroundingDegradations(original, original)).toEqual([]);
   expect(communicationGroundingDegradations(original, bundles)).not.toEqual([]);
   expect(communicationGroundingDegradations(original, [])).not.toEqual([]);
-});
-
-test('no-action may preserve a known object but cannot invent one', () => {
-  const preserved = {
-    ...args,
-    bundles: [],
-    existingIds: [event],
-    coverage: [
-      {
-        ...requireValue(coverage[0]),
-        disposition: 'no_action' as const,
-        proposalIds: [],
-        existingIds: [event],
-      },
-    ],
-  };
-  expect(() => {
-    validateCommunicationCoverage(preserved);
-  }).not.toThrow();
-  expect(() => {
-    validateCommunicationCoverage({ ...preserved, existingIds: [] });
-  }).toThrow();
-});
-
-test('coverage quote choices contain only literal visible source excerpts', () => {
-  const text = 'Credentials arrived. We have resumed working on Publish integration guide.';
-  const choices = communicationCoverageQuotes({
-    sources: [{ id: event, text }],
-    packet: text,
-    draftQuotes: ['Credentials arrived.', 'Product approved the guide.'],
-  });
-  expect(choices).toContain(text);
-  expect(choices).toContain('Credentials arrived.');
-  expect(choices).not.toContain('Product approved the guide.');
-  expect(choices.every((choice) => text.includes(choice))).toBe(true);
-  expect(new Set(choices).size).toBe(choices.length);
-  expect(
-    communicationCoverageQuotes({
-      sources: [{ id: event, text }],
-      packet: 'Credentials arrived.',
-      draftQuotes: [],
-    }),
-  ).toEqual(['Credentials arrived.']);
-  expect(
-    communicationCoverageQuotes({ sources: [{ id: event, text }], packet: '', draftQuotes: [] }),
-  ).toEqual([]);
-});
-
-test('long source excerpt choices stay bounded and exclude truncated evidence', () => {
-  const first = 'a'.repeat(1200);
-  const hidden = 'Private evidence beyond the packet.';
-  const choices = communicationCoverageQuotes({
-    sources: [{ id: event, text: first + '\n' + hidden }],
-    packet: first,
-    draftQuotes: [hidden],
-  });
-  expect(choices.length).toBeGreaterThan(0);
-  expect(choices.every((choice) => choice.length <= 1000 && first.includes(choice))).toBe(true);
-});
-
-test('audit references normalize only valid literals in coverage and grounding', () => {
-  const input = {
-    bundles: [
-      {
-        items: [
-          {
-            grounding: [{ rawEventId: event, quote }],
-            coverage: { evidence: [{ rawEventId: event, quote }] },
-          },
-        ],
-      },
-    ],
-    coverage: [{ evidence: [{ quote: 'fabricated' }] }],
-    pendingAmendments: [{ coverage: { evidence: [{ quote: 'quote-0' }] } }],
-    rejectedAmendments: [{ coverage: { evidence: [{ rawEventId: event, quote }] } }],
-  };
-  const normalized = referenceCommunicationCoverageQuotes(input, [quote]);
-  expect(normalized).toEqual({
-    bundles: [
-      {
-        items: [
-          {
-            grounding: [{ citation: { rawEventId: event, quote: 'quote-0' } }],
-            coverage: { evidence: [{ rawEventId: event, quote: 'quote-0' }] },
-          },
-        ],
-      },
-    ],
-    coverage: [{ evidence: [{ quote: 'fabricated' }] }],
-    pendingAmendments: [{ coverage: { evidence: [{ quote: 'quote-0' }] } }],
-    rejectedAmendments: [{ coverage: { evidence: [{ rawEventId: event, quote: 'quote-0' }] } }],
-  });
-  expect(input.bundles[0]?.items[0]?.coverage.evidence[0]?.quote).toBe(quote);
-  expect(referenceCommunicationCoverageQuotes(normalized, [quote])).toEqual(normalized);
-});
-
-test('quote references remain idempotent when source text resembles a reference', () => {
-  const quotes = ['Publish the guide.', 'quote-0', 'quote-1'];
-  const input = { coverage: [{ evidence: [{ quote: 'quote-0' }] }] };
-  const once = referenceCommunicationCoverageQuotes(input, quotes);
-  expect(once).toEqual(input);
-  expect(referenceCommunicationCoverageQuotes(once, quotes)).toEqual(input);
-});
-
-test('quote references resolve only to sources that actually contain them', () => {
-  const other = '22222222-2222-4222-8222-222222222222';
-  const quotes = {
-    'quote-0': 'Please prepare the checklist.',
-    'quote-1': 'Cancel the checklist.',
-    'quote-2': 'Shared context.',
-  };
-  const sources = [
-    { id: event, text: 'Please prepare the checklist. Shared context.' },
-    { id: other, text: 'Cancel the checklist. Shared context.' },
-  ];
-  const resolve = (rawEventId: string, quote: string) =>
-    resolveCommunicationCitation({ rawEventId, quote }, quotes, sources);
-  expect(resolve(event, 'quote-0')).toEqual({ rawEventId: event, quote: quotes['quote-0'] });
-  expect(resolve(other, 'quote-1')).toEqual({ rawEventId: other, quote: quotes['quote-1'] });
-  // A uniquely located quote rebinds to the source that contains it.
-  expect(resolve(event, 'quote-1')).toEqual({ rawEventId: other, quote: quotes['quote-1'] });
-  for (const id of [event, other])
-    expect(resolve(id, 'quote-2')).toEqual({ rawEventId: id, quote: quotes['quote-2'] });
-  expect(() => resolve(event, 'quote-99')).toThrow('unavailable quote');
-  expect(() => resolve(event, 'toString')).toThrow('unavailable quote');
-  expect(() =>
-    resolveCommunicationCitation({ rawEventId: event, quote: 'quote-0' }, quotes, [
-      { id: other, text: 'Unrelated.' },
-    ]),
-  ).toThrow('different source');
 });
 
 test('draft accounting requires explicit retention or rejection without conflating work', () => {
@@ -261,22 +58,6 @@ test('draft accounting requires explicit retention or rejection without conflati
   expect(check([retained], [], [draft, { id: 'draft-0-1', item }]).length).toBeGreaterThan(0);
 });
 
-test('ambiguous draft fragments cannot replace their complete source clauses', () => {
-  const text =
-    'For our client Cedar, we are planning a Patient Portal project. Link Patient Portal to Cedar.';
-  const choices = communicationCoverageQuotes({
-    sources: [{ id: event, text }],
-    packet: text,
-    draftQuotes: ['Cedar', 'Patient Portal', 'our client Cedar'],
-  });
-  expect(choices).not.toContain('Cedar');
-  expect(choices).not.toContain('Patient Portal');
-  expect(choices).toContain('our client Cedar');
-  expect(choices).toContain('For our client Cedar, we are planning a Patient Portal project.');
-  expect(choices).toContain('Link Patient Portal to Cedar.');
-  expect(choices).toContain(text);
-});
-
 test('generated vendor relationships preserve the audited task identity', () => {
   const before = [
     {
@@ -302,38 +83,6 @@ test('generated vendor relationships preserve the audited task identity', () => 
   expect(after[0]?.items[0]?.auditId).toBe('checked-task');
   expect(after[0]?.items[1]?.auditId).toBeUndefined();
   expect(communicationGroundingDegradations(before, after)).toEqual([]);
-});
-
-test('short literal acknowledgments can receive no-action coverage', () => {
-  for (const text of ['ok', '👍', 'k']) {
-    const sources = [{ id: event, text }];
-    expect(communicationCoverageQuotes({ sources, packet: text, draftQuotes: [] })).toEqual([text]);
-    const shortCoverage = communicationCoverageSchema.parse([
-      {
-        ...coverage[0],
-        disposition: 'no_action',
-        proposalIds: [],
-        evidence: [{ rawEventId: event, quote: text }],
-      },
-    ]);
-    expect(() => {
-      validateCommunicationCoverage({
-        ...args,
-        coverage: shortCoverage,
-        bundles: [],
-        sources,
-        packet: text,
-      });
-    }).not.toThrow();
-    expect(communicationCoverageQuotes({ sources, packet: '', draftQuotes: [] })).toEqual([]);
-  }
-  expect(
-    communicationCoverageQuotes({
-      sources: [{ id: event, text: ' ' }],
-      packet: ' ',
-      draftQuotes: [],
-    }),
-  ).toEqual([]);
 });
 
 test('create-to-update resolution drops only an unsupported new-task default', () => {
@@ -365,7 +114,7 @@ test('create-to-update resolution drops only an unsupported new-task default', (
           items: [
             {
               ...requireValue(requireValue(before[0]).items[0]),
-              grounding: [{ field: 'status', value: 'todo' }],
+              grounding: [{ field: 'status' }],
             },
           ],
         },
@@ -526,4 +275,67 @@ test('a retained update that loses its rename or stage is marked, and the note s
   expect(bundle?.confidence).toBe('low');
   expect(bundle?.reason).toContain('stage and name for “Acme renewal”');
   expect(bundle?.reason.length).toBeLessThanOrEqual(1_000);
+});
+
+test('the check can cite only rows the evidence pack holds', async () => {
+  const packed = '11111111-1111-4111-8111-111111111111';
+  const omitted = '22222222-2222-4222-8222-222222222222';
+  const at = new Date('2026-06-02T09:00:00Z');
+  let accepts: ((rawEventId: string) => boolean) | undefined;
+  await auditCommunicationDrafts(
+    ((request: { schema: z.ZodType }) => {
+      const answer = (rawEventId: string) => ({
+        bundles: [],
+        coverage: [
+          {
+            kind: 'other',
+            disposition: 'no_action',
+            existingIds: [],
+            reason: 'Nothing to do.',
+            evidence: [{ rawEventId, quote: 'Thread message' }],
+          },
+        ],
+        pendingAmendments: [],
+      });
+      accepts = (id) => request.schema.safeParse(answer(id)).success;
+      return Promise.resolve({ object: answer(packed) });
+    }) as unknown as Parameters<typeof auditCommunicationDrafts>[0],
+    {
+      row: { id: packed, occurredAt: at },
+      text: 'Thread message one.',
+      profile: { humanCommunication: true },
+      modelId: 'test',
+      prompt: `row_id=${packed} Thread message one. row_id=${omitted} Thread message two.`,
+      drafts: [],
+      amendmentCandidates: [],
+      objects: { matchingEntityRows: [] },
+      pack: { packSources: [{ rawEventId: packed, contentText: 'Thread message one.' }] },
+      planning: { hubRows: [], pendingTaskRows: [], pendingCalendarRows: [], calendarRows: [] },
+    } as unknown as Parameters<typeof auditCommunicationDrafts>[1],
+  );
+  expect(accepts?.(packed)).toBe(true);
+  expect(accepts?.(omitted)).toBe(false);
+});
+
+test('an unaudited draft can cite only the pack rows it was given', () => {
+  const schema = suggestionExtractionSchema([event]);
+  const draft = (rawEventId: string) => ({
+    bundles: [
+      {
+        title: 'Renewal',
+        confidence: 'high',
+        items: [
+          {
+            operation: 'create',
+            targetKind: 'task',
+            title: 'Send the quote',
+            proposedPayload: { canonicalName: 'Send the quote' },
+            evidenceRawEventIds: [rawEventId],
+          },
+        ],
+      },
+    ],
+  });
+  expect(schema.safeParse(draft(event)).success).toBe(true);
+  expect(schema.safeParse(draft('22222222-2222-4222-8222-222222222222')).success).toBe(false);
 });

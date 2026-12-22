@@ -496,6 +496,12 @@
       "import": "./dist/suggestions/index.js",
       "default": "./dist/suggestions/index.js"
     },
+    "./suggestions/kinds": {
+      "types": "./src/suggestions/kinds/index.ts",
+      "development": "./src/suggestions/kinds/index.ts",
+      "import": "./dist/suggestions/kinds/index.js",
+      "default": "./dist/suggestions/kinds/index.js"
+    },
     "./suggestions/status": {
       "types": "./src/suggestions/status.ts",
       "development": "./src/suggestions/status.ts",

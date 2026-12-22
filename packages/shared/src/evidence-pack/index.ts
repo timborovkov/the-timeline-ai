@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { fenceExternalContent } from '#src/agent/external-content.js';
+import { fenceExternalContent } from '#src/llm/external-content.js';
 import { recordFromUnknown } from '#src/objects/row.js';
 import type { SourceRef, VisibilityEnvelope } from '#src/reconciliation/core.js';
 import { suggestionDedupeKey } from '#src/suggestions/dedupe-key.js';
@@ -67,8 +67,18 @@ export interface EvidenceRelationshipSignal {
   authoritative?: boolean;
 }
 
+/** The document chunk a row quotes; its raw event is the document's lifecycle event. */
+export interface EvidencePackDocumentChunk {
+  documentId: string;
+  documentVersionId: string;
+  chunkId: string;
+}
+
 export interface EvidencePackItem {
+  /** The id a consumer cites: the raw event id, or the chunk id for a document chunk row. */
+  id: string;
   rawEventId: string;
+  document?: EvidencePackDocumentChunk;
   surfaceKey: string;
   surface: string;
   source: string;
@@ -113,6 +123,11 @@ export interface BuildEvidencePackInput {
   anchorRawEventIds: string[];
   coreRawEventIds?: string[];
   semanticRawEventIds?: string[];
+  /**
+   * Text that is not an event of its own, such as an uploaded document chunk. Each chunk
+   * replaces the text row of the core event that carries it and inherits its visibility.
+   */
+  documentChunks?: (EvidencePackDocumentChunk & { rawEventId: string; text: string })[];
 }
 
 export class EvidencePackError extends Error {
@@ -330,6 +345,8 @@ function fingerprintFor(pack: Omit<EvidencePack, 'fingerprint'>): string {
     purpose: pack.purpose,
     audience: pack.audience,
     items: pack.items.map((item) => ({
+      id: item.id === item.rawEventId ? undefined : item.id,
+      document: item.document,
       rawEventId: item.rawEventId,
       role: item.role,
       surfaceKey: item.surfaceKey,
@@ -385,6 +402,13 @@ export async function buildEvidencePack(
       'required evidence anchors are missing or inaccessible',
     );
   }
+  const chunksByEvent = new Map<string, NonNullable<BuildEvidencePackInput['documentChunks']>>();
+  for (const chunk of input.documentChunks ?? []) {
+    if (!coreEventById.has(chunk.rawEventId) || !chunk.text.trim()) {
+      throw new EvidencePackError('missing_anchor', 'document chunk evidence has no core carrier');
+    }
+    chunksByEvent.set(chunk.rawEventId, [...(chunksByEvent.get(chunk.rawEventId) ?? []), chunk]);
+  }
 
   const clusterDiscovery = await scope.timeline.listEvidencePackArtifactClusters(
     coreIds,
@@ -437,9 +461,13 @@ export async function buildEvidencePack(
   const excludedByVisibility = hydratedSupportingEvents.length - supportingEvents.length;
   const coreSet = new Set(coreIds);
   const anchorSet = new Set(anchors);
+  const coreRowCount = coreEvents.reduce(
+    (count, event) => count + (chunksByEvent.get(event.id)?.length ?? 1),
+    0,
+  );
   const maxCoreChars = Math.max(
     200,
-    Math.floor((policy.maxEstimatedTokens * 4) / Math.max(coreEvents.length, 1)),
+    Math.floor((policy.maxEstimatedTokens * 4) / Math.max(coreRowCount, 1)),
   );
   const events = [...coreEvents, ...supportingEvents].filter(
     (event, index, all) => all.findIndex((candidate) => candidate.id === event.id) === index,
@@ -450,54 +478,66 @@ export async function buildEvidencePack(
   ).length;
   const rawItems = events.flatMap((event) => {
     const core = coreSet.has(event.id);
-    const originalContent = event.contentText?.trim() ?? '';
-    if (!originalContent) return [];
-    const maxChars = core ? Math.min(4_000, maxCoreChars) : 1_000;
-    const contentText = originalContent.slice(0, maxChars);
-    const relationshipSignals: EvidenceRelationshipSignal[] = core
-      ? [
-          anchorSet.has(event.id)
-            ? { kind: 'anchor', strength: 'hard' }
-            : { kind: 'conversation_core', strength: 'hard' },
-          ...(semanticSet.has(event.id)
-            ? [{ kind: 'semantic_retrieval' as const, strength: 'semantic' as const }]
-            : []),
-        ]
-      : canonicalRelationshipSignals(relatedSignals.get(event.id) ?? []);
-    const truncated = contentText.length < originalContent.length;
-    return [
-      {
-        rawEventId: event.id,
-        surfaceKey: evidenceSurfaceKey(event.source, event.sourceMetadata),
-        surface: evidenceSurface(event.source, event.sourceMetadata),
-        source: event.source,
-        role: core ? ('core' as const) : ('supporting' as const),
-        contentText,
-        contentFingerprint: suggestionDedupeKey({
-          contentText: originalContent,
-          occurredAt: event.occurredAt.toISOString(),
-        }),
-        occurredAt: event.occurredAt,
-        authorUserId: event.authorUserId,
-        sourceMetadata: event.sourceMetadata,
-        relationshipSignals,
-        sourceRefs: [{ source: event.source, rawEventId: event.id }],
-        rank: 0,
-        rankReasons: core
-          ? ['protected_core']
-          : [
-              relationshipSignals.some((signal) => signal.kind === 'work_reference')
-                ? 'explicit_work_reference'
-                : 'direct_artifact_relationship',
-              ...(relationshipSignals.some((signal) => signal.authoritative)
-                ? ['authoritative_source']
-                : []),
-            ],
-        visibility: evidenceVisibility(event),
-        truncated,
-        truncationReason: truncated ? 'content_limit' : null,
-      } satisfies EvidencePackItem,
-    ];
+    const chunks = core ? chunksByEvent.get(event.id) : undefined;
+    const rows = chunks
+      ? chunks.map(({ rawEventId: _carrier, text, ...document }) => ({
+          id: document.chunkId,
+          text,
+          document,
+        }))
+      : [{ id: event.id, text: event.contentText ?? '', document: undefined }];
+    return rows.flatMap((row) => {
+      const originalContent = row.text.trim();
+      if (!originalContent) return [];
+      const maxChars = core ? Math.min(4_000, maxCoreChars) : 1_000;
+      const contentText = originalContent.slice(0, maxChars);
+      const relationshipSignals: EvidenceRelationshipSignal[] = core
+        ? [
+            anchorSet.has(event.id)
+              ? { kind: 'anchor', strength: 'hard' }
+              : { kind: 'conversation_core', strength: 'hard' },
+            ...(semanticSet.has(event.id)
+              ? [{ kind: 'semantic_retrieval' as const, strength: 'semantic' as const }]
+              : []),
+          ]
+        : canonicalRelationshipSignals(relatedSignals.get(event.id) ?? []);
+      const truncated = contentText.length < originalContent.length;
+      return [
+        {
+          id: row.id,
+          rawEventId: event.id,
+          ...(row.document ? { document: row.document } : {}),
+          surfaceKey: evidenceSurfaceKey(event.source, event.sourceMetadata),
+          surface: evidenceSurface(event.source, event.sourceMetadata),
+          source: event.source,
+          role: core ? ('core' as const) : ('supporting' as const),
+          contentText,
+          contentFingerprint: suggestionDedupeKey({
+            contentText: originalContent,
+            occurredAt: event.occurredAt.toISOString(),
+          }),
+          occurredAt: event.occurredAt,
+          authorUserId: event.authorUserId,
+          sourceMetadata: event.sourceMetadata,
+          relationshipSignals,
+          sourceRefs: [{ source: event.source, rawEventId: event.id }],
+          rank: 0,
+          rankReasons: core
+            ? ['protected_core']
+            : [
+                relationshipSignals.some((signal) => signal.kind === 'work_reference')
+                  ? 'explicit_work_reference'
+                  : 'direct_artifact_relationship',
+                ...(relationshipSignals.some((signal) => signal.authoritative)
+                  ? ['authoritative_source']
+                  : []),
+              ],
+          visibility: evidenceVisibility(event),
+          truncated,
+          truncationReason: truncated ? 'content_limit' : null,
+        } satisfies EvidencePackItem,
+      ];
+    });
   });
 
   const coreItems = rawItems.filter((item) => item.role === 'core');
