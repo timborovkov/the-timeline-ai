@@ -43,4 +43,17 @@ describe('DailyUsageChart', () => {
     expect(rows).toHaveLength(4);
     expect(rows[1]?.textContent).toContain('1,200');
   });
+
+  it('uses one number style along an axis that passes ten thousand', () => {
+    render(
+      <DailyUsageChart
+        usage={{
+          ...usage,
+          series: { ...usage.series, recall_minutes: [0, 0, 0], accepted_sources: [18_000, 0, 0] },
+        }}
+      />,
+    );
+    expect(screen.getByText('5K')).toBeTruthy();
+    expect(screen.getByText('20K')).toBeTruthy();
+  });
 });

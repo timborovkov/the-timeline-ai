@@ -32,9 +32,10 @@ function axisTicks(meter: DailyUsageMeter, max: number): number[] {
   return Array.from({ length: Math.ceil(max / step) + 1 }, (_, index) => index * step);
 }
 
-function axisLabel(meter: DailyUsageMeter, value: number, locale: string): string {
+/** `top` picks one notation for the whole axis. */
+function axisLabel(meter: DailyUsageMeter, value: number, top: number, locale: string): string {
   return formatDisplayNumber(value, locale, {
-    ...(value >= 10_000 ? { notation: 'compact' } : {}),
+    ...(top >= 10_000 ? { notation: 'compact' } : {}),
     ...(meter === 'ai'
       ? {
           style: 'currency',
@@ -131,7 +132,7 @@ function DailyBars({
             className="col-start-1 row-start-1 -translate-y-1/2 self-start leading-4"
             style={{ marginTop: `${(1 - tick / top) * 11}rem` }}
           >
-            {axisLabel(meter, tick, locale)}
+            {axisLabel(meter, tick, top, locale)}
           </span>
         ))}
       </div>
