@@ -8,6 +8,7 @@ import {
   timelineMomentPresentationEligibility,
   buildTimelineMomentPresentationPrompt,
   timelineMomentPresentationSuggestionSchema,
+  normalizeTimelineMomentPresentationOutput,
   isWeakGeneratedTitle,
   type TimelineMomentPresentationResult,
 } from '#src/timeline-moments/presentation-contract.js';
@@ -42,6 +43,7 @@ export async function generateTimelineMomentPresentation(
     {
       stage: 'moment.presentation',
       schema: timelineMomentPresentationSuggestionSchema,
+      normalizeOutput: normalizeTimelineMomentPresentationOutput,
       instructions: prompt.instructions,
       model,
     },
