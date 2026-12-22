@@ -69,7 +69,12 @@ export type TimelineMomentPresentationSuggestion = z.infer<
 >;
 
 function clampTrimmedString(value: unknown, max: number): unknown {
-  return typeof value === 'string' ? value.trim().slice(0, max) : value;
+  if (typeof value !== 'string') return value;
+  // A cut inside an emoji leaves half a surrogate pair, which Postgres jsonb rejects.
+  return value
+    .trim()
+    .slice(0, max)
+    .replace(/[\uD800-\uDBFF]$/, '');
 }
 
 function clampTrimmedStringList(value: unknown, maxItems: number, maxLength?: number): unknown {

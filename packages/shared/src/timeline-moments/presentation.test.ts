@@ -638,6 +638,17 @@ describe('timeline moment AI presentation', () => {
     expect(generated.suggestion.impactHints).toHaveLength(5);
   });
 
+  it('drops an emoji that the length limit would cut in half', () => {
+    const parsed = timelineMomentPresentationSuggestionSchema.parse(
+      normalizeTimelineMomentPresentationOutput({
+        title: `${'t'.repeat(119)}🚀 launch`,
+        summary: 'The team confirmed the launch.',
+        previewEventIds: ['message-a'],
+      }),
+    );
+    expect(parsed.title).toBe('t'.repeat(119));
+  });
+
   it('clamps over-length presentation JSON on the json_object fallback path', async () => {
     const raw = overLengthPresentationOutput();
     let calls = 0;
