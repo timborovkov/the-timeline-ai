@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import { RegionalDate } from '@/components/regional-date';
 import { RegionalNumber } from '@/components/regional-number';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
+import { PUBLIC_PRICING } from '@/lib/public-pricing';
 import {
   formatDisplayCurrency,
   formatDisplayNumber,
@@ -160,8 +161,9 @@ function IncludedUsageSummary({ summary }: { summary: BillingPresentation }) {
           {isTeam
             ? `Each paid seat contributes ${formatDisplayCurrency(TEAM_MONTHLY_USAGE_PER_SEAT_CENTS, 'USD', locale, true)} in monthly usage at internal rates.`
             : `Free includes ${formatDisplayCurrency(usage.totalCents, 'USD', locale, true)} in monthly usage at internal rates.`}{' '}
-          AI uses four times reported model cost. Timeline’s meeting bot uses three cents per
-          minute. Background analysis uses the same allowance.
+          AI uses {PUBLIC_PRICING.aiCostMultiplierWord} reported model cost. Timeline’s meeting bot
+          uses {PUBLIC_PRICING.meetingBotPerMinuteWords} per minute. Background analysis uses the
+          same allowance.
         </p>
       </details>
     </section>

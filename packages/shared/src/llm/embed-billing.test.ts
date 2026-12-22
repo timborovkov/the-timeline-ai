@@ -181,7 +181,7 @@ describe('embedding billing operation ids', () => {
       userId: USER_ID,
       ensureMember: () => Promise.resolve('owner'),
     });
-    const used = FREE_AI_NATIVE_LIMIT - 0.6;
+    const used = FREE_AI_NATIVE_LIMIT - 0.3;
     await billing.settle({
       operationId: 'prior-usage',
       meterId: 'ai',
