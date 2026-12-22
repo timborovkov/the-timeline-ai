@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { isBillingAdmissionError } from '#src/billing/errors.js';
 import { chatStructured } from '#src/llm/chat.js';
+import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
 import {
   digestCalendarHref,
@@ -233,6 +234,7 @@ async function activityGroup(input: {
   try {
     const { object } = await chatStructured({
       stage: 'update_report.story',
+      model: TIMELINE_MODELS.extraction.id,
       schema: storySchema,
       instructions: [
         'Write a compact work briefing from the numbered timeline evidence records.',

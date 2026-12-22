@@ -124,6 +124,7 @@ describe('chatStructured', () => {
     await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: z.object({ ok: z.boolean() }),
         prompt: 'bulk',
         maxOutputTokens: 12_000,
@@ -146,6 +147,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: z.object({ name: z.string(), type: z.string() }),
         prompt: 'extract',
       },
@@ -165,6 +167,7 @@ describe('chatStructured', () => {
         schema: z.object({ headline: z.string(), tags: z.array(z.string()) }),
         prompt: 'summarize',
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
       },
       { model: makeMockModel('{"headline":"Shipped\\u0000 release","tags":["a\\u0000b"]}') },
     );
@@ -200,6 +203,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: z.object({ ok: z.boolean() }),
         prompt: 'p',
         abortSignal: controller.signal,
@@ -215,6 +219,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: The CedarAI team has a meeting scheduled for Monday.',
@@ -252,6 +257,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Cameron Vale shared a Google Drive folder for Remy.',
@@ -296,6 +302,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: z.object({
           summary: z.string(),
           action_items: z.array(
@@ -325,6 +332,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: z.object({ choice: z.number().int() }),
         prompt: 'Pick the candidate that refers to the same real-world entity.',
         normalizeOutput: normalizeExtractionModelOutput,
@@ -340,6 +348,7 @@ describe('chatStructured', () => {
       chatStructured(
         {
           stage: 'test.call',
+          model: TIMELINE_MODELS.extraction.id,
           schema: z.object({ choice: z.number().int().min(-1).max(1) }),
           prompt: 'Pick the candidate that refers to the same real-world entity.',
           normalizeOutput: normalizeExtractionModelOutput,
@@ -406,6 +415,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Cameron Vale shared a Google Drive folder for CedarAI.',
@@ -543,6 +553,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Acme is evaluating Timeline for Q4.',
@@ -648,6 +659,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -700,7 +712,12 @@ describe('chatStructured', () => {
     };
 
     const result = await chatStructured(
-      { schema: z.object({ headline: z.string() }), prompt: 'summarize', stage: 'test.call' },
+      {
+        schema: z.object({ headline: z.string() }),
+        prompt: 'summarize',
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
+      },
       { fetch: fetchStub },
     );
 
@@ -725,6 +742,7 @@ describe('chatStructured', () => {
       chatStructured(
         {
           stage: 'test.call',
+          model: TIMELINE_MODELS.extraction.id,
           schema: extractionResultSchema,
           normalizeOutput: normalizeExtractionModelOutput,
           prompt: 'Extract facts from: Acme is evaluating Timeline for Q4.',
@@ -789,6 +807,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Acme is evaluating Timeline for Q4.',
@@ -847,6 +866,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -901,6 +921,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -955,6 +976,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -1020,6 +1042,7 @@ describe('chatStructured', () => {
       chatStructured(
         {
           stage: 'test.call',
+          model: TIMELINE_MODELS.extraction.id,
           schema: extractionResultSchema,
           normalizeOutput: normalizeExtractionModelOutput,
           prompt: 'Extract facts from: Heading out for lunch.',
@@ -1087,6 +1110,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         reasoningEffort: 'low',
         normalizeOutput: normalizeExtractionModelOutput,
@@ -1181,6 +1205,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -1277,6 +1302,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -1386,6 +1412,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -1471,6 +1498,7 @@ describe('chatStructured', () => {
     const result = await chatStructured(
       {
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -1531,6 +1559,7 @@ describe('chatStructured', () => {
       chatStructured(
         {
           stage: 'test.call',
+          model: TIMELINE_MODELS.extraction.id,
           schema: extractionResultSchema,
           normalizeOutput: normalizeExtractionModelOutput,
           prompt: 'Extract facts from: Heading out for lunch.',
@@ -1572,6 +1601,7 @@ describe('chatStructured', () => {
 
       const result = await chatStructured({
         stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         instructions: EXTRACTION_SYSTEM_PROMPT,
@@ -1595,7 +1625,12 @@ describe('chatStructured', () => {
     delete process.env.OPENROUTER_API_KEY;
     resetEnvForTests();
     await expect(
-      chatStructured({ stage: 'test.call', schema: z.object({ k: z.number() }), prompt: 'p' }),
+      chatStructured({
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
+        schema: z.object({ k: z.number() }),
+        prompt: 'p',
+      }),
     ).rejects.toMatchObject({
       name: 'TimelineAiError',
       timelineAi: true,

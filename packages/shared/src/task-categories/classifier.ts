@@ -2,6 +2,7 @@ import { chatStructured } from '#src/llm/chat.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { normalizeTaskCategoryModelJson } from '#src/task-categories/model-output.js';
 import {
+  TASK_CATEGORY_BATCH_LIMIT,
   TASK_CATEGORY_SYSTEM_PROMPT,
   taskCategoryClassificationSchema,
   taskCategoryBatchClassificationSchema,
@@ -46,7 +47,11 @@ export async function classifyTaskCategories(
   } = {},
 ): Promise<TaskCategoryBatchPrediction[]> {
   if (items.length === 0) return [];
-  if (items.length > 25) throw new Error('Task category batches are limited to 25 tasks');
+  if (items.length > TASK_CATEGORY_BATCH_LIMIT) {
+    throw new Error(
+      `Task category batches are limited to ${String(TASK_CATEGORY_BATCH_LIMIT)} tasks`,
+    );
+  }
   const keys = new Set<string>();
   for (const item of items) {
     if (!item.key || item.key.length > 100 || keys.has(item.key)) {

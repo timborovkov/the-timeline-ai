@@ -75,7 +75,7 @@ describe('reconciliation planner', () => {
     ): Promise<ChatStructuredResult<TSchema>> =>
       Promise.resolve({
         object: input.schema.parse(object),
-        model: input.model ?? 'test-model',
+        model: input.model,
       });
 
     await expect(

@@ -23,6 +23,7 @@ import { isBillingAdmissionError, isExpectedBillingAdmissionFailure } from '#src
 import { effectiveBillingPlanId } from '#src/billing/operator.js';
 import { NIL_UUID } from '#src/identifiers.js';
 import { chatStructured } from '#src/llm/chat.js';
+import { TIMELINE_MODELS } from '#src/llm/models.js';
 import type { AiStage } from '#src/llm/stage.js';
 import { childLogger } from '#src/logger.js';
 import {
@@ -290,6 +291,7 @@ async function requestStructuredDigest(
 ): Promise<DigestText> {
   const result = await chatStructured({
     stage,
+    model: TIMELINE_MODELS.extraction.id,
     schema: scheduled ? scheduledDigestSummarySchema : digestSummarySchema,
     instructions: systemPrompt,
     prompt,

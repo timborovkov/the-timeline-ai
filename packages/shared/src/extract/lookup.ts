@@ -6,6 +6,7 @@ import { normalizeExtractionModelOutput } from '#src/extract/model-output.js';
 import { normalizeObjectName } from '#src/extract/noise.js';
 import type { EntityMention, ExtractedEntityType } from '#src/extract/schema.js';
 import { chatStructured, type ChatDeps } from '#src/llm/chat.js';
+import { TIMELINE_MODELS } from '#src/llm/models.js';
 
 /** A Drizzle transaction or Db — both expose the query surface we need. */
 type _TxArg = Parameters<Db['transaction']>[0] extends (tx: infer T) => unknown ? T : never;
@@ -86,6 +87,7 @@ Pick the candidate that refers to the same real-world entity. Return its index, 
   const { object } = await chatStructured(
     {
       stage: 'extract.mention_lookup',
+      model: TIMELINE_MODELS.extraction.id,
       schema: disambiguationSchema,
       normalizeOutput: normalizeExtractionModelOutput,
       prompt,

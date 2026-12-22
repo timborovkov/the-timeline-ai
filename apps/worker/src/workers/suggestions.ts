@@ -435,6 +435,18 @@ function makeModelVersion(modelId: string): string {
   return `${modelId}@${SUGGESTION_CODE_VERSION}`;
 }
 
+/**
+ * Events and conversation reviews run on the suggestions model. Documents and
+ * cleanup repairs stay on extraction: their stored model version decides
+ * reprocessing, so moving them would rerun every document and repair.
+ */
+function suggestionModelId(io: SuggestionWorkerIO, path: 'events' | 'documents' | 'cleanup') {
+  return (
+    io.modelId ??
+    (path === 'events' ? llm.TIMELINE_MODELS.suggestions.id : llm.TIMELINE_MODELS.extraction.id)
+  );
+}
+
 function truncate(s: string, max: number): string {
   return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
 }
@@ -1633,12 +1645,10 @@ export async function processSuggestionJob(
   }
 
   const env = (io.getEnv ?? getEnv)();
-  const modelId = io.modelId ?? llm.TIMELINE_MODELS.suggestions.id;
+  const modelId = suggestionModelId(io, 'events');
   const modelVersion = makeModelVersion(modelId);
   const effectiveIo: SuggestionWorkerIO = {
     ...io,
-    // Evidence checks and person repair read io.modelId; keep them on the suggestion model.
-    modelId,
     taskCategoryClassificationEnabled: env.TASK_CATEGORY_CLASSIFICATION_ENABLED,
     evidencePackMode: env.CROSS_SOURCE_EVIDENCE_MODE,
     communicationPackModes: {
@@ -1652,7 +1662,7 @@ export async function processSuggestionJob(
     if (!env.OPENROUTER_API_KEY) {
       throw new UnrecoverableError('suggestions: OPENROUTER_API_KEY not configured');
     }
-    await processConversationReviewJob(deps, data, { ...effectiveIo, modelId }, modelVersion);
+    await processConversationReviewJob(deps, data, effectiveIo, modelId);
     return;
   }
 
@@ -2232,6 +2242,7 @@ async function supportedClaimQuotes(
   claims: EvidenceClaim[],
   instructions: string,
   io: SuggestionWorkerIO,
+  modelId: string,
 ) {
   const accepted = new Map<number, string>();
   // Bound the input even when an enforced evidence pack has multiple citations per item.
@@ -2245,7 +2256,7 @@ async function supportedClaimQuotes(
     }));
     const result = await (io.reviewProposalEvidence ?? io.chatStructured ?? llm.chatStructured)({
       stage: 'suggestion.evidence_review',
-      model: io.modelId ?? llm.TIMELINE_MODELS.extraction.id,
+      model: modelId,
       schema: supportedClaimsSchema,
       maxOutputTokens: 3000,
       instructions:
@@ -2266,6 +2277,7 @@ async function supportedRepairRelationships(
   candidates: RepairRelationshipCandidate[],
   object: CleanupObjectRow,
   io: SuggestionWorkerIO,
+  modelId: string,
 ) {
   const names = objectNamesForRepair(object);
   const claims = candidates.flatMap((candidate) => {
@@ -2296,6 +2308,7 @@ async function supportedRepairRelationships(
     claims,
     'Verify a meaningful affirmative relationship between these specific records. Resolve names in context. An item title can establish the relationship when it identifies who the work is for. A calendar month that matches a company name, co-attachment to a fact, or an explicit denial is insufficient. The passage must identify both endpoints.',
     io,
+    modelId,
   );
   const supported = new Map<string, RepairRelationshipCandidate>();
   for (const [index, quote] of quotes) {
@@ -2331,6 +2344,7 @@ async function repairPersonCandidates(
   rows: CleanupObjectRow[],
   evidence: { rawEventId: string; text: string }[],
   io: SuggestionWorkerIO,
+  modelId: string,
 ): Promise<RepairPersonCandidate[]> {
   const anchorNames = objectNamesForRepair(repairObject);
   const sources = repairEvidencePassages(evidence, anchorNames);
@@ -2338,7 +2352,7 @@ async function repairPersonCandidates(
 
   const result = await (io.chatStructured ?? llm.chatStructured)({
     stage: 'suggestion.repair_people',
-    model: io.modelId ?? llm.TIMELINE_MODELS.extraction.id,
+    model: modelId,
     schema: z.object({
       people: z
         .array(
@@ -2883,6 +2897,7 @@ async function qualifyPersonAndProjectCreates(
   pack: evidencePacks.EvidencePack | null,
   findByName: ReturnType<typeof withTeam>['objects']['findActiveObjectsByNameOrAlias'],
   io: SuggestionWorkerIO,
+  modelId: string,
 ) {
   const identities = new Map<string, Awaited<ReturnType<typeof findByName>>>();
   async function uniqueObject(type: 'person' | 'project', name: string) {
@@ -2971,6 +2986,7 @@ async function qualifyPersonAndProjectCreates(
     claims,
     'Decide whether the source identifies the proposed record in its claimed role. When registeredNames are supplied, the worker has already verified that each is a unique existing alias for this record. Use that identity mapping to interpret the passage. A registered nickname or initials acting as the responsible lead can identify that person without the source spelling out their full name. Still reject incidental file mentions or a passage using the spelling for a different referent. For a new person require an identifiable human in context, such as a named contact, participant or author. For a project require a concrete initiative the team is delivering or tracking. A file title, inventory entry or document about an initiative is insufficient by itself. Apostrophe and dash typography may differ between the proposed name and source. Return the original source punctuation in the quote. Capitalization alone supplies no identity.',
     io,
+    modelId,
   );
   for (const bundle of bundles) {
     bundle.items = bundle.items.filter((item) => {
@@ -3692,7 +3708,7 @@ async function processObjectCleanupJob(
           ...(cursor ? { cursor } : {}),
           examined,
           status: page.length < 25 ? 'completed' : 'paused',
-          metadata: { batchSize: 25, model: io.modelId ?? llm.TIMELINE_MODELS.extraction.id },
+          metadata: { batchSize: 25, model: suggestionModelId(io, 'cleanup') },
         });
       } catch (error) {
         await checkpoint({
@@ -3723,6 +3739,7 @@ async function createObjectCleanupSuggestionsForTeam(
   opts: { triggeredBy: string; objectId?: string; preferRepairSubject?: boolean },
   io: SuggestionWorkerIO = {},
 ): Promise<void> {
+  const modelId = suggestionModelId(io, 'cleanup');
   if (opts.objectId) {
     const [repairTarget] = await db
       .select({
@@ -4091,7 +4108,12 @@ async function createObjectCleanupSuggestionsForTeam(
               !relationshipDedupe.keys.has(relatedRelationshipKey(repairObjectId, candidate.id)),
           )
         : [];
-      for (const candidate of await supportedRepairRelationships(candidates, repairObject, io)) {
+      for (const candidate of await supportedRepairRelationships(
+        candidates,
+        repairObject,
+        io,
+        modelId,
+      )) {
         const relationshipKey = relatedRelationshipKey(repairObjectId, candidate.id);
         if (relationshipDedupe.keys.has(relationshipKey)) continue;
         const objectIds = [repairObjectId, candidate.id].sort();
@@ -4156,6 +4178,7 @@ async function createObjectCleanupSuggestionsForTeam(
         rows,
         repairEvidence,
         io,
+        modelId,
       )) {
         const relationshipKey = createdPersonRelationshipKey(
           candidate.canonicalName,
@@ -4238,7 +4261,6 @@ async function createObjectCleanupSuggestionsForTeam(
         .limit(1);
       if (!anchor?.contentText || anchor.source === 'document' || anchor.source === 'integration')
         continue;
-      const modelId = io.modelId ?? llm.TIMELINE_MODELS.extraction.id;
       await runSuggestionExtraction(
         { db },
         {
@@ -4286,7 +4308,7 @@ async function processDocumentSuggestions(
     return;
   const chunks = await scope.documents.listDocumentVersionChunks(version.id);
   if (!chunks.length) return;
-  const modelId = io.modelId ?? llm.TIMELINE_MODELS.extraction.id;
+  const modelId = suggestionModelId(io, 'documents');
   // Re-extraction replaces immutable chunk rows even when the uploaded version
   // stays the same. A completed run only covers that exact chunk generation.
   const chunkGeneration = suggestions.suggestionDedupeKey(chunks.map((chunk) => chunk.id).sort());
@@ -5693,6 +5715,7 @@ async function runSuggestionExtraction(
       evidencePackEnforced ? evidencePack : null,
       scope.objects.findActiveObjectsByNameOrAlias,
       io,
+      modelId,
     );
     if (!args.document && !args.repairObjectId && !args.conversation && !evidencePackEnforced)
       collapseRepeatedEventCreates(modelBundles, text);
@@ -6370,8 +6393,9 @@ async function processConversationReviewJob(
   deps: SuggestionWorkerDeps,
   data: queue.SuggestionConversationReviewJobData,
   io: SuggestionWorkerIO,
-  modelVersion: string,
+  modelId: string,
 ): Promise<void> {
+  const modelVersion = makeModelVersion(modelId);
   const rows = await deps.db
     .select({ review: conversationReviews, last: rawEvents })
     .from(conversationReviews)
@@ -6411,7 +6435,7 @@ async function processConversationReviewJob(
     return;
   }
   if (identity.source === 'email') {
-    await processEmailThreadPages(deps, { review, last, identity, io, modelVersion });
+    await processEmailThreadPages(deps, { review, last, identity, io, modelId });
     return;
   }
   const window = await conversationReview.buildConversationEvidenceWindow(deps.db, {
@@ -6467,7 +6491,7 @@ async function processConversationReviewJob(
     anchor,
     teamId: review.teamId,
     modelVersion,
-    modelId: io.modelId ?? llm.TIMELINE_MODELS.extraction.id,
+    modelId,
     io,
     conversation: {
       reviewId: review.id,
@@ -6490,6 +6514,11 @@ async function processConversationReviewJob(
   );
 }
 
+// Each page is up to a conversation window of emails and several model calls.
+// A long thread continues in a follow-up job from the review checkpoint, so one
+// job's run time and spend stay bounded while every email is still reviewed.
+const EMAIL_THREAD_PAGES_PER_JOB = 4;
+
 async function processEmailThreadPages(
   deps: SuggestionWorkerDeps,
   args: {
@@ -6497,10 +6526,11 @@ async function processEmailThreadPages(
     last: typeof rawEvents.$inferSelect;
     identity: conversationReview.ConversationIdentity;
     io: SuggestionWorkerIO;
-    modelVersion: string;
+    modelId: string;
   },
 ): Promise<void> {
-  const { review, last, identity, io, modelVersion } = args;
+  const { review, last, identity, io, modelId } = args;
+  const modelVersion = makeModelVersion(modelId);
   let sourceRefs: reconciliation.SourceRef[] = [];
   const metadata = recordFromUnknown(review.metadata);
   let hasProposal =
@@ -6515,6 +6545,7 @@ async function processEmailThreadPages(
   ) =>
     event.occurredAt > anchor.occurredAt ||
     (event.occurredAt.getTime() === anchor.occurredAt.getTime() && event.id > anchor.id);
+  let pagesReviewed = 0;
   while (await isConversationReviewCurrent(deps.db, review.id, last.id, review.quietUntil)) {
     let pending = await conversationReview.listEmailThreadEvents(deps.db, {
       ...thread,
@@ -6527,6 +6558,15 @@ async function processEmailThreadPages(
       });
       return;
     }
+    if (pagesReviewed >= EMAIL_THREAD_PAGES_PER_JOB) {
+      const checkpoint = pending[0]?.id ?? last.id;
+      await (io.enqueueSuggestionJob ?? queue.enqueueSuggestionJob)(
+        { scope: 'conversation_review', conversationReviewId: review.id, teamId: review.teamId },
+        { jobIdSuffix: `${review.quietUntil.toISOString()}:email-page:${checkpoint}` },
+      );
+      return;
+    }
+    pagesReviewed++;
     if (!threadChronology) {
       threadChronology = [];
       let after: RawEventRow | undefined;
@@ -6596,7 +6636,7 @@ async function processEmailThreadPages(
           anchor,
           teamId: review.teamId,
           modelVersion,
-          modelId: io.modelId ?? llm.TIMELINE_MODELS.extraction.id,
+          modelId,
           io,
           conversation: {
             reviewId: review.id,
