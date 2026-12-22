@@ -86,7 +86,6 @@ export function ObjectPeekPanel({
   columns,
   members,
   projects,
-  taskCategoriesEnabled,
   primaryProject,
   closeHref,
   objectHref,
@@ -105,7 +104,6 @@ export function ObjectPeekPanel({
   columns: string[];
   members: TaskMemberOption[];
   projects: TaskMemberOption[];
-  taskCategoriesEnabled: boolean;
   primaryProject: objects.TaskPrimaryProjectRow | null;
   closeHref: string;
   objectHref: string;
@@ -251,7 +249,6 @@ export function ObjectPeekPanel({
             onProjectChange={onProjectChange}
             onProjectChangeCommitted={onProjectChangeCommitted}
             onProjectChangeReverted={onProjectChangeReverted}
-            taskCategoriesEnabled={taskCategoriesEnabled}
           />
         }
 
@@ -299,7 +296,6 @@ function TaskDetailMetadata({
   onProjectChange,
   onProjectChangeCommitted,
   onProjectChangeReverted,
-  taskCategoriesEnabled,
 }: {
   saving: string | null;
   task: objects.ObjectRow;
@@ -312,7 +308,6 @@ function TaskDetailMetadata({
   onProjectChange: (project: { id: string; label: string } | null) => void;
   onProjectChangeCommitted: () => void;
   onProjectChangeReverted: () => void;
-  taskCategoriesEnabled: boolean;
 }) {
   return (
     <div className="space-y-1 px-5 py-5">
@@ -382,7 +377,7 @@ function TaskDetailMetadata({
           />
         </DetailField>
       ) : null}
-      {task.type === 'task' && taskCategoriesEnabled ? (
+      {task.type === 'task' ? (
         <DetailField label="Category">
           <TaskCategorySelect
             taskId={task.id}

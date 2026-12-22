@@ -1,4 +1,3 @@
-import { getEnv } from '@timeline/shared/env';
 import type { withTeam } from '@timeline/shared/team-scope';
 import type { Metadata } from 'next';
 import { z } from 'zod';
@@ -246,7 +245,6 @@ export default async function ApprovalsPage({ searchParams }: PageProps) {
             status={status}
             guided={guidedApprovals}
             timezone={calendarSettings.defaultTimezone}
-            taskCategoriesEnabled={getEnv().TASK_CATEGORY_UI_ENABLED}
             emptyState={EMPTY_STATES[status]}
           />
         </PendingRegion>

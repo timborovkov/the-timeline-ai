@@ -64,8 +64,6 @@ await vi.mock(
   () => import('#src/monitoring.js'),
 );
 
-const { resetEnvForTests } = await import('@timeline/shared/env');
-
 const { processTaskCategoryJob, startTaskCategoryWorker } =
   await import('#src/workers/taskCategory.js');
 
@@ -89,39 +87,14 @@ describe('task category worker', () => {
     });
   });
 
-  it('does not register a queue consumer while classification or worker consumption is disabled', () => {
-    process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED = 'false';
-    process.env.TASK_CATEGORY_WORKER_ENABLED = 'false';
-    delete process.env.TASK_CATEGORY_DISABLED;
-    resetEnvForTests();
-
-    expect(startTaskCategoryWorker({ db: {} as never })).toBeNull();
-    expect(fakes.worker).not.toHaveBeenCalled();
-  });
-
-  it('registers a consumer by default and stays stopped when the kill switch is on', () => {
-    delete process.env.TASK_CATEGORY_DISABLED;
-    delete process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED;
-    delete process.env.TASK_CATEGORY_WORKER_ENABLED;
-    resetEnvForTests();
-
+  it('registers a queue consumer', () => {
     expect(startTaskCategoryWorker({ db: {} as never })).not.toBeNull();
-    expect(fakes.worker).toHaveBeenCalledOnce();
-
-    process.env.TASK_CATEGORY_DISABLED = 'true';
-    process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED = 'true';
-    process.env.TASK_CATEGORY_WORKER_ENABLED = 'true';
-    resetEnvForTests();
-
-    expect(startTaskCategoryWorker({ db: {} as never })).toBeNull();
     expect(fakes.worker).toHaveBeenCalledOnce();
   });
 
   it('skips rows that are no longer pending', async () => {
     fakes.getInput.mockResolvedValue(null);
-    await expect(
-      processTaskCategoryJob({ db: {} as never }, JOB, { enabled: true }),
-    ).resolves.toEqual({
+    await expect(processTaskCategoryJob({ db: {} as never }, JOB)).resolves.toEqual({
       status: 'skipped',
       reason: 'not_pending',
     });
@@ -136,7 +109,7 @@ describe('task category worker', () => {
       inputHash: 'hash-2',
     });
     await expect(
-      processTaskCategoryJob({ db: {} as never }, JOB, { classify, enabled: true }),
+      processTaskCategoryJob({ db: {} as never }, JOB, { classify }),
     ).resolves.toMatchObject({ reason: 'stale_job' });
 
     fakes.getInput.mockResolvedValue({
@@ -148,9 +121,9 @@ describe('task category worker', () => {
       packet: { title: 'Build API in new context' },
       inputHash: 'hash-new-context',
     });
-    await expect(
-      processTaskCategoryJob({ db: {} as never }, JOB, { classify, enabled: true }),
-    ).resolves.toEqual({ status: 'refreshed_packet' });
+    await expect(processTaskCategoryJob({ db: {} as never }, JOB, { classify })).resolves.toEqual({
+      status: 'refreshed_packet',
+    });
     expect(fakes.refreshRequest).toHaveBeenCalledWith('task-1', 'hash-1');
     expect(fakes.enqueue).toHaveBeenCalledWith({
       teamId: 'team-1',
@@ -179,7 +152,7 @@ describe('task category worker', () => {
     fakes.apply.mockResolvedValue('applied');
 
     await expect(
-      processTaskCategoryJob({ db: {} as never }, JOB, { classify, enabled: true }),
+      processTaskCategoryJob({ db: {} as never }, JOB, { classify }),
     ).resolves.toMatchObject({ status: 'applied' });
     expect(classify).toHaveBeenCalledWith({ title: 'Build API' });
     expect(fakes.enqueue).not.toHaveBeenCalled();
@@ -193,9 +166,10 @@ describe('task category worker', () => {
     });
     fakes.refreshRequest.mockResolvedValue(null);
 
-    await expect(
-      processTaskCategoryJob({ db: {} as never }, JOB, { enabled: true }),
-    ).resolves.toEqual({ status: 'skipped', reason: 'stale_job' });
+    await expect(processTaskCategoryJob({ db: {} as never }, JOB)).resolves.toEqual({
+      status: 'skipped',
+      reason: 'stale_job',
+    });
     expect(fakes.enqueue).not.toHaveBeenCalled();
   });
 
@@ -216,7 +190,6 @@ describe('task category worker', () => {
     await expect(
       processTaskCategoryJob({ db: {} as never }, JOB, {
         classify,
-        enabled: true,
         now: () => times.shift() ?? 125,
       }),
     ).resolves.toMatchObject({ status: 'applied' });
@@ -243,9 +216,7 @@ describe('task category worker', () => {
       afterTaskId: 'task-500',
     };
 
-    await expect(
-      processTaskCategoryJob({ db: {} as never }, fanout, { enabled: true }),
-    ).resolves.toEqual({
+    await expect(processTaskCategoryJob({ db: {} as never }, fanout)).resolves.toEqual({
       status: 'fanout',
       count: 1,
     });
@@ -282,7 +253,6 @@ describe('task category worker', () => {
     await processTaskCategoryJob({ db: {} as never }, JOB, {
       acquireTeamPermit,
       classify,
-      enabled: true,
     });
     expect(acquireTeamPermit).toHaveBeenCalledWith('team-1');
     expect(acquireTeamPermit.mock.invocationCallOrder[0]).toBeLessThan(
@@ -302,7 +272,6 @@ describe('task category worker', () => {
       processTaskCategoryJob({ db: {} as never }, JOB, {
         acquireTeamPermit: vi.fn().mockResolvedValue(12_345),
         classify,
-        enabled: true,
       }),
     ).resolves.toEqual({ status: 'rate_limited', retryAfterMs: 12_345 });
     expect(classify).not.toHaveBeenCalled();

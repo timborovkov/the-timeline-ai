@@ -262,7 +262,6 @@ interface Props {
   suggestions: SuggestionBundle[];
   nextCursor?: string | null;
   status?: 'pending' | 'failed' | 'resolved' | 'all';
-  taskCategoriesEnabled?: boolean;
   allowBulkAccept?: boolean;
   allowBulkReject?: boolean;
   timezone?: string;
@@ -725,7 +724,6 @@ export function ApprovalsClient({
   projectId,
   decisionOnly,
   status = 'pending',
-  taskCategoriesEnabled = true,
   allowBulkAccept = true,
   allowBulkReject = true,
   timezone,
@@ -955,7 +953,6 @@ export function ApprovalsClient({
             run={run}
             selectedIds={selectedIds}
             timezone={resolvedTimezone}
-            taskCategoriesEnabled={taskCategoriesEnabled}
             visibleSuggestions={visibleSuggestions}
             onPreview={(bundle, item) => {
               previewTriggerRef.current =
@@ -1232,7 +1229,6 @@ function ApprovalListBody({
   run,
   selectedIds,
   timezone,
-  taskCategoriesEnabled,
   visibleSuggestions,
   onPreview,
   onSelectedChange,
@@ -1253,7 +1249,6 @@ function ApprovalListBody({
   run: ApprovalAction;
   selectedIds: Set<string>;
   timezone: string;
-  taskCategoriesEnabled: boolean;
   visibleSuggestions: SuggestionBundle[];
   onPreview: (bundle: SuggestionBundle, item: SuggestionItem) => void;
   onSelectedChange: (itemId: string, checked: boolean) => void;
@@ -1330,7 +1325,6 @@ function ApprovalListBody({
               selectable={selectable}
               selectedIds={selectedIds}
               timezone={timezone}
-              taskCategoriesEnabled={taskCategoriesEnabled}
               onPreview={onPreview}
               onSelectedChange={onSelectedChange}
               onSelectedMany={onSelectedMany}
@@ -1575,7 +1569,6 @@ function ApprovalBundleRow({
   selectable,
   selectedIds,
   timezone,
-  taskCategoriesEnabled,
   onPreview,
   onSelectedChange,
   onSelectedMany,
@@ -1588,7 +1581,6 @@ function ApprovalBundleRow({
   selectable: boolean;
   selectedIds: Set<string>;
   timezone: string;
-  taskCategoriesEnabled: boolean;
   onPreview: (bundle: SuggestionBundle, item: SuggestionItem) => void;
   onSelectedChange: (itemId: string, checked: boolean) => void;
   onSelectedMany: (itemIds: string[], checked: boolean) => void;
@@ -1615,7 +1607,6 @@ function ApprovalBundleRow({
           selectable={selectable}
           selected={selectedIds.has(item.id)}
           timezone={timezone}
-          taskCategoriesEnabled={taskCategoriesEnabled}
           onPreview={() => {
             onPreview(bundle, item);
           }}
@@ -1686,7 +1677,6 @@ function ApprovalItemRow({
   selectable,
   selected,
   timezone,
-  taskCategoriesEnabled,
   onPreview,
   onSelectedChange,
 }: {
@@ -1699,7 +1689,6 @@ function ApprovalItemRow({
   selectable: boolean;
   selected: boolean;
   timezone: string;
-  taskCategoriesEnabled: boolean;
   onPreview: () => void;
   onSelectedChange: (checked: boolean) => void;
 }) {
@@ -1770,12 +1759,7 @@ function ApprovalItemRow({
               {context}
               {relationship ? ` · ${relationship.kind.replaceAll('_', ' ')}` : ''}
             </span>
-            <ApprovalRowMetadata
-              bundle={bundle}
-              item={item}
-              timezone={timezone}
-              taskCategoriesEnabled={taskCategoriesEnabled}
-            />
+            <ApprovalRowMetadata bundle={bundle} item={item} timezone={timezone} />
           </span>
         </CollectionRow.Subtitle>
         {item.status === 'failed' ? (
@@ -1929,12 +1913,10 @@ function ApprovalRowMetadata({
   bundle,
   item,
   timezone,
-  taskCategoriesEnabled,
 }: {
   bundle: SuggestionBundle;
   item: SuggestionItem;
   timezone: string;
-  taskCategoriesEnabled: boolean;
 }) {
   const { locale } = useRegionalFormat();
   if (relationshipEndpoints(item, bundle)) return null;
@@ -1967,7 +1949,7 @@ function ApprovalRowMetadata({
     })
     .slice(0, 3);
   const category =
-    taskCategoriesEnabled && item.targetKind === 'task'
+    item.targetKind === 'task'
       ? (payloadString(item.proposedPayload, 'taskCategory') as TaskCategory | null)
       : null;
   const projectName =

@@ -25,7 +25,6 @@ export function ObjectIndexPeek({
   primaryProject,
   closeHref,
   returnTo,
-  taskCategoriesEnabled,
 }: {
   detail: ObjectDetail;
   pinned: boolean;
@@ -35,7 +34,6 @@ export function ObjectIndexPeek({
   primaryProject: TaskPrimaryProjectRow | null;
   closeHref: string;
   returnTo: string;
-  taskCategoriesEnabled: boolean;
 }) {
   const router = useRouter();
   // updateObjectAction and setTaskProjectAction revalidate on success, so their
@@ -63,7 +61,6 @@ export function ObjectIndexPeek({
         columns={statusOptionsForType(detail.type, detail.status)}
         members={members}
         projects={projects}
-        taskCategoriesEnabled={taskCategoriesEnabled}
         primaryProject={primaryProject}
         closeHref={closeHref}
         objectHref={objectDetailHref(detail.id, returnTo)}

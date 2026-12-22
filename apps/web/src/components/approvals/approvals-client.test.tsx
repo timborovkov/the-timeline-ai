@@ -1249,49 +1249,6 @@ describe('ApprovalsClient', () => {
     expect(screen.queryByRole('combobox', { name: /Category for/ })).toBeNull();
   });
 
-  it('hides category metadata when task categories are disabled', () => {
-    const html = renderToStaticMarkup(
-      createElement(ApprovalsClient, {
-        taskCategoriesEnabled: false,
-        suggestions: [
-          {
-            id: 'bundle-category-disabled',
-            source: 'background',
-            status: 'pending',
-            title: 'Prepare Clover wireframes',
-            summary: null,
-            reason: null,
-            confidence: 'high',
-            createdAt: '2026-06-01T10:00:00.000Z',
-            evidence: [],
-            items: [
-              {
-                id: 'item-category-disabled',
-                status: 'pending',
-                operation: 'create',
-                targetKind: 'task',
-                targetId: null,
-                title: 'Prepare homepage wireframes',
-                description: null,
-                proposedPayload: {
-                  canonicalName: 'Prepare homepage wireframes',
-                  taskCategory: 'design',
-                  taskCategoryMode: 'automatic',
-                  projectName: 'Clover website redesign',
-                },
-                failureReason: null,
-              },
-            ],
-          },
-        ],
-      }),
-    );
-
-    expect(html).toContain('Clover website redesign');
-    expect(html).not.toContain('Edit proposal');
-    expect(html).not.toContain('Category for Prepare homepage wireframes');
-  });
-
   it('can hide bulk accept while keeping bulk reject for filtered approval surfaces', () => {
     const html = renderToStaticMarkup(
       createElement(ApprovalsClient, {

@@ -20,6 +20,7 @@ await vi.mock(
 
 const { act, cleanup, render, screen, waitFor } = await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { ObjectPeekPanel } = await import('./object-peek-panel');
 
 type PeekProps = ComponentProps<typeof ObjectPeekPanel>;
@@ -52,21 +53,22 @@ const task = {
 function renderPeek(onUpdate: PeekProps['onUpdate']) {
   const noop = () => undefined;
   return render(
-    <ObjectPeekPanel
-      task={task}
-      initialPinned={false}
-      columns={['todo', 'doing', 'done']}
-      members={[]}
-      projects={[]}
-      taskCategoriesEnabled={false}
-      primaryProject={null}
-      closeHref="/app/tasks"
-      objectHref="/app/objects/task-1"
-      onUpdate={onUpdate}
-      onProjectChange={noop}
-      onProjectChangeCommitted={noop}
-      onProjectChangeReverted={noop}
-    />,
+    <QueryClientProvider client={new QueryClient()}>
+      <ObjectPeekPanel
+        task={task}
+        initialPinned={false}
+        columns={['todo', 'doing', 'done']}
+        members={[]}
+        projects={[]}
+        primaryProject={null}
+        closeHref="/app/tasks"
+        objectHref="/app/objects/task-1"
+        onUpdate={onUpdate}
+        onProjectChange={noop}
+        onProjectChangeCommitted={noop}
+        onProjectChangeReverted={noop}
+      />
+    </QueryClientProvider>,
   );
 }
 

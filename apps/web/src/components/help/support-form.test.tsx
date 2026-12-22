@@ -120,7 +120,6 @@ describe('SupportForm', () => {
           supportEmail: 'contact@thetimeline.cc',
           turnstileSiteKey: null,
           requiresTurnstile: true,
-          taskCategoriesEnabled: true,
         }),
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -163,7 +162,6 @@ describe('SupportForm', () => {
           supportEmail: 'help@example.test',
           turnstileSiteKey: null,
           requiresTurnstile: true,
-          taskCategoriesEnabled: true,
         }),
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -189,7 +187,6 @@ describe('SupportForm', () => {
           supportEmail: 'contact@thetimeline.cc',
           turnstileSiteKey: 'runtime-site-key',
           requiresTurnstile: true,
-          taskCategoriesEnabled: true,
         }),
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -222,7 +219,6 @@ describe('SupportForm', () => {
             supportEmail: 'help@example.test',
             turnstileSiteKey: 'runtime-site-key',
             requiresTurnstile: true,
-            taskCategoriesEnabled: true,
           }),
       });
     vi.stubGlobal('fetch', fetchMock);

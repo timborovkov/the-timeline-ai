@@ -26,7 +26,6 @@ afterEach(() => {
   resetPublicRuntimeCache();
   route.pathname = '/help';
   vi.unstubAllGlobals();
-  delete document.body.dataset.taskCategoriesEnabled;
 });
 
 function Probe({ enabled = true }: { enabled?: boolean }) {
@@ -36,7 +35,6 @@ function Probe({ enabled = true }: { enabled?: boolean }) {
     <div
       data-status={runtime.status}
       data-turnstile={String(runtime.requiresTurnstile)}
-      data-categories={String(runtime.taskCategoriesEnabled)}
       data-site-key={runtime.turnstileSiteKey ?? ''}
     >
       {runtime.supportEmail}
@@ -49,7 +47,6 @@ function runtimePayload(overrides?: Record<string, unknown>) {
     supportEmail: 'help@example.test',
     turnstileSiteKey: 'site-key',
     requiresTurnstile: false,
-    taskCategoriesEnabled: false,
     ...overrides,
   };
 }
@@ -62,10 +59,9 @@ function okResponse(payload: Record<string, unknown> = runtimePayload()) {
 }
 
 describe('usePublicRuntime', () => {
-  it('loads request-time public config and updates the task-category dataset', async () => {
+  it('loads request-time public config', async () => {
     const fetchMock = vi.fn().mockResolvedValue(okResponse());
     vi.stubGlobal('fetch', fetchMock);
-    document.body.dataset.taskCategoriesEnabled = 'true';
 
     render(<Probe />);
 
@@ -73,9 +69,7 @@ describe('usePublicRuntime', () => {
       expect(screen.getByText('help@example.test')).toBeTruthy();
     });
     expect(screen.getByText('help@example.test').getAttribute('data-turnstile')).toBe('false');
-    expect(screen.getByText('help@example.test').getAttribute('data-categories')).toBe('false');
     expect(screen.getByText('help@example.test').getAttribute('data-site-key')).toBe('site-key');
-    expect(document.body.dataset.taskCategoriesEnabled).toBe('false');
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/public/runtime',
       expect.objectContaining({ credentials: 'same-origin' }),

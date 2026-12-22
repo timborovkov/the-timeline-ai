@@ -17,7 +17,6 @@ const fakes = vi.hoisted(() => ({
   fakeTx: { kind: 'tx' },
   fakeWithTeam: vi.fn(),
   fakeCheckRateLimit: vi.fn(),
-  fakeGetEnv: vi.fn(),
   trackProductEventBestEffort: vi.fn(),
   fakeObjects: {
     createObject: vi.fn(),
@@ -125,11 +124,6 @@ await vi.mock(
   }),
   () => import('@timeline/shared/rate-limit'),
 );
-await vi.mock(
-  import.meta.resolve('@timeline/shared/env'),
-  () => ({ getEnv: fakes.fakeGetEnv }),
-  () => import('@timeline/shared/env'),
-);
 
 const {
   acceptObjectChangeAction,
@@ -208,7 +202,6 @@ function expectWorkRevalidated(): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  fakes.fakeGetEnv.mockReturnValue({ TASK_CATEGORY_UI_ENABLED: true });
   fakes.fakeTransaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) =>
     callback(fakes.fakeTx),
   );
@@ -477,24 +470,6 @@ describe('loadTaskRowsAction', () => {
     });
 
     expect(fakes.fakeObjects.listObjects).not.toHaveBeenCalled();
-  });
-
-  it('ignores category filters while the category UI rollout is disabled', async () => {
-    fakes.fakeGetEnv.mockReturnValue({ TASK_CATEGORY_UI_ENABLED: false });
-
-    await loadTaskRowsAction({
-      cursor: 'older',
-      filters: { category: 'engineering', status: 'todo' },
-    });
-
-    expect(fakes.fakeObjects.listObjects).toHaveBeenCalledWith({
-      type: 'task',
-      status: ['todo'],
-      archived: false,
-      order: 'active',
-      limit: 81,
-      cursor: 'older',
-    });
   });
 });
 

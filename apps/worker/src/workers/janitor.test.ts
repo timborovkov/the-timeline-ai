@@ -126,7 +126,7 @@ describe('processJanitorTick — document_versions sweep', () => {
       db: db as unknown as Db,
       enqueueDocumentExtractJob: enqueue,
       enqueueMeetingFinalizeJob: enqueue,
-      taskCategoryEnabled: false,
+      enqueueTaskCategoryJob: enqueue,
     });
     expect(result.documentVersionsRequeued).toBe(0);
     expect(enqueue).not.toHaveBeenCalled();
@@ -420,7 +420,6 @@ describe('processJanitorTick — task category sweep', () => {
       enqueueDocumentExtractJob: vi.fn(),
       enqueueMeetingFinalizeJob: vi.fn(),
       enqueueTaskCategoryJob: enqueue,
-      taskCategoryEnabled: true,
     });
 
     expect(enqueue).toHaveBeenCalledWith({
@@ -457,7 +456,6 @@ describe('processJanitorTick — task category sweep', () => {
       enqueueDocumentExtractJob: vi.fn(),
       enqueueMeetingFinalizeJob: vi.fn(),
       enqueueTaskCategoryJob: enqueue,
-      taskCategoryEnabled: true,
     });
 
     expect(enqueue).toHaveBeenCalledWith({
@@ -498,7 +496,6 @@ describe('processJanitorTick — task category sweep', () => {
       enqueueDocumentExtractJob: vi.fn(),
       enqueueMeetingFinalizeJob: vi.fn(),
       enqueueTaskCategoryJob: enqueue,
-      taskCategoryEnabled: true,
     });
 
     expect(enqueue).not.toHaveBeenCalled();
@@ -531,7 +528,6 @@ describe('processJanitorTick — task category sweep', () => {
       enqueueDocumentExtractJob: vi.fn(),
       enqueueMeetingFinalizeJob: vi.fn(),
       enqueueTaskCategoryJob: enqueue,
-      taskCategoryEnabled: true,
     });
 
     expect(enqueue).not.toHaveBeenCalled();
@@ -569,7 +565,6 @@ describe('processJanitorTick — task category sweep', () => {
       enqueueDocumentExtractJob: vi.fn(),
       enqueueMeetingFinalizeJob: vi.fn(),
       enqueueTaskCategoryJob: enqueue,
-      taskCategoryEnabled: true,
     });
 
     expect(enqueue).toHaveBeenCalledTimes(1);
@@ -611,7 +606,6 @@ describe('processJanitorTick — task category sweep', () => {
       enqueueDocumentExtractJob: vi.fn(),
       enqueueMeetingFinalizeJob: vi.fn(),
       enqueueTaskCategoryJob: enqueue,
-      taskCategoryEnabled: true,
       taskCategoryAttemptLimit: 1,
     });
 
@@ -721,7 +715,7 @@ describe('processJanitorTick — MCP OAuth retention', () => {
       db: db as never,
       enqueueDocumentExtractJob: vi.fn(),
       enqueueMeetingFinalizeJob: vi.fn(),
-      taskCategoryEnabled: false,
+      enqueueTaskCategoryJob: vi.fn(),
     });
 
     expect(result).toMatchObject({
@@ -742,7 +736,7 @@ describe('processJanitorTick — Drive transient extract orphans', () => {
       db: db as never,
       enqueueDocumentExtractJob: vi.fn(),
       enqueueMeetingFinalizeJob: vi.fn(),
-      taskCategoryEnabled: false,
+      enqueueTaskCategoryJob: vi.fn(),
       sweepOrphanDriveTransientExtracts,
     });
     expect(sweepOrphanDriveTransientExtracts).toHaveBeenCalledWith({

@@ -142,7 +142,6 @@ interface Props {
   members?: { id: string; label: string; name?: string; email?: string }[];
   primaryProject?: objects.TaskPrimaryProjectRow | null;
   primaryCompany?: objects.PersonPrimaryCompanyRow | null;
-  taskCategoriesEnabled?: boolean;
   boardContext?: boards.ObjectBoardContextRow[];
   highlightCommentId?: string | null;
 }
@@ -1125,7 +1124,6 @@ function ObjectDetailView(props: Props) {
             <ApprovalsClient
               suggestions={view.suggestions}
               allowBulkAccept={false}
-              taskCategoriesEnabled={props.taskCategoriesEnabled}
               folded={{
                 title: 'Pending approvals',
                 summary: {
@@ -1195,7 +1193,6 @@ function ObjectDetailView(props: Props) {
             members={props.members}
             primaryProject={props.primaryProject}
             primaryCompany={props.primaryCompany}
-            taskCategoriesEnabled={props.taskCategoriesEnabled}
           />
 
           <ObjectBoardContextSection
@@ -1779,7 +1776,6 @@ function ObjectEditableFields({
   members = EMPTY_MEMBER_OPTIONS,
   primaryProject = null,
   primaryCompany = null,
-  taskCategoriesEnabled = true,
 }: {
   detail: ObjectDetail;
   aliasesDraft: string;
@@ -1793,7 +1789,6 @@ function ObjectEditableFields({
   members?: { id: string; label: string }[];
   primaryProject?: objects.TaskPrimaryProjectRow | null;
   primaryCompany?: objects.PersonPrimaryCompanyRow | null;
-  taskCategoriesEnabled?: boolean;
 }) {
   const assignee = members.find((member) => member.id === detail.assigneeUserId);
   const title = displayObjectTitle(detail);
@@ -1855,18 +1850,16 @@ function ObjectEditableFields({
               quiet
             />
           </ObjectRailRow>
-          {taskCategoriesEnabled ? (
-            <div className="px-2">
-              <TaskCategorySelect
-                taskId={detail.id}
-                category={detail.taskCategory}
-                mode={detail.taskCategoryMode}
-                status={detail.taskCategoryStatus}
-                updatedAt={detail.taskCategoryUpdatedAt}
-                quiet
-              />
-            </div>
-          ) : null}
+          <div className="px-2">
+            <TaskCategorySelect
+              taskId={detail.id}
+              category={detail.taskCategory}
+              mode={detail.taskCategoryMode}
+              status={detail.taskCategoryStatus}
+              updatedAt={detail.taskCategoryUpdatedAt}
+              quiet
+            />
+          </div>
         </>
       ) : null}
       {detail.type === 'person' && !detail.archivedAt ? (

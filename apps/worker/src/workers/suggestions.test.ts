@@ -23,7 +23,6 @@ import {
   type Db,
 } from '@timeline/db';
 import { conversationReview, evidencePacks, llm, suggestions } from '@timeline/shared';
-import { resetEnvForTests } from '@timeline/shared/env';
 import { withTeam } from '@timeline/shared/team-scope';
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
@@ -89,8 +88,6 @@ const MEMBER_ID = 'a4905303-9fc4-537c-a586-bb556ce76b81';
 const INACTIVE_ID = '60a6a6e5-ebc6-510d-9683-9d8dc5972131';
 const OBJECT_ID = '0b179687-a54a-5f5e-87be-9e7ca48f968b';
 const MODEL_ID = 'test-suggestion-model';
-const ORIGINAL_TASK_CATEGORY_CLASSIFICATION_ENABLED =
-  process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED;
 
 async function seed(pg: PGlite): Promise<void> {
   await pg.exec(`
@@ -141,20 +138,32 @@ async function seedRawEvent(
 function env() {
   return {
     OPENROUTER_API_KEY: 'test-key',
-    TASK_CATEGORY_CLASSIFICATION_ENABLED: true,
   } as never;
 }
 
 function envWithEvidenceMode(mode: 'shadow' | 'enforced') {
   return {
     OPENROUTER_API_KEY: 'test-key',
-    TASK_CATEGORY_CLASSIFICATION_ENABLED: true,
     CROSS_SOURCE_EVIDENCE_MODE: mode,
   } as never;
 }
 
 function emptyModel() {
   return vi.fn().mockResolvedValue({ object: { bundles: [] }, model: MODEL_ID });
+}
+
+/** Semantic identity and memory repair always run; offline fixtures answer them with nothing. */
+function noIdentityMatch(chat?: typeof llm.chatStructured): typeof llm.chatStructured {
+  return (input) => {
+    if (input.stage === 'suggestion.semantic_identity')
+      return Promise.resolve({ model: MODEL_ID, object: input.schema.parse({ matches: [] }) });
+    if (input.stage === 'suggestion.repair_people')
+      return Promise.resolve({ model: MODEL_ID, object: input.schema.parse({ people: [] }) });
+    if (chat) return chat(input);
+    if (input.stage === 'suggestion.draft')
+      return Promise.resolve({ model: MODEL_ID, object: input.schema.parse({ bundles: [] }) });
+    return Promise.reject(new Error(`Unexpected model stage ${input.stage}`));
+  };
 }
 
 async function suggestionCounts(pg: PGlite) {
@@ -858,8 +867,6 @@ describe('processSuggestionJob', () => {
   let db: ReturnType<typeof drizzle>;
 
   beforeEach(async () => {
-    process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED = 'true';
-    resetEnvForTests();
     pg = new PGlite();
     await applyDbMigrations(pg);
     await seed(pg);
@@ -868,13 +875,6 @@ describe('processSuggestionJob', () => {
 
   afterEach(async () => {
     await pg.close();
-    if (ORIGINAL_TASK_CATEGORY_CLASSIFICATION_ENABLED === undefined) {
-      delete process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED;
-    } else {
-      process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED =
-        ORIGINAL_TASK_CATEGORY_CLASSIFICATION_ENABLED;
-    }
-    resetEnvForTests();
   });
 
   it('recovers a missed record maintenance job for a workspace without canonical records', async () => {
@@ -2602,7 +2602,6 @@ describe('processSuggestionJob', () => {
         getEnv: () =>
           ({
             OPENROUTER_API_KEY: 'test-key',
-            TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
             MEETING_EVIDENCE_MODE: 'enforced',
           }) as never,
         chatStructured: chat,
@@ -2768,36 +2767,29 @@ describe('processSuggestionJob', () => {
   it('continues object-cleanup-daily when identity evidence lacks a raw event id', async () => {
     // Regression for THE-TIMELINE-AI-3N: one evidence row with an undefined
     // rawEventId used to make postgres.js throw UNDEFINED_VALUE and abort the scan.
-    process.env.IDENTITY_SEMANTIC_ENABLED = 'true';
-    resetEnvForTests();
-    try {
-      const [project] = await db
-        .insert(entities)
-        .values({
-          teamId: TEAM_ID,
-          type: 'project',
-          canonicalName: 'Northstar Cleanup Anchor',
-        })
-        .returning({ id: entities.id });
-      if (!project) throw new Error('expected project');
-      await processSuggestionJob(
-        { db: db as never },
-        { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'daily', objectId: project.id },
-        {
-          identityEvidence: () =>
-            Promise.resolve([
-              {
-                objectId: project.id,
-                rawEventId: undefined as unknown as string,
-                text: 'Evidence row missing its raw event id.',
-              },
-            ]),
-        },
-      );
-    } finally {
-      process.env.IDENTITY_SEMANTIC_ENABLED = 'false';
-      resetEnvForTests();
-    }
+    const [project] = await db
+      .insert(entities)
+      .values({
+        teamId: TEAM_ID,
+        type: 'project',
+        canonicalName: 'Northstar Cleanup Anchor',
+      })
+      .returning({ id: entities.id });
+    if (!project) throw new Error('expected project');
+    await processSuggestionJob(
+      { db: db as never },
+      { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'daily', objectId: project.id },
+      {
+        identityEvidence: () =>
+          Promise.resolve([
+            {
+              objectId: project.id,
+              rawEventId: undefined as unknown as string,
+              text: 'Evidence row missing its raw event id.',
+            },
+          ]),
+      },
+    );
   });
 
   it('creates deduped object cleanup merge and archive suggestions across manual and daily scans', async () => {
@@ -2889,6 +2881,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'manual' },
+      { chatStructured: noIdentityMatch() },
     );
 
     const bundles = await withTeam(
@@ -3078,6 +3071,12 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'manual' },
+      {
+        chatStructured: noIdentityMatch(),
+        reviewProposalEvidence: vi
+          .fn()
+          .mockResolvedValue({ model: MODEL_ID, object: { supported: [] } }),
+      },
     );
 
     const scope = withTeam(db as never, TEAM_ID, OWNER_ID);
@@ -3129,6 +3128,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'manual' },
+      { chatStructured: noIdentityMatch() },
     );
 
     // A later scoped cleanup sees the pending merge from the manual scan.
@@ -3147,11 +3147,8 @@ describe('processSuggestionJob', () => {
         triggeredBy: 'memory_repair',
       },
       {
-        getEnv: () =>
-          ({ IDENTITY_SEMANTIC_ENABLED: true, OPENROUTER_API_KEY: 'test-key' }) as never,
-        chatStructured: vi
-          .fn()
-          .mockResolvedValue({ model: MODEL_ID, object: { people: [], bundles: [] } }),
+        getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
+        chatStructured: noIdentityMatch(),
         reviewProposalEvidence: reviewRelationship,
       },
     );
@@ -3213,6 +3210,7 @@ describe('processSuggestionJob', () => {
         objectId: shortName.id,
         triggeredBy: 'memory_repair',
       },
+      { chatStructured: noIdentityMatch() },
     );
 
     const bundles = await withTeam(
@@ -3295,6 +3293,7 @@ describe('processSuggestionJob', () => {
         objectId: shortName.id,
         triggeredBy: 'memory_repair',
       },
+      { chatStructured: noIdentityMatch() },
     );
 
     const bundles = await withTeam(
@@ -3429,7 +3428,7 @@ describe('processSuggestionJob', () => {
     ]);
 
     const review = {
-      getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: true, OPENROUTER_API_KEY: 'test-key' }) as never,
+      getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
       identityEvidence: () => Promise.resolve([]),
       reviewProposalEvidence: vi.fn(({ prompt }: { prompt: string }) => {
         const passages = JSON.parse(prompt) as { index: number; source: string }[];
@@ -3630,9 +3629,9 @@ describe('processSuggestionJob', () => {
       { db: db as never },
       { teamId: TEAM_ID, scope: 'object_cleanup', objectId: anchor.id },
       {
-        getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: true }) as never,
+        getEnv: () => ({}) as never,
         reviewProposalEvidence: chat,
-        chatStructured: chat,
+        chatStructured: noIdentityMatch(chat),
         identityEvidence: () => Promise.resolve([]),
       },
     );
@@ -3890,7 +3889,6 @@ describe('processSuggestionJob', () => {
         reviewProposalEvidence: chat,
         chatStructured: chat,
         modelId: MODEL_ID,
-        taskCategoryClassificationEnabled: false,
       },
     );
     const saved = await db.select().from(agentSuggestionItems);
@@ -3950,6 +3948,7 @@ describe('processSuggestionJob', () => {
         objectId: company.id,
         triggeredBy: 'memory_repair',
       },
+      { chatStructured: noIdentityMatch() },
     );
 
     await expect(
@@ -4002,7 +4001,7 @@ describe('processSuggestionJob', () => {
         objectId: company.id,
         triggeredBy: 'memory_repair',
       },
-      { getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: true }) as never, chatStructured: chat },
+      { getEnv: () => ({}) as never, chatStructured: chat },
     );
     expect(chat).not.toHaveBeenCalled();
 
@@ -4044,7 +4043,7 @@ describe('processSuggestionJob', () => {
     if (!raw) throw new Error('expected raw event');
 
     const review = {
-      getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: true, OPENROUTER_API_KEY: 'test-key' }) as never,
+      getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
       identityEvidence: () => Promise.resolve([]),
       reviewProposalEvidence: vi.fn().mockResolvedValue({
         model: MODEL_ID,
@@ -4237,7 +4236,7 @@ describe('processSuggestionJob', () => {
       },
     });
     const io = {
-      getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: true, OPENROUTER_API_KEY: 'test-key' }) as never,
+      getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
       chatStructured: chat,
     };
     await processSuggestionJob(
@@ -4353,7 +4352,7 @@ describe('processSuggestionJob', () => {
       triggeredBy: 'memory_repair',
     } as const;
     await processSuggestionJob({ db: db as never }, job, {
-      getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: false }) as never,
+      getEnv: () => ({}) as never,
     });
     const chat = vi.fn().mockResolvedValue({
       model: MODEL_ID,
@@ -4368,7 +4367,7 @@ describe('processSuggestionJob', () => {
       },
     });
     await processSuggestionJob({ db: db as never }, job, {
-      getEnv: () => ({ IDENTITY_SEMANTIC_ENABLED: true, OPENROUTER_API_KEY: 'test-key' }) as never,
+      getEnv: () => ({ OPENROUTER_API_KEY: 'test-key' }) as never,
       chatStructured: chat,
     });
     expect(chat).toHaveBeenCalledTimes(1);
@@ -4786,6 +4785,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { scope: 'object_cleanup', teamId: TEAM_ID, triggeredBy: 'manual' },
+      { chatStructured: noIdentityMatch() },
     );
 
     const bundles = await withTeam(
@@ -5389,7 +5389,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { teamId: TEAM_ID, rawEventId },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, chatStructured: noIdentityMatch(chat), modelId: MODEL_ID },
     );
     const proposals = await db.select().from(agentSuggestionItems);
     const project = proposals.find(
@@ -5429,7 +5429,7 @@ describe('processSuggestionJob', () => {
     await processSuggestionJob(
       { db: db as never },
       { teamId: TEAM_ID, rawEventId: nextEventId },
-      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+      { getEnv: env, chatStructured: noIdentityMatch(chat), modelId: MODEL_ID },
     );
     const followups = (await db.select().from(agentSuggestionItems)).filter(
       (item) => item.status === 'pending' && item.targetKind === 'object',
@@ -5513,222 +5513,208 @@ describe('processSuggestionJob', () => {
   });
 
   it('preserves human owner and assignee overrides when historical repair proposes names', async () => {
-    process.env.IDENTITY_SEMANTIC_ENABLED = 'true';
-    resetEnvForTests();
-    try {
-      const scope = withTeam(db as never, TEAM_ID, OWNER_ID);
-      const [task] = await db
-        .insert(entities)
-        .values({
-          teamId: TEAM_ID,
-          type: 'task',
-          canonicalName: 'Prepare audit outline',
-          status: 'todo',
-        })
-        .returning();
-      if (!task) throw new Error('missing task');
-      await scope.objects.updateObject(
-        task.id,
-        { ownerUserId: OWNER_ID, assigneeUserId: OWNER_ID },
-        { kind: 'user', userId: OWNER_ID },
-      );
-      const rawEventId = crypto.randomUUID();
-      await seedRawEvent(db as never, {
-        id: rawEventId,
-        text: 'Member owns and is assigned the audit outline. The audit outline is complete.',
-        sourceMetadata: {
-          extracted_at: REFERENCE_DATE.toISOString(),
-          extraction_model_version: 'fixture',
-        },
-      });
-      const [fact] = await db
-        .insert(facts)
-        .values({
-          teamId: TEAM_ID,
-          rawEventId,
-          statement: 'Member completed the audit outline.',
-          confidence: 1,
-          modelVersion: 'fixture',
-        })
-        .returning();
-      if (!fact) throw new Error('missing fact');
-      await db.insert(factEntities).values({ factId: fact.id, entityId: task.id, role: 'subject' });
-      const chat = vi.fn().mockResolvedValue({
-        model: MODEL_ID,
-        object: {
-          bundles: [
-            {
-              title: 'Complete audit outline',
-              confidence: 'high',
-              items: [
-                {
-                  operation: 'update',
-                  targetKind: 'task',
-                  targetId: task.id,
-                  title: 'Complete audit outline',
-                  proposedPayload: {
-                    status: 'done',
-                    ownerName: 'Member',
-                    assigneeName: 'Member',
-                  },
+    const scope = withTeam(db as never, TEAM_ID, OWNER_ID);
+    const [task] = await db
+      .insert(entities)
+      .values({
+        teamId: TEAM_ID,
+        type: 'task',
+        canonicalName: 'Prepare audit outline',
+        status: 'todo',
+      })
+      .returning();
+    if (!task) throw new Error('missing task');
+    await scope.objects.updateObject(
+      task.id,
+      { ownerUserId: OWNER_ID, assigneeUserId: OWNER_ID },
+      { kind: 'user', userId: OWNER_ID },
+    );
+    const rawEventId = crypto.randomUUID();
+    await seedRawEvent(db as never, {
+      id: rawEventId,
+      text: 'Member owns and is assigned the audit outline. The audit outline is complete.',
+      sourceMetadata: {
+        extracted_at: REFERENCE_DATE.toISOString(),
+        extraction_model_version: 'fixture',
+      },
+    });
+    const [fact] = await db
+      .insert(facts)
+      .values({
+        teamId: TEAM_ID,
+        rawEventId,
+        statement: 'Member completed the audit outline.',
+        confidence: 1,
+        modelVersion: 'fixture',
+      })
+      .returning();
+    if (!fact) throw new Error('missing fact');
+    await db.insert(factEntities).values({ factId: fact.id, entityId: task.id, role: 'subject' });
+    const chat = vi.fn().mockResolvedValue({
+      model: MODEL_ID,
+      object: {
+        bundles: [
+          {
+            title: 'Complete audit outline',
+            confidence: 'high',
+            items: [
+              {
+                operation: 'update',
+                targetKind: 'task',
+                targetId: task.id,
+                title: 'Complete audit outline',
+                proposedPayload: {
+                  status: 'done',
+                  ownerName: 'Member',
+                  assigneeName: 'Member',
                 },
-              ],
-            },
-          ],
-        },
-      });
-      await processSuggestionJob(
-        { db: db as never },
-        { scope: 'object_cleanup', teamId: TEAM_ID, objectId: task.id },
-        { chatStructured: chat, modelId: MODEL_ID, taskCategoryClassificationEnabled: false },
-      );
-      expect(chat).toHaveBeenCalled();
-      const proposal = (await db.select().from(agentSuggestionItems)).find(
-        (item) => item.targetId === task.id && item.operation === 'update',
-      );
-      if (!proposal) throw new Error('missing repair proposal');
-      expect(proposal.proposedPayload).toMatchObject({ status: 'done' });
-      expect(proposal.proposedPayload).not.toHaveProperty('ownerName');
-      expect(proposal.proposedPayload).not.toHaveProperty('assigneeName');
-      expect(proposal.proposedPayload).not.toHaveProperty('ownerUserId');
-      expect(proposal.proposedPayload).not.toHaveProperty('assigneeUserId');
-      expect(await scope.suggestions.acceptSuggestionItem(proposal.id)).toBe(true);
-      const [updated] = await db.select().from(entities).where(eq(entities.id, task.id));
-      expect(updated).toMatchObject({
-        status: 'done',
-        ownerUserId: OWNER_ID,
-        assigneeUserId: OWNER_ID,
-      });
-    } finally {
-      process.env.IDENTITY_SEMANTIC_ENABLED = 'false';
-      resetEnvForTests();
-    }
+              },
+            ],
+          },
+        ],
+      },
+    });
+    await processSuggestionJob(
+      { db: db as never },
+      { scope: 'object_cleanup', teamId: TEAM_ID, objectId: task.id },
+      { chatStructured: chat, modelId: MODEL_ID },
+    );
+    expect(chat).toHaveBeenCalled();
+    const proposal = (await db.select().from(agentSuggestionItems)).find(
+      (item) => item.targetId === task.id && item.operation === 'update',
+    );
+    if (!proposal) throw new Error('missing repair proposal');
+    expect(proposal.proposedPayload).toMatchObject({ status: 'done' });
+    expect(proposal.proposedPayload).not.toHaveProperty('ownerName');
+    expect(proposal.proposedPayload).not.toHaveProperty('assigneeName');
+    expect(proposal.proposedPayload).not.toHaveProperty('ownerUserId');
+    expect(proposal.proposedPayload).not.toHaveProperty('assigneeUserId');
+    expect(await scope.suggestions.acceptSuggestionItem(proposal.id)).toBe(true);
+    const [updated] = await db.select().from(entities).where(eq(entities.id, task.id));
+    expect(updated).toMatchObject({
+      status: 'done',
+      ownerUserId: OWNER_ID,
+      assigneeUserId: OWNER_ID,
+    });
   });
 
   it('retains valid communication repair updates after protecting human fields', async () => {
-    process.env.IDENTITY_SEMANTIC_ENABLED = 'true';
-    resetEnvForTests();
-    try {
-      const scope = withTeam(db as never, TEAM_ID, OWNER_ID);
-      const [task] = await db
-        .insert(entities)
-        .values({
-          teamId: TEAM_ID,
-          type: 'task',
-          canonicalName: 'Prepare audit outline',
-          status: 'todo',
-        })
-        .returning();
-      if (!task) throw new Error('missing task');
-      await scope.objects.updateObject(
-        task.id,
-        { ownerUserId: OWNER_ID, assigneeUserId: OWNER_ID },
-        { kind: 'user', userId: OWNER_ID },
-      );
-      const [project] = await db
-        .insert(entities)
-        .values({
-          teamId: TEAM_ID,
-          type: 'project',
-          canonicalName: 'Current audit project',
-        })
-        .returning();
-      if (!project) throw new Error('missing project');
-      await scope.objects.setTaskProject(task.id, project.id, { kind: 'user', userId: OWNER_ID });
-      const rawEventId = crypto.randomUUID();
-      await seedRawEvent(db as never, {
-        id: rawEventId,
-        source: 'email',
-        text: 'Member owns and is assigned the audit outline. The audit outline is complete. Clear the project assignment for Prepare audit outline.',
-        sourceMetadata: {
-          extracted_at: REFERENCE_DATE.toISOString(),
-          extraction_model_version: 'fixture',
-        },
-      });
-      const [fact] = await db
-        .insert(facts)
-        .values({
-          teamId: TEAM_ID,
-          rawEventId,
-          statement: 'Member completed the audit outline.',
-          confidence: 1,
-          modelVersion: 'fixture',
-        })
-        .returning();
-      if (!fact) throw new Error('missing fact');
-      await db.insert(factEntities).values({ factId: fact.id, entityId: task.id, role: 'subject' });
-      const chat = vi.fn().mockResolvedValue({
-        model: MODEL_ID,
-        object: {
-          bundles: [
-            {
-              title: 'Complete audit outline',
-              confidence: 'high',
-              items: [
-                {
-                  operation: 'update',
-                  targetKind: 'task',
-                  targetId: task.id,
-                  title: 'Complete audit outline',
-                  grounding: [
-                    {
-                      field: 'project',
-                      rawEventId,
-                      quote: 'Clear the project assignment for Prepare audit outline.',
-                      subject: 'Prepare audit outline',
-                      value: 'unset',
-                    },
-                    {
-                      field: 'status',
-                      rawEventId,
-                      quote: 'The audit outline is complete.',
-                      subject: 'Prepare audit outline',
-                      value: 'done',
-                    },
-                  ],
-                  proposedPayload: {
-                    status: 'done',
-                    parentObjectId: null,
-                    ownerName: 'Member',
-                    assigneeName: 'Member',
+    const scope = withTeam(db as never, TEAM_ID, OWNER_ID);
+    const [task] = await db
+      .insert(entities)
+      .values({
+        teamId: TEAM_ID,
+        type: 'task',
+        canonicalName: 'Prepare audit outline',
+        status: 'todo',
+      })
+      .returning();
+    if (!task) throw new Error('missing task');
+    await scope.objects.updateObject(
+      task.id,
+      { ownerUserId: OWNER_ID, assigneeUserId: OWNER_ID },
+      { kind: 'user', userId: OWNER_ID },
+    );
+    const [project] = await db
+      .insert(entities)
+      .values({
+        teamId: TEAM_ID,
+        type: 'project',
+        canonicalName: 'Current audit project',
+      })
+      .returning();
+    if (!project) throw new Error('missing project');
+    await scope.objects.setTaskProject(task.id, project.id, { kind: 'user', userId: OWNER_ID });
+    const rawEventId = crypto.randomUUID();
+    await seedRawEvent(db as never, {
+      id: rawEventId,
+      source: 'email',
+      text: 'Member owns and is assigned the audit outline. The audit outline is complete. Clear the project assignment for Prepare audit outline.',
+      sourceMetadata: {
+        extracted_at: REFERENCE_DATE.toISOString(),
+        extraction_model_version: 'fixture',
+      },
+    });
+    const [fact] = await db
+      .insert(facts)
+      .values({
+        teamId: TEAM_ID,
+        rawEventId,
+        statement: 'Member completed the audit outline.',
+        confidence: 1,
+        modelVersion: 'fixture',
+      })
+      .returning();
+    if (!fact) throw new Error('missing fact');
+    await db.insert(factEntities).values({ factId: fact.id, entityId: task.id, role: 'subject' });
+    const chat = vi.fn().mockResolvedValue({
+      model: MODEL_ID,
+      object: {
+        bundles: [
+          {
+            title: 'Complete audit outline',
+            confidence: 'high',
+            items: [
+              {
+                operation: 'update',
+                targetKind: 'task',
+                targetId: task.id,
+                title: 'Complete audit outline',
+                grounding: [
+                  {
+                    field: 'project',
+                    rawEventId,
+                    quote: 'Clear the project assignment for Prepare audit outline.',
+                    subject: 'Prepare audit outline',
+                    value: 'unset',
                   },
+                  {
+                    field: 'status',
+                    rawEventId,
+                    quote: 'The audit outline is complete.',
+                    subject: 'Prepare audit outline',
+                    value: 'done',
+                  },
+                ],
+                proposedPayload: {
+                  status: 'done',
+                  parentObjectId: null,
+                  ownerName: 'Member',
+                  assigneeName: 'Member',
                 },
-              ],
-            },
-          ],
-        },
-      });
-      chat.mockResolvedValueOnce({ model: MODEL_ID, object: { people: [] } });
-      await processSuggestionJob(
-        { db: db as never },
-        { scope: 'object_cleanup', teamId: TEAM_ID, objectId: task.id },
-        { chatStructured: chat, modelId: MODEL_ID, taskCategoryClassificationEnabled: false },
-      );
-      expect(chat).toHaveBeenCalled();
-      const proposal = (await db.select().from(agentSuggestionItems)).find(
-        (item) => item.targetId === task.id && item.operation === 'update',
-      );
-      if (!proposal) throw new Error('missing repair proposal');
-      expect(proposal.proposedPayload).toMatchObject({ status: 'done' });
-      expect(proposal.proposedPayload).not.toHaveProperty('ownerName');
-      expect(proposal.proposedPayload).not.toHaveProperty('assigneeName');
-      expect(proposal.proposedPayload).not.toHaveProperty('ownerUserId');
-      expect(proposal.proposedPayload).not.toHaveProperty('assigneeUserId');
-      expect(proposal.proposedPayload).not.toHaveProperty('parentObjectId');
-      expect(await scope.suggestions.acceptSuggestionItem(proposal.id)).toBe(true);
-      expect(await scope.objects.listPrimaryProjectsForTasks([task.id])).toEqual([
-        expect.objectContaining({ projectId: project.id }),
-      ]);
-      const [updated] = await db.select().from(entities).where(eq(entities.id, task.id));
-      expect(updated).toMatchObject({
-        status: 'done',
-        ownerUserId: OWNER_ID,
-        assigneeUserId: OWNER_ID,
-      });
-    } finally {
-      process.env.IDENTITY_SEMANTIC_ENABLED = 'false';
-      resetEnvForTests();
-    }
+              },
+            ],
+          },
+        ],
+      },
+    });
+    chat.mockResolvedValueOnce({ model: MODEL_ID, object: { people: [] } });
+    await processSuggestionJob(
+      { db: db as never },
+      { scope: 'object_cleanup', teamId: TEAM_ID, objectId: task.id },
+      { chatStructured: chat, modelId: MODEL_ID },
+    );
+    expect(chat).toHaveBeenCalled();
+    const proposal = (await db.select().from(agentSuggestionItems)).find(
+      (item) => item.targetId === task.id && item.operation === 'update',
+    );
+    if (!proposal) throw new Error('missing repair proposal');
+    expect(proposal.proposedPayload).toMatchObject({ status: 'done' });
+    expect(proposal.proposedPayload).not.toHaveProperty('ownerName');
+    expect(proposal.proposedPayload).not.toHaveProperty('assigneeName');
+    expect(proposal.proposedPayload).not.toHaveProperty('ownerUserId');
+    expect(proposal.proposedPayload).not.toHaveProperty('assigneeUserId');
+    expect(proposal.proposedPayload).not.toHaveProperty('parentObjectId');
+    expect(await scope.suggestions.acceptSuggestionItem(proposal.id)).toBe(true);
+    expect(await scope.objects.listPrimaryProjectsForTasks([task.id])).toEqual([
+      expect.objectContaining({ projectId: project.id }),
+    ]);
+    const [updated] = await db.select().from(entities).where(eq(entities.id, task.id));
+    expect(updated).toMatchObject({
+      status: 'done',
+      ownerUserId: OWNER_ID,
+      assigneeUserId: OWNER_ID,
+    });
   });
 
   it('allocates a distinct project name around archived canonical occupancy', async () => {
@@ -6164,101 +6150,94 @@ describe('processSuggestionJob', () => {
   });
 
   it('normalizes canonical and translated creates to one existing semantic identity', async () => {
-    process.env.IDENTITY_SEMANTIC_ENABLED = 'true';
-    resetEnvForTests();
-    try {
-      const rawEventId = crypto.randomUUID();
-      const text =
-        'PBC-portaali is the Client Portal project. Track both names for the same client material portal.';
-      const [project] = await db
-        .insert(entities)
-        .values({
-          teamId: TEAM_ID,
-          type: 'project',
-          canonicalName: 'Client Portal',
-          metadata: { companyId: 'northstar' },
-        })
-        .returning();
-      if (!project) throw new Error('missing project');
-      await seedRawEvent(db as never, {
-        id: rawEventId,
-        text,
-        sourceMetadata: {
-          extracted_at: REFERENCE_DATE.toISOString(),
-          extraction_model_version: 'fixture',
-        },
+    const rawEventId = crypto.randomUUID();
+    const text =
+      'PBC-portaali is the Client Portal project. Track both names for the same client material portal.';
+    const [project] = await db
+      .insert(entities)
+      .values({
+        teamId: TEAM_ID,
+        type: 'project',
+        canonicalName: 'Client Portal',
+        metadata: { companyId: 'northstar' },
+      })
+      .returning();
+    if (!project) throw new Error('missing project');
+    await seedRawEvent(db as never, {
+      id: rawEventId,
+      text,
+      sourceMetadata: {
+        extracted_at: REFERENCE_DATE.toISOString(),
+        extraction_model_version: 'fixture',
+      },
+    });
+    const [fact] = await db
+      .insert(facts)
+      .values({
+        teamId: TEAM_ID,
+        rawEventId,
+        statement: text,
+        confidence: 1,
+        modelVersion: 'fixture',
+      })
+      .returning();
+    if (!fact) throw new Error('missing fact');
+    await db
+      .insert(factEntities)
+      .values({ factId: fact.id, entityId: project.id, role: 'subject' });
+    let semanticCalls = 0;
+    const chat: typeof llm.chatStructured = (input) => {
+      const semantic = input.instructions?.startsWith('Resolve object identity');
+      if (semantic) semanticCalls++;
+      return Promise.resolve({
+        model: MODEL_ID,
+        object: input.schema.parse(
+          semantic
+            ? {
+                matches: [
+                  {
+                    candidateId: project.id,
+                    sameScope: true,
+                    reason: 'Explicit equivalence',
+                    citations: [{ rawEventId, quote: text }],
+                  },
+                ],
+              }
+            : {
+                bundles: [
+                  {
+                    title: 'Track portal names',
+                    confidence: 'high',
+                    items: ['Client Portal', 'PBC-portaali'].map((name) => ({
+                      operation: 'create',
+                      targetKind: 'object',
+                      title: name,
+                      proposedPayload: {
+                        type: 'project',
+                        canonicalName: name,
+                        metadata: { companyId: 'northstar' },
+                      },
+                    })),
+                  },
+                ],
+              },
+        ),
       });
-      const [fact] = await db
-        .insert(facts)
-        .values({
-          teamId: TEAM_ID,
-          rawEventId,
-          statement: text,
-          confidence: 1,
-          modelVersion: 'fixture',
-        })
-        .returning();
-      if (!fact) throw new Error('missing fact');
-      await db
-        .insert(factEntities)
-        .values({ factId: fact.id, entityId: project.id, role: 'subject' });
-      let semanticCalls = 0;
-      const chat: typeof llm.chatStructured = (input) => {
-        const semantic = input.instructions?.startsWith('Resolve object identity');
-        if (semantic) semanticCalls++;
-        return Promise.resolve({
-          model: MODEL_ID,
-          object: input.schema.parse(
-            semantic
-              ? {
-                  matches: [
-                    {
-                      candidateId: project.id,
-                      sameScope: true,
-                      reason: 'Explicit equivalence',
-                      citations: [{ rawEventId, quote: text }],
-                    },
-                  ],
-                }
-              : {
-                  bundles: [
-                    {
-                      title: 'Track portal names',
-                      confidence: 'high',
-                      items: ['Client Portal', 'PBC-portaali'].map((name) => ({
-                        operation: 'create',
-                        targetKind: 'object',
-                        title: name,
-                        proposedPayload: {
-                          type: 'project',
-                          canonicalName: name,
-                          metadata: { companyId: 'northstar' },
-                        },
-                      })),
-                    },
-                  ],
-                },
-          ),
-        });
-      };
-      await processSuggestionJob(
-        { db: db as never },
-        { teamId: TEAM_ID, rawEventId },
-        { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
-      );
-      expect(semanticCalls).toBe(1);
-      const proposals = await db.select().from(agentSuggestionItems);
-      expect(proposals.length).toBeGreaterThan(0);
-      expect(
-        proposals.every((item) => item.operation === 'update' && item.targetId === project.id),
-      ).toBe(true);
-      expect(
-        proposals.some((item) => JSON.stringify(item.proposedPayload).includes('PBC-portaali')),
-      ).toBe(true);
-    } finally {
-      process.env.IDENTITY_SEMANTIC_ENABLED = 'false';
-      resetEnvForTests();
-    }
+    };
+    await processSuggestionJob(
+      { db: db as never },
+      { teamId: TEAM_ID, rawEventId },
+      { getEnv: env, chatStructured: chat, modelId: MODEL_ID },
+    );
+    expect(semanticCalls).toBe(1);
+    const proposals = await db.select().from(agentSuggestionItems);
+    expect(proposals.length).toBeGreaterThan(0);
+    expect(
+      proposals.every((item) => item.operation === 'update' && item.targetId === project.id),
+    ).toBe(true);
+    expect(
+      proposals.some((item) => JSON.stringify(item.proposedPayload).includes('PBC-portaali')),
+    ).toBe(true);
   });
 
   it('includes rich existing and pending calendar context in extraction prompts', async () => {

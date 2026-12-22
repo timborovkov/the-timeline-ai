@@ -8,7 +8,6 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 
 import type { BoardScope } from '#src/boards/index.js';
 import type { CalendarScope } from '#src/calendar/scope.js';
-import { getEnv } from '#src/env.js';
 import type { ObjectScope } from '#src/objects/index.js';
 import { encodeCursor } from '#src/pagination.js';
 import type { createSuggestionScope, SuggestionListStatus } from '#src/suggestions/index.js';
@@ -135,9 +134,7 @@ export function createSavedWorkViewScope(input: {
       return ids;
     }
     const { defaultTimezone: timezone } = await calendar.getCalendarSettings();
-    const filters = parseWorkFilters(view.filters, {
-      taskCategoriesEnabled: getEnv().TASK_CATEGORY_UI_ENABLED,
-    });
+    const filters = parseWorkFilters(view.filters);
     if (view.collection === 'boards') {
       if (!view.targetId) return null;
       const board = await boards.getBoard(view.targetId, {
