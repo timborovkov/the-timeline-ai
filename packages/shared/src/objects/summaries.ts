@@ -24,7 +24,7 @@ import {
 import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { rethrowBillingAdmission } from '#src/billing/errors.js';
+import { isBillingAdmissionError, rethrowBillingAdmission } from '#src/billing/errors.js';
 import { artifactRefCitation } from '#src/citation.js';
 import { listRelatedCuratedDocumentChunks } from '#src/documents/related-chunks.js';
 import {
@@ -982,7 +982,7 @@ async function objectIdsTouchedByRawEvent(
   teamId: string,
   rawEventId: string,
 ): Promise<string[]> {
-  const [factRows, outputRows, associationRows] = await Promise.all([
+  const [factRows, outputRows, associationRows, createEvidenceRows] = await Promise.all([
     db
       .select({ entityId: factEntities.entityId })
       .from(factEntities)
@@ -1037,8 +1037,44 @@ async function objectIdsTouchedByRawEvent(
           isNull(entities.mergedIntoId),
         ),
       ),
+    // Evidence of an accepted proposal feeds the created object's summary.
+    db
+      .select({ entityId: entities.id })
+      .from(agentSuggestionEvidence)
+      .innerJoin(
+        agentSuggestionItems,
+        and(
+          eq(agentSuggestionItems.suggestionId, agentSuggestionEvidence.suggestionId),
+          eq(agentSuggestionItems.teamId, teamId),
+        ),
+      )
+      .innerJoin(
+        entities,
+        and(
+          or(
+            eq(entities.id, agentSuggestionItems.targetId),
+            eq(entities.id, agentSuggestionItems.resultId),
+          ),
+          eq(entities.teamId, teamId),
+        ),
+      )
+      .where(
+        and(
+          eq(agentSuggestionEvidence.teamId, teamId),
+          eq(agentSuggestionEvidence.rawEventId, rawEventId),
+          eq(agentSuggestionItems.status, 'accepted'),
+          eq(agentSuggestionItems.operation, 'create'),
+          isNull(entities.mergedIntoId),
+        ),
+      ),
   ]);
-  return [...new Set([...factRows, ...outputRows, ...associationRows].map((row) => row.entityId))];
+  return [
+    ...new Set(
+      [...factRows, ...outputRows, ...associationRows, ...createEvidenceRows].map(
+        (row) => row.entityId,
+      ),
+    ),
+  ];
 }
 
 export async function invalidateObjectSummariesForRawEvent(
@@ -1131,6 +1167,43 @@ async function currentSummaryMatches(
   );
 }
 
+/**
+ * Withdrawing a source deletes the summary row. Claim the row before reading any
+ * source, so a run whose row is gone knows its input may have been withdrawn.
+ */
+async function claimSummaryRow(
+  db: Db,
+  scope: TeamScopeCore,
+  entityId: string,
+): Promise<{ id: string; created: boolean } | null> {
+  await scope.requireMembership();
+  if (!UUID_RE.test(entityId)) return null;
+  const [object] = await db
+    .select({ id: entities.id })
+    .from(entities)
+    .where(
+      and(
+        eq(entities.teamId, scope.teamId),
+        eq(entities.id, entityId),
+        isNull(entities.mergedIntoId),
+      ),
+    )
+    .limit(1);
+  if (!object) return null;
+  const [created] = await db
+    .insert(objectSummaries)
+    .values({ teamId: scope.teamId, entityId, status: 'pending', lastAttemptedAt: new Date() })
+    .onConflictDoNothing({ target: [objectSummaries.teamId, objectSummaries.entityId] })
+    .returning({ id: objectSummaries.id });
+  if (created) return { id: created.id, created: true };
+  const [row] = await db
+    .select({ id: objectSummaries.id })
+    .from(objectSummaries)
+    .where(and(eq(objectSummaries.teamId, scope.teamId), eq(objectSummaries.entityId, entityId)))
+    .limit(1);
+  return row ? { id: row.id, created: false } : null;
+}
+
 export async function generateAndStoreObjectSummary(
   db: Db,
   scope: TeamScopeCore,
@@ -1138,6 +1211,7 @@ export async function generateAndStoreObjectSummary(
   opts: { trigger?: 'manual' | 'auto' | 'retry' } = {},
   deps: GenerateDeps = {},
 ): Promise<{ status: 'ready' | 'skipped' | 'failed'; reason?: string; retryable?: boolean }> {
+  const claimed = await claimSummaryRow(db, scope, entityId);
   const packet = await buildObjectSummaryPacket(db, scope, entityId);
   if (!packet) return { status: 'skipped', reason: 'not_found' };
   const now = new Date();
@@ -1248,11 +1322,11 @@ export async function generateAndStoreObjectSummary(
         .map((source) => source.ref)
         .filter((ref) => ref.kind === 'document_chunk' || ref.kind === 'timeline_event'),
     ]);
-    await db
-      .insert(objectSummaries)
-      .values({
-        teamId: scope.teamId,
-        entityId,
+    // Update the claimed row only. An insert here would put back a summary that was
+    // deleted because one of these sources is no longer visible to the team.
+    const stored = await db
+      .update(objectSummaries)
+      .set({
         status: 'ready',
         summary: result.object,
         plainText,
@@ -1262,28 +1336,28 @@ export async function generateAndStoreObjectSummary(
         model: result.model,
         promptVersion: OBJECT_SUMMARY_PROMPT_VERSION,
         generatedAt: new Date(),
+        staleAt: null,
         lastAttemptedAt: new Date(),
         lastErrorCode: null,
         updatedAt: new Date(),
       })
-      .onConflictDoUpdate({
-        target: [objectSummaries.teamId, objectSummaries.entityId],
-        set: {
-          status: 'ready',
-          summary: result.object,
-          plainText,
-          sourceRefs: refs,
-          sourceCounts: packet.sourceCounts,
-          inputFingerprint: packet.inputFingerprint,
-          model: result.model,
-          promptVersion: OBJECT_SUMMARY_PROMPT_VERSION,
-          generatedAt: new Date(),
-          staleAt: null,
-          lastAttemptedAt: new Date(),
-          lastErrorCode: null,
-          updatedAt: new Date(),
-        },
-      });
+      .where(
+        and(
+          eq(objectSummaries.teamId, scope.teamId),
+          eq(objectSummaries.id, claimed?.id ?? NIL_UUID),
+        ),
+      )
+      .returning({ id: objectSummaries.id });
+    if (stored.length === 0) {
+      // Whoever deleted the row also queued the rebuild.
+      if (runId) {
+        await db
+          .update(objectSummaryRuns)
+          .set({ status: 'skipped', errorCode: 'source_withdrawn', finishedAt: new Date() })
+          .where(eq(objectSummaryRuns.id, runId));
+      }
+      return { status: 'skipped', reason: 'source_withdrawn' };
+    }
     if (runId) {
       await db
         .update(objectSummaryRuns)
@@ -1297,6 +1371,18 @@ export async function generateAndStoreObjectSummary(
     await (deps.enqueueObjectEmbedJob ?? queue.enqueueObjectEmbedJob)(scope.teamId, entityId);
     return { status: 'ready' };
   } catch (err) {
+    if (claimed?.created && isBillingAdmissionError(err)) {
+      // Nothing ran, so do not leave a pending row that hides the Generate button.
+      await db
+        .delete(objectSummaries)
+        .where(
+          and(
+            eq(objectSummaries.teamId, scope.teamId),
+            eq(objectSummaries.id, claimed.id),
+            isNull(objectSummaries.staleAt),
+          ),
+        );
+    }
     rethrowBillingAdmission(err);
     const errorCode = err instanceof Error ? err.message.slice(0, 120) : 'generation_failed';
     const retryable = isRetryableObjectSummaryError(err);
