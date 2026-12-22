@@ -103,6 +103,38 @@ describe('task category classifier', () => {
     expect(buildTaskCategoryBatchPrompt(packets)).toContain('Design the homepage');
   });
 
+  it('asks again, with a new prompt, for tasks an answer left out', async () => {
+    const packets = [
+      { key: '0:0', packet: buildTaskCategoryPacket({ title: 'Design the homepage' }) },
+      { key: '0:1', packet: buildTaskCategoryPacket({ title: 'Implement the API' }) },
+    ];
+    // Model a job that replays the stored answer of any prompt it already sent.
+    const stored = new Map<string, unknown>();
+    const answers = [
+      { predictions: [] },
+      {
+        predictions: [
+          { key: '0:0', category: 'design', confidence: 0.9 },
+          { key: '0:1', category: 'engineering', confidence: 0.95 },
+        ],
+      },
+    ];
+    const chatStructured = vi.fn(({ prompt }: { prompt: string }) => {
+      if (!stored.has(prompt)) stored.set(prompt, answers.shift());
+      return Promise.resolve({ object: stored.get(prompt), model: 'served-model' });
+    }) as unknown as NonNullable<Parameters<typeof classifyTaskCategories>[1]>['chatStructured'];
+
+    const predictions = await classifyTaskCategories(
+      packets,
+      chatStructured ? { chatStructured } : {},
+    );
+
+    expect(predictions.map(({ key, category }) => [key, category])).toEqual([
+      ['0:0', 'design'],
+      ['0:1', 'engineering'],
+    ]);
+  });
+
   it('rejects a batch that drops a proposal key', async () => {
     const packets = [
       { key: '0:0', packet: buildTaskCategoryPacket({ title: 'Design the homepage' }) },

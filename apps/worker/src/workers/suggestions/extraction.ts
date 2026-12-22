@@ -100,6 +100,9 @@ export async function runSuggestionExtraction(
     modelId,
     prompt,
     sourceInstructions: source.draftInstructions,
+    packRowIds: pack.evidencePack.items
+      .filter((item) => item.contentText.trim())
+      .map((item) => item.id),
   });
   if (source.isCurrent && !(await source.isCurrent(deps.db))) return 0;
 
@@ -187,7 +190,7 @@ export async function runSuggestionExtraction(
         conversation,
         pack,
         hubs: planning.hubRows,
-        memberIds: new Set(objects.memberRows.map((member) => member.userId)),
+        members: objects.memberRows,
       }).ground(normalized.matchingRowsForCreates, normalized.enrichedBundles)
     : { bundles: normalized.enrichedBundles, claims: emptyGroundingClaims() };
   const finalized = await finalizeProposalBundles(scope, {

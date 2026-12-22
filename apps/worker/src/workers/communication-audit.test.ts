@@ -8,6 +8,7 @@ import {
   communicationGroundingDegradations,
   markUnverifiedGrounding,
 } from '#src/workers/communication-audit.js';
+import { suggestionExtractionSchema } from '#src/workers/suggestions/schemas.js';
 import { auditCommunicationDrafts } from '#src/workers/suggestions/stages/audit.js';
 const event = '11111111-1111-4111-8111-111111111111';
 const bundles = [{ items: [{ auditId: 'task', proposedPayload: {} }] }];
@@ -314,4 +315,27 @@ test('the check can cite only rows the evidence pack holds', async () => {
   );
   expect(accepts?.(packed)).toBe(true);
   expect(accepts?.(omitted)).toBe(false);
+});
+
+test('an unaudited draft can cite only the pack rows it was given', () => {
+  const schema = suggestionExtractionSchema([event]);
+  const draft = (rawEventId: string) => ({
+    bundles: [
+      {
+        title: 'Renewal',
+        confidence: 'high',
+        items: [
+          {
+            operation: 'create',
+            targetKind: 'task',
+            title: 'Send the quote',
+            proposedPayload: { canonicalName: 'Send the quote' },
+            evidenceRawEventIds: [rawEventId],
+          },
+        ],
+      },
+    ],
+  });
+  expect(schema.safeParse(draft(event)).success).toBe(true);
+  expect(schema.safeParse(draft('22222222-2222-4222-8222-222222222222')).success).toBe(false);
 });

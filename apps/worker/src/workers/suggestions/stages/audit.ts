@@ -153,6 +153,7 @@ export async function auditCommunicationDrafts(
       : z.uuid(),
     coverage: itemCoverageSchema,
   });
+  const pendingTaskIds = new Set(pendingTaskRows.map((item) => item.id));
   const auditSchema = z
     .object({
       bundles: z
@@ -233,6 +234,16 @@ export async function auditCommunicationDrafts(
           code: 'custom',
           path: ['coverage'],
           message: `Return 1–${COMMUNICATION_AUDIT_MAX_ACCOUNTING} total coverage entries, including an evidenced no_action entry when no proposal is needed`,
+        });
+      if (
+        audit.bundles.some((bundle) =>
+          bundle.items.some((item) => item.targetId && pendingTaskIds.has(item.targetId)),
+        )
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['bundles'],
+          message: 'A pending approval is not a canonical record and cannot be a targetId',
         });
       const decisions = [...audit.pendingAmendments, ...audit.rejectedAmendments];
       for (const candidate of amendmentCandidates) {
@@ -319,15 +330,6 @@ export async function auditCommunicationDrafts(
     amendmentIds.some((id) => !amendmentCandidates.some((candidate) => candidate.id === id))
   )
     throw new Error('Communication audit selected an unavailable pending amendment');
-  const pendingTaskIds = new Set(pendingTaskRows.map((item) => item.id));
-  if (
-    audited.bundles.some((bundle) =>
-      bundle.items.some((item) => item.targetId && pendingTaskIds.has(item.targetId)),
-    )
-  )
-    throw new Error(
-      'Communication audit cannot target a pending task approval as a canonical record',
-    );
   const selectedAmendments = amendmentCandidates.filter((candidate) =>
     amendmentIds.includes(candidate.id),
   );
@@ -336,7 +338,7 @@ export async function auditCommunicationDrafts(
     items: bundle.items.map(({ coverage, sourceDraftId, ...item }, i) => ({
       ...item,
       proposedPayload: withDraftPriority(
-        item.proposedPayload,
+        withUtcDeadline(item.proposedPayload),
         draftRecords.find((draft) => draft.id === sourceDraftId)?.item.proposedPayload,
       ),
       auditId: `checked-${b}-${i}`,
@@ -352,6 +354,14 @@ export async function auditCommunicationDrafts(
     })),
   }));
   return { bundles: auditedBundles, selectedAmendments };
+}
+
+/** Stored deadlines are UTC instants; the model may answer with the workspace's offset. */
+function withUtcDeadline(payload: Record<string, unknown>): Record<string, unknown> {
+  if (typeof payload.dueAt !== 'string' || !/T.*[+-]\d{2}:?\d{2}$/u.test(payload.dueAt))
+    return payload;
+  const due = new Date(payload.dueAt);
+  return Number.isNaN(due.getTime()) ? payload : { ...payload, dueAt: due.toISOString() };
 }
 
 /**

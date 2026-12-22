@@ -1322,10 +1322,8 @@ test('pending approval IDs cannot become canonical task update targets', async (
       } as never;
     },
   });
-  expect(result.executionErrors.length).toBeGreaterThan(0);
-  expect(result.executionFailureDetails).toContain(
-    'Communication audit cannot target a pending task approval as a canonical record',
-  );
+  // The answer fails its schema, so it is never stored and a retry can ask again.
+  expect(result.executionErrors).toContain('ZodError');
   expect(result.protectedPendingChanged).toBe(false);
   expect(result.acceptanceErrors).toBe(0);
   expect(scoreCommunications(row, result).passed).toBe(false);

@@ -99,19 +99,27 @@ const suggestionBundleBaseSchema = z.object({
 
 // Every source builds an evidence pack, so a drafted item must cite it: the
 // structured output then cannot omit the citation that validation requires.
-const draftedItemSchema = suggestionItemObjectSchema
-  .extend({ evidenceRawEventIds: z.array(z.uuid()).min(1).max(32) })
-  .superRefine(refineSuggestionItemTarget);
-
-export const suggestionExtractionSchema = z.object({
-  bundles: z
-    .array(
-      suggestionBundleBaseSchema.extend({
-        items: z.array(draftedItemSchema).max(SUGGESTION_MAX_ITEMS),
-      }),
-    )
-    .max(SUGGESTION_MAX_BUNDLES),
-});
+// A job retry replays a completed draft, so a citation outside the pack has to fail
+// here, where the fallback model can answer, rather than in later validation.
+export function suggestionExtractionSchema(packRowIds: readonly string[]) {
+  const draftedItemSchema = suggestionItemObjectSchema
+    .extend({
+      evidenceRawEventIds: z
+        .array(z.enum([...packRowIds]))
+        .min(1)
+        .max(32),
+    })
+    .superRefine(refineSuggestionItemTarget);
+  return z.object({
+    bundles: z
+      .array(
+        suggestionBundleBaseSchema.extend({
+          items: z.array(draftedItemSchema).max(SUGGESTION_MAX_ITEMS),
+        }),
+      )
+      .max(SUGGESTION_MAX_BUNDLES),
+  });
+}
 
 export function refineHumanItem(
   item: Pick<

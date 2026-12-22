@@ -71,7 +71,7 @@ async function runQueuedEmbed(rawEventId: string) {
   throw new Error('Expected capture indexing to leave the ingest rate-limit delay');
 }
 
-test('indexes an authenticated ingest webhook without creating an approval for a pulse', async ({
+test('indexes an authenticated ingest webhook and queues its proposal review', async ({
   request,
 }) => {
   const scope = ownerScope();
