@@ -1,10 +1,16 @@
 import { expect } from '@timeline/test-support';
 import { vi } from '@timeline/test-support';
-import { describe, it } from 'bun:test';
+import type { LanguageModel } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
+import { afterEach, beforeEach, describe, it } from 'bun:test';
 import type { ZodType } from 'zod';
 
 import { resetEnvForTests } from '#src/env.js';
-import type { ChatStructuredInput, ChatStructuredResult } from '#src/llm/chat.js';
+import {
+  chatStructured,
+  type ChatStructuredInput,
+  type ChatStructuredResult,
+} from '#src/llm/chat.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { buildTimelineMoments, type TimelineMomentEvent } from '#src/timeline-moments/index.js';
 import {
@@ -13,12 +19,100 @@ import {
   buildTimelineMomentPresentationCacheKey,
   buildTimelineMomentPresentationPrompt,
   generateTimelineMomentPresentation,
+  normalizeTimelineMomentPresentationOutput,
   timelineMomentPresentationEligibility,
+  timelineMomentPresentationSuggestionSchema,
 } from '#src/timeline-moments/presentation.js';
 
 const ENV_BACKUP = { ...process.env };
 const liveOpenRouterIt =
   ENV_BACKUP.OPENROUTER_API_KEY && ENV_BACKUP.OPENROUTER_LIVE_TESTS === '1' ? it : it.skip;
+
+function makeMockModel(text: string): LanguageModel {
+  return new MockLanguageModelV3({
+    doGenerate: (() =>
+      Promise.resolve({
+        finishReason: { unified: 'stop', raw: undefined },
+        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        content: [{ type: 'text', text }],
+        warnings: [],
+      })) as never,
+  });
+}
+
+function overLengthPresentationOutput() {
+  return {
+    title: `Launch review ${'t'.repeat(120)}`,
+    summary: `The team confirmed the launch window. ${'s'.repeat(600)}`,
+    previewEventIds: ['message-a', 'message-b', 'message-c', 'message-a', 'message-b', 'message-c'],
+    topicLabels: [
+      `scheduling-${'a'.repeat(40)}`,
+      'launch',
+      'review',
+      'timeline',
+      'handoff',
+      'extra-topic',
+    ],
+    impactHints: [
+      {
+        kind: `calendar-${'k'.repeat(40)}`,
+        label: `Planning sync for the launch review ${'l'.repeat(120)}`,
+        confidence: 0.8,
+        sourceEventIds: [
+          'message-a',
+          'message-b',
+          'message-c',
+          'message-a',
+          'message-b',
+          'message-c',
+          'message-a',
+          'message-b',
+          'message-c',
+          'message-a',
+          'message-b',
+        ],
+      },
+      {
+        kind: 'task',
+        label: 'Send invite',
+        confidence: 0.7,
+        sourceEventIds: ['message-c'],
+      },
+      {
+        kind: 'task',
+        label: 'Share notes',
+        confidence: 0.6,
+        sourceEventIds: ['message-b'],
+      },
+      {
+        kind: 'task',
+        label: 'Book room',
+        confidence: 0.5,
+        sourceEventIds: ['message-a'],
+      },
+      {
+        kind: 'task',
+        label: 'Confirm attendees',
+        confidence: 0.4,
+        sourceEventIds: ['message-a'],
+      },
+      {
+        kind: 'task',
+        label: 'Extra hint',
+        confidence: 0.3,
+        sourceEventIds: ['message-a'],
+      },
+    ],
+    crossSourceLinks: [
+      {
+        artifactLabel: `Launch brief ${'b'.repeat(120)}`,
+        confidence: 0.9,
+        sourceEventIds: ['message-a', 'message-c'],
+        rationale: `The brief matches the confirmed meeting. ${'r'.repeat(400)}`,
+      },
+    ],
+  };
+}
 
 function event(input: Partial<TimelineMomentEvent> & Pick<TimelineMomentEvent, 'id' | 'source'>) {
   return {
@@ -38,6 +132,22 @@ function event(input: Partial<TimelineMomentEvent> & Pick<TimelineMomentEvent, '
 }
 
 describe('timeline moment AI presentation', () => {
+  beforeEach(() => {
+    process.env = {
+      ...ENV_BACKUP,
+      AUTH_SECRET: 'a'.repeat(32),
+      DATABASE_URL: 'postgres://x:y@localhost:5432/x',
+      OPENROUTER_API_KEY: 'sk-test-key',
+      OPENROUTER_BASE_URL: 'https://example.test/v1',
+    };
+    resetEnvForTests();
+  });
+
+  afterEach(() => {
+    process.env = { ...ENV_BACKUP };
+    resetEnvForTests();
+  });
+
   it('builds cache keys from visible evidence, visibility, impact, artifacts, prompt, and model', () => {
     const [moment] = buildTimelineMoments(
       [
@@ -432,6 +542,155 @@ describe('timeline moment AI presentation', () => {
         model: 'test/model',
       },
     });
+  });
+
+  it('clamps over-length presentation fields so structured generation can succeed', async () => {
+    const raw = overLengthPresentationOutput();
+    expect(timelineMomentPresentationSuggestionSchema.safeParse(raw).success).toBe(false);
+
+    const normalized = normalizeTimelineMomentPresentationOutput(raw);
+    const parsed = timelineMomentPresentationSuggestionSchema.parse(normalized);
+    expect(parsed.title).toHaveLength(120);
+    expect(parsed.summary).toHaveLength(600);
+    expect(parsed.previewEventIds).toHaveLength(5);
+    expect(parsed.topicLabels).toHaveLength(5);
+    expect(parsed.topicLabels[0]).toHaveLength(40);
+    expect(parsed.impactHints).toHaveLength(5);
+    expect(parsed.impactHints[0]?.kind).toHaveLength(40);
+    expect(parsed.impactHints[0]?.label).toHaveLength(120);
+    expect(parsed.impactHints[0]?.sourceEventIds).toHaveLength(10);
+    expect(parsed.crossSourceLinks[0]?.artifactLabel).toHaveLength(120);
+    expect(parsed.crossSourceLinks[0]?.rationale).toHaveLength(400);
+    expect(normalizeTimelineMomentPresentationOutput('not-an-object')).toBe('not-an-object');
+    expect(
+      timelineMomentPresentationSuggestionSchema.safeParse(
+        normalizeTimelineMomentPresentationOutput({ title: 1 }),
+      ).success,
+    ).toBe(false);
+
+    const structured = await chatStructured(
+      {
+        stage: 'moment.presentation',
+        model: TIMELINE_MODELS.summarization.id,
+        schema: timelineMomentPresentationSuggestionSchema,
+        normalizeOutput: normalizeTimelineMomentPresentationOutput,
+        prompt: 'Write a timeline moment presentation.',
+      },
+      { model: makeMockModel(JSON.stringify(raw)) },
+    );
+    expect(structured.object.impactHints[0]?.label).toHaveLength(120);
+
+    const [moment] = buildTimelineMoments(
+      [
+        event({
+          id: 'message-a',
+          source: 'telegram',
+          contentText: 'Can we meet at 16:20?',
+          sourceMetadata: { tg_chat_id: 'chat-a' },
+        }),
+        event({
+          id: 'message-b',
+          source: 'telegram',
+          contentText: 'Yes, 16:20 works.',
+          occurredAt: '2026-06-27T18:01:00.000Z',
+          sourceMetadata: { tg_chat_id: 'chat-a' },
+        }),
+        event({
+          id: 'message-c',
+          source: 'telegram',
+          contentText: 'Booked.',
+          occurredAt: '2026-06-27T18:02:00.000Z',
+          sourceMetadata: { tg_chat_id: 'chat-a' },
+        }),
+      ],
+      new Map(),
+    );
+    if (!moment) throw new Error('expected moment');
+    const chatStructuredMock = vi.fn(
+      <TSchema extends ZodType>(
+        input: ChatStructuredInput<TSchema>,
+      ): Promise<ChatStructuredResult<TSchema>> => {
+        const candidate = input.normalizeOutput ? input.normalizeOutput(raw) : raw;
+        return Promise.resolve({
+          model: 'test/model',
+          object: input.schema.parse(candidate),
+        });
+      },
+    );
+
+    const generated = await generateTimelineMomentPresentation(moment, {
+      teamId: 'team-a',
+      model: 'test/model',
+      chatStructured: chatStructuredMock,
+    });
+    expect(generated.status).toBe('generated');
+    if (generated.status !== 'generated') throw new Error(`unexpected status ${generated.status}`);
+    expect(generated.suggestion.title).toBe(parsed.title);
+    expect(generated.suggestion.summary).toBe(parsed.summary);
+    expect(generated.suggestion.previewEventIds).toEqual([
+      'message-a',
+      'message-b',
+      'message-c',
+      'message-a',
+      'message-b',
+    ]);
+    expect(generated.suggestion.impactHints[0]?.label).toBe(parsed.impactHints[0]?.label);
+    expect(generated.suggestion.impactHints).toHaveLength(5);
+  });
+
+  it('drops an emoji that the length limit would cut in half', () => {
+    const parsed = timelineMomentPresentationSuggestionSchema.parse(
+      normalizeTimelineMomentPresentationOutput({
+        title: `${'t'.repeat(119)}🚀 launch`,
+        summary: 'The team confirmed the launch.',
+        previewEventIds: ['message-a'],
+      }),
+    );
+    expect(parsed.title).toBe('t'.repeat(119));
+  });
+
+  it('clamps over-length presentation JSON on the json_object fallback path', async () => {
+    const raw = overLengthPresentationOutput();
+    let calls = 0;
+    const fetchStub = (_url: string | URL | Request, _init?: RequestInit) => {
+      calls += 1;
+      const content = calls === 1 ? 'I cannot produce structured JSON.' : JSON.stringify(raw);
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: `chatcmpl-presentation-${String(calls)}`,
+            object: 'chat.completion',
+            created: 0,
+            model: TIMELINE_MODELS.summarization.id,
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    };
+
+    const result = await chatStructured(
+      {
+        stage: 'moment.presentation',
+        model: TIMELINE_MODELS.summarization.id,
+        schema: timelineMomentPresentationSuggestionSchema,
+        normalizeOutput: normalizeTimelineMomentPresentationOutput,
+        prompt: 'Write a timeline moment presentation.',
+      },
+      { fetch: fetchStub },
+    );
+
+    expect(calls).toBe(2);
+    expect(result.object.impactHints[0]?.label).toHaveLength(120);
+    expect(result.object.title).toHaveLength(120);
+    expect(result.object.topicLabels).toHaveLength(5);
   });
 
   liveOpenRouterIt(
