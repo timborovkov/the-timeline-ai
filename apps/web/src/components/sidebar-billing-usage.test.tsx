@@ -34,7 +34,6 @@ describe('SidebarBillingUsage', () => {
     detailLabel: '$18 of $25',
     overageLabel: '+$4.20 overage',
     overageCents: 420,
-    href: '/app/team?section=billing',
     canManageBilling: true,
   };
 
@@ -45,13 +44,13 @@ describe('SidebarBillingUsage', () => {
     expect(html).toContain('$18 of $25');
     expect(html).not.toContain('>72%<');
     expect(html).not.toContain('+$4.20 overage');
-    expect(html).toContain('href="/app/team?section=billing"');
+    expect(html).toContain('href="/app/usage"');
   });
 
   it('hides the meter for members under the cap', () => {
     const html = renderToStaticMarkup(
       <SidebarBillingUsage
-        summary={{ ...summary, canManageBilling: false, href: '/app/usage', atLimit: false }}
+        summary={{ ...summary, canManageBilling: false, atLimit: false }}
         expanded
       />,
     );
@@ -151,7 +150,7 @@ describe('SidebarBillingUsage', () => {
   it('shows only a cap notice for members at the cap', () => {
     const html = renderToStaticMarkup(
       <SidebarBillingUsage
-        summary={{ ...summary, canManageBilling: false, href: '/app/usage', atLimit: true }}
+        summary={{ ...summary, canManageBilling: false, atLimit: true }}
         expanded
       />,
     );
@@ -164,7 +163,8 @@ describe('SidebarBillingUsage', () => {
   it('renders a compact control when collapsed', () => {
     const html = renderToStaticMarkup(<SidebarBillingUsage summary={summary} expanded={false} />);
     expect(html).toContain('data-sidebar-billing');
-    expect(html).toContain('Open billing');
+    expect(html).toContain('Open usage');
+    expect(html).toContain('href="/app/usage"');
     expect(html).toContain('size-9');
     expect(html).not.toContain('>72%<');
   });

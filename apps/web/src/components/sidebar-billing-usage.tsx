@@ -75,7 +75,7 @@ function SidebarBillingSummaryView({
     const label = memberLimitLabel(summary.planId);
     return (
       <Link
-        href={summary.href}
+        href="/app/usage"
         data-sidebar-billing
         data-plan={summary.planId}
         aria-label={`${label}. Open usage.`}
@@ -106,8 +106,8 @@ function SidebarBillingSummaryView({
       <Tooltip>
         <TooltipTrigger asChild>
           <Link
-            href={summary.href}
-            aria-label={`${tooltip}. Open billing.`}
+            href="/app/usage"
+            aria-label={`${tooltip}. Open usage.`}
             data-sidebar-billing
             data-plan={summary.planId}
             className={cn(
@@ -137,10 +137,10 @@ function SidebarBillingSummaryView({
 
   return (
     <Link
-      href={summary.href}
+      href="/app/usage"
       data-sidebar-billing
       data-plan={summary.planId}
-      aria-label={`${tooltip}. Open billing.`}
+      aria-label={`${tooltip}. Open usage.`}
       className={cn(
         'block w-full rounded-sm border border-border bg-bg px-3 py-2.5 transition-colors hover:bg-surface-2',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-1 focus-visible:ring-offset-bg',
