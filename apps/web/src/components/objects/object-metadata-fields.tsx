@@ -8,7 +8,6 @@ import {
 } from '@timeline/shared/objects/metadata-schemas';
 import type * as objects from '@timeline/shared/objects/types';
 import { Plus, X } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { useId, useState, useTransition } from 'react';
 
 import { updateObjectMetadataAction } from '@/app/actions/objects';
@@ -40,7 +39,6 @@ export function ObjectMetadataFields({
   detail: objects.ObjectDetail;
   disabled?: boolean;
 }) {
-  const router = useRouter();
   const formId = useId();
   const [pending, startTransition] = useTransition();
   const [adding, setAdding] = useState(false);
@@ -55,7 +53,7 @@ export function ObjectMetadataFields({
   function saveField(key: string, rawValue: string): void {
     const label = metadataFieldLabel(key);
     startTransition(async () => {
-      const result = await notifyAction({
+      await notifyAction({
         id: `object:${detail.id}:metadata:${key}`,
         loading: `Updating ${label}…`,
         success: `${label} updated`,
@@ -66,7 +64,6 @@ export function ObjectMetadataFields({
             metadata: { [key]: rawValue.trim() || null },
           }),
       });
-      if (!result.error) router.refresh();
     });
   }
 
@@ -91,14 +88,13 @@ export function ObjectMetadataFields({
         setAdding(false);
         setNewLabel('');
         setNewValue('');
-        router.refresh();
       }
     });
   }
 
   function removeCustomField(key: string): void {
     startTransition(async () => {
-      const result = await notifyAction({
+      await notifyAction({
         id: `object:${detail.id}:metadata:remove:${key}`,
         loading: 'Removing field…',
         success: 'Field removed',
@@ -109,7 +105,6 @@ export function ObjectMetadataFields({
             metadata: { [key]: null },
           }),
       });
-      if (!result.error) router.refresh();
     });
   }
 

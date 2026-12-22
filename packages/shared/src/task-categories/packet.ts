@@ -45,6 +45,8 @@ export const taskCategoryClassificationSchema = z.object({
   confidence: z.number().min(0).max(1),
 });
 
+export const TASK_CATEGORY_BATCH_LIMIT = 25;
+
 export const taskCategoryBatchClassificationSchema = z.object({
   predictions: z
     .array(
@@ -54,7 +56,7 @@ export const taskCategoryBatchClassificationSchema = z.object({
         confidence: z.number().min(0).max(1),
       }),
     )
-    .max(25),
+    .max(TASK_CATEGORY_BATCH_LIMIT),
 });
 
 export interface TaskCategoryBatchItem {

@@ -16,7 +16,6 @@ import { eventSource, type Db } from '@timeline/db';
 import { BOARD_TEMPLATE_KINDS } from '@timeline/db/contracts/board-kinds';
 import { z } from 'zod';
 
-import { fenceExternalMetadata, fenceExternalText } from '#src/agent/external-content.js';
 import * as agent from '#src/agent/index.js';
 import {
   buildPresentedTimelineMoments,
@@ -56,6 +55,7 @@ import {
   getIntegrationResourceInput,
   nativeProviderSchema,
 } from '#src/integrations/tool-inputs.js';
+import { fenceExternalMetadata, fenceExternalText } from '#src/llm/external-content.js';
 import { childLogger } from '#src/logger.js';
 import { type McpAuthPrincipal, resolveMcpBearer } from '#src/mcp-server/oauth.js';
 import * as objects from '#src/objects/index.js';
@@ -65,7 +65,6 @@ import { enrichEvidenceContext } from '#src/retrieval/context.js';
 import type { SearchRankingSummary } from '#src/retrieval/ranking.js';
 import { taskCategorySchema } from '#src/task-categories/types.js';
 import { withTeam, type TeamScope } from '#src/team-scope.js';
-import { resolveTimePhrase, workspaceTimeContext } from '#src/time/index.js';
 import {
   timelineMomentLookupPlan,
   type TimelineMoment,
@@ -1097,39 +1096,12 @@ async function executeReadCapability(
         created_by_user_id: event.createdByUserId,
       };
     }
-    case 'timeline.resolve_time_context': {
-      const input = z
-        .object({
-          phrase: z.string().trim().min(1).max(100).optional(),
-          referenceDate: z.iso.datetime().optional(),
-        })
-        .parse(args);
-      const settings = await scope.calendar.getCalendarSettings();
-      const referenceDate = input.referenceDate
-        ? new Date(input.referenceDate)
-        : (executionContext.currentDate ?? new Date());
-      const context = workspaceTimeContext(settings.defaultTimezone, referenceDate);
-      const resolved = input.phrase
-        ? resolveTimePhrase(input.phrase, {
-            timezone: settings.defaultTimezone,
-            referenceDate,
-          })
-        : null;
-      return {
-        context,
-        resolved: resolved
-          ? {
-              phrase: resolved.phrase,
-              timezone: resolved.timezone,
-              local_start_date: resolved.localStartDate,
-              local_end_date: resolved.localEndDate,
-              from: resolved.from.toISOString(),
-              to: resolved.to.toISOString(),
-              explanation: resolved.explanation,
-            }
-          : null,
-      };
-    }
+    case 'timeline.resolve_time_context':
+      return agent.executeAgentTool(
+        'resolve_time_context',
+        { scope, options: {}, currentDate: executionContext.currentDate ?? new Date() },
+        args,
+      );
     case 'timeline.list_integrations': {
       const input = listIntegrationsInput.parse(args);
       const rows = await scope.integrations.listIntegrations();

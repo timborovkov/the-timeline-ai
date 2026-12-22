@@ -285,6 +285,44 @@ export async function handleSlackSlashCommand(
   );
 }
 
+/** One stateless agent answer for `/ask` and channel mentions, as Slack reply text. */
+async function askSlackAgent(
+  deps: Pick<SlackIngestDeps, 'db' | 'onAgentToolError' | 'onAgentError' | 'agentDeps'>,
+  route: { teamId: string; userId: string; userName: string; trustedTeamActor: boolean },
+  question: string,
+): Promise<string> {
+  const result = await askAgent(
+    {
+      db: deps.db,
+      teamId: route.teamId,
+      userId: route.userId,
+      deliverySurface: 'slack',
+      userName: route.userName,
+      trustedTeamActor: route.trustedTeamActor,
+      ...(route.trustedTeamActor
+        ? {
+            toolMode: 'proposal_only' as const,
+            proposalOrigin: { surface: 'slack', actorKind: 'team_agent' as const },
+          }
+        : {}),
+      question,
+    },
+    {
+      ...deps.agentDeps,
+      onToolError: deps.onAgentToolError,
+      onAgentError: deps.onAgentError,
+      sanitizeError: redactConversationError,
+    },
+  );
+  if (result.ok) return result.answer;
+  return result.error === 'security_blocked' ||
+    result.error === 'free_allowance_reached' ||
+    result.error === 'usage_limit_reached' ||
+    result.error === 'spend_cap_reached'
+    ? askBillingUserMessage(result.error)
+    : 'Timeline could not answer that right now.';
+}
+
 async function handleSlackAskCommand(
   deps: {
     db: Db;
@@ -339,46 +377,13 @@ async function handleSlackAskCommand(
       );
       if (!claim) return;
       try {
-        const result = await askAgent(
-          {
-            db: deps.db,
-            teamId: route.teamId,
-            userId: route.userId,
-            deliverySurface: 'slack',
-            userName: route.userName,
-            trustedTeamActor: route.trustedTeamActor,
-            ...(route.trustedTeamActor
-              ? {
-                  toolMode: 'proposal_only' as const,
-                  proposalOrigin: { surface: 'slack', actorKind: 'team_agent' as const },
-                }
-              : {}),
-            question,
-          },
-          {
-            ...deps.agentDeps,
-            onToolError: deps.onAgentToolError,
-            onAgentError: deps.onAgentError,
-            sanitizeError: redactConversationError,
-          },
-        );
+        const answer = await askSlackAgent(deps, route, question);
         await assertActivePrincipal(
           deps.db,
           route.teamId,
           route.trustedTeamActor ? undefined : route.userId,
         );
-        await replyToSlackCommand(
-          api,
-          input,
-          result.ok
-            ? result.answer
-            : result.error === 'security_blocked' ||
-                result.error === 'free_allowance_reached' ||
-                result.error === 'usage_limit_reached' ||
-                result.error === 'spend_cap_reached'
-              ? askBillingUserMessage(result.error)
-              : 'Timeline could not answer that right now.',
-        );
+        await replyToSlackCommand(api, input, answer);
       } catch (err) {
         if (isBillingAdmissionError(err)) throw err;
         await assertActivePrincipal(
@@ -1071,40 +1076,20 @@ async function handleAppMention(
         return;
       }
       try {
-        const result = await askAgent(
+        const answer = await askSlackAgent(
+          deps,
           {
-            db: deps.db,
             teamId: route.teamId,
             userId: route.linkedUserId ?? TEAM_BOT_ACTOR_USER_ID,
-            deliverySurface: 'slack',
             userName: route.linkedUserName ?? 'a teammate',
             trustedTeamActor: !route.linkedUserId && !route.isDm,
-            ...(!route.linkedUserId && !route.isDm
-              ? {
-                  toolMode: 'proposal_only' as const,
-                  proposalOrigin: { surface: 'slack', actorKind: 'team_agent' as const },
-                }
-              : {}),
-            question,
           },
-          {
-            ...deps.agentDeps,
-            onToolError: deps.onAgentToolError,
-            onAgentError: deps.onAgentError,
-            sanitizeError: redactConversationError,
-          },
+          question,
         );
         await send({
           channel: event.channel,
           thread_ts: event.thread_ts ?? event.ts,
-          text: result.ok
-            ? result.answer
-            : result.error === 'security_blocked' ||
-                result.error === 'free_allowance_reached' ||
-                result.error === 'usage_limit_reached' ||
-                result.error === 'spend_cap_reached'
-              ? askBillingUserMessage(result.error)
-              : 'Timeline could not answer that right now.',
+          text: answer,
         });
       } catch (err) {
         if (isBillingAdmissionError(err)) throw err;

@@ -27,6 +27,7 @@ import {
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { openRouterPrivateProviderOptions } from '#src/llm/privacy.js';
 import { createOpenRouterProvider } from '#src/llm/provider.js';
+import type { AiStage } from '#src/llm/stage.js';
 import {
   generateObject,
   generateText,
@@ -59,12 +60,14 @@ export const DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS = 8_000;
 export const STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS = 24_000;
 
 export interface ChatStructuredInput<TSchema extends z.ZodType> {
+  /** Feature stage this call is billed and traced under. */
+  stage: AiStage;
   schema: TSchema;
   normalizeOutput?: (value: unknown) => unknown;
   prompt: string;
   instructions?: string;
-  /** Override the configured extraction model for this call. */
-  model?: string;
+  /** Model id for this call, from `TIMELINE_MODELS.<role>.id`. */
+  model: string;
   /**
    * Override the default completion-token reservation. Prefer batching bulk
    * prompts; raise this only when a single structured response legitimately
@@ -146,10 +149,6 @@ class JsonObjectFallbackParseError extends Error {
     if (usage?.providerMetadata !== undefined) this.providerMetadata = usage.providerMetadata;
     if (usage?.totalUsage !== undefined) this.totalUsage = usage.totalUsage;
   }
-}
-
-function resolveDefaultModelId(): string {
-  return TIMELINE_MODELS.extraction.id;
 }
 
 function resolveAgentModelId(): string {
@@ -446,7 +445,7 @@ async function generateStructuredObject<TSchema extends z.ZodType>({
   // the "use generateText with output" deprecation guidance applies to chat
   // surfaces where streaming matters. Revisit once that path is stable.
   // eslint-disable-next-line @typescript-eslint/no-deprecated
-  const result = await generateObject({
+  return generateObject({
     model,
     schema,
     prompt,
@@ -466,9 +465,6 @@ async function generateStructuredObject<TSchema extends z.ZodType>({
       },
     ),
   });
-  // A schema-valid object is usable even if the provider also reported
-  // finish_reason=length. Length retries run only when generation fails.
-  return result;
 }
 
 async function generateJsonObjectFallback<TSchema extends z.ZodType>({
@@ -572,14 +568,15 @@ export async function chatStructured<TSchema extends z.ZodType>(
   input: ChatStructuredInput<TSchema>,
   deps: ChatDeps = {},
 ): Promise<ChatStructuredResult<TSchema>> {
-  const modelId = input.model ?? resolveDefaultModelId();
+  const modelId = input.model;
   const maxOutputTokens = input.maxOutputTokens ?? DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS;
   return wrapAiFailure({ operation: 'llm.chatStructured', model: modelId }, async () => {
     return withAiMetering(
       {
         operationClass: 'chat_structured',
+        operationKey: 'chat_structured',
+        stage: input.stage,
         model: modelId,
-        stage: 'chat_structured',
         callMaterial: structuredCallMaterial({
           modelId,
           maxOutputTokens,
@@ -624,6 +621,8 @@ export async function chatStructured<TSchema extends z.ZodType>(
             timedOut: () => timeout.aborted && !input.abortSignal?.aborted,
           };
         };
+        // Once an answer hits the limit, every later attempt keeps the larger budget.
+        let completionBudget = maxOutputTokens;
         const runModel = async (
           candidateModelId: string,
           lastModel: boolean,
@@ -659,17 +658,17 @@ export async function chatStructured<TSchema extends z.ZodType>(
             return { object, model: candidateModelId };
           };
           try {
-            return acceptStructured(await runStructured(maxOutputTokens, structured.abortSignal));
+            return acceptStructured(await runStructured(completionBudget, structured.abortSignal));
           } catch (err) {
             if (isBillingAdmissionError(err)) throw err;
             captureFinish(openRouterFinishFromCaughtError(err));
             if (structured.timedOut()) return fail(new StructuredAttemptTimeoutError(err));
             let structuredError = err;
-            let completionBudget = maxOutputTokens;
             const lengthRetryBudget = isLengthLimitedStructuredFailure(err)
-              ? nextStructuredLengthRetryBudget(maxOutputTokens)
+              ? nextStructuredLengthRetryBudget(completionBudget)
               : undefined;
             if (lengthRetryBudget !== undefined) {
+              completionBudget = lengthRetryBudget;
               const lengthRetry = attempt(lastModel ? 1 : 0.5);
               try {
                 return acceptStructured(
@@ -681,10 +680,16 @@ export async function chatStructured<TSchema extends z.ZodType>(
                 if (lengthRetry.timedOut())
                   return fail(new StructuredAttemptTimeoutError(retryErr));
                 structuredError = retryErr;
-                completionBudget = lengthRetryBudget;
               }
             }
             if (deps.model || !shouldFallbackToJsonObject(structuredError))
+              return fail(structuredError);
+            // JSON mode has the same limit, so an answer cut off at the ceiling
+            // moves on to the other model instead of paying for the same failure.
+            if (
+              isLengthLimitedStructuredFailure(structuredError) &&
+              nextStructuredLengthRetryBudget(completionBudget) === undefined
+            )
               return fail(structuredError);
             const unstructured = attempt(lastModel ? 1 : 0.5);
             const fallbackModel = buildOpenRouterLanguageModel(candidateModelId, deps, {
@@ -712,6 +717,7 @@ export async function chatStructured<TSchema extends z.ZodType>(
                   ? nextStructuredLengthRetryBudget(completionBudget)
                   : undefined;
                 if (jsonLengthRetryBudget !== undefined) {
+                  completionBudget = jsonLengthRetryBudget;
                   const jsonLengthRetry = attempt(lastModel ? 1 : 0.5);
                   try {
                     return await runJsonObject(jsonLengthRetryBudget, jsonLengthRetry.abortSignal);
@@ -751,7 +757,9 @@ export async function chatStructured<TSchema extends z.ZodType>(
           const value = await runModel(modelId, false);
           const finish = finishEvent();
           const titled = accumulatedUsd > 0 ? { ...value, openRouterUsd: accumulatedUsd } : value;
-          return finish ? { value: titled, finish } : { value: titled };
+          return finish
+            ? { value: titled, finish, model: value.model }
+            : { value: titled, model: value.model };
         } catch (err) {
           if (isBillingAdmissionError(err)) throw err;
           const fallbackModelId = TIMELINE_MODELS.structuredFallback.id;
@@ -766,7 +774,9 @@ export async function chatStructured<TSchema extends z.ZodType>(
             const value = await runModel(fallbackModelId, true);
             const finish = finishEvent();
             const titled = accumulatedUsd > 0 ? { ...value, openRouterUsd: accumulatedUsd } : value;
-            return finish ? { value: titled, finish } : { value: titled };
+            return finish
+              ? { value: titled, finish, model: value.model }
+              : { value: titled, model: value.model };
           } catch (fallbackErr: unknown) {
             if (isBillingAdmissionError(fallbackErr)) throw fallbackErr;
             return fail(
@@ -783,6 +793,11 @@ export async function chatStructured<TSchema extends z.ZodType>(
 }
 
 export interface StreamChatInput<TTools extends ToolSet> {
+  /**
+   * Feature stage of this stream. The caller settles stream cost itself and
+   * passes the same stage to its settlement.
+   */
+  stage: AiStage;
   instructions: string;
   messages: ModelMessage[];
   tools: TTools;
@@ -847,6 +862,7 @@ export function streamChat<TTools extends ToolSet>(
       model: modelId,
       metadata: {
         operation: 'stream_chat',
+        stage: input.stage,
         max_steps: input.maxSteps ?? DEFAULT_AGENT_MAX_STEPS,
         requested_model_id: modelId,
         fallback_model_ids: streamChatFallbackModelIds(modelId).join(','),

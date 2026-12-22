@@ -4,7 +4,6 @@ import type * as boards from '@timeline/shared/boards';
 import { objectSupportsIdentityFacets } from '@timeline/shared/objects/identity-facets';
 import type * as objects from '@timeline/shared/objects/types';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 
 import { structureContactFromBoardNotesAction } from '@/app/actions/objects';
@@ -41,7 +40,6 @@ export function ObjectBoardContextSection({
   members?: { id: string; label: string }[];
   disabled?: boolean;
 }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   if (rows.length === 0) return null;
   const canStructureContacts = objectSupportsIdentityFacets(objectType);
@@ -93,7 +91,7 @@ export function ObjectBoardContextSection({
                   disabled={disabled || pending}
                   onClick={() => {
                     startTransition(async () => {
-                      const result = await notifyAction({
+                      await notifyAction({
                         id: `object:${entityId}:structure-contact`,
                         loading: 'Structuring contact info…',
                         success: 'Contact info structured',
@@ -104,7 +102,6 @@ export function ObjectBoardContextSection({
                             notes: row.notes ?? '',
                           }),
                       });
-                      if (!result.error) router.refresh();
                     });
                   }}
                   className={`${RAIL_QUIET_ACTION} px-0`}

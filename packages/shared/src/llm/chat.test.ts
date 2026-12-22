@@ -9,7 +9,12 @@ import { resetEnvForTests } from '#src/env.js';
 import { normalizeExtractionModelOutput } from '#src/extract/model-output.js';
 import { EXTRACTION_SYSTEM_PROMPT } from '#src/extract/prompt.js';
 import { extractionResultSchema } from '#src/extract/schema.js';
-import { DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS, chatStructured, streamChat } from '#src/llm/chat.js';
+import {
+  STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS,
+  DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS,
+  chatStructured,
+  streamChat,
+} from '#src/llm/chat.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { normalizeMeetingSummaryOutput } from '#src/meetings/model-output.js';
 import { normalizeTaskCategoryModelJson } from '#src/task-categories/model-output.js';
@@ -123,6 +128,8 @@ describe('chatStructured', () => {
 
     await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: z.object({ ok: z.boolean() }),
         prompt: 'bulk',
         maxOutputTokens: 12_000,
@@ -218,6 +225,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'extract.facts',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Alex opened a draft pull request.',
@@ -306,6 +315,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'extract.facts',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -316,6 +327,65 @@ describe('chatStructured', () => {
 
     expect(result.object).toEqual({ facts: [] });
     expect(requests.length).toBeGreaterThan(1);
+  });
+
+  it('moves to the fallback model when an answer is still cut off at the larger budget', async () => {
+    const requests: { model: string; budget: number | undefined }[] = [];
+    const fetchStub: ProviderFetch = (_url, init) => {
+      if (typeof init?.body !== 'string') throw new Error('expected request body');
+      const body = z
+        .object({
+          model: z.string(),
+          max_completion_tokens: z.number().optional(),
+          max_tokens: z.number().optional(),
+        })
+        .parse(JSON.parse(init.body));
+      requests.push({ model: body.model, budget: body.max_completion_tokens ?? body.max_tokens });
+      const recovered = body.model === TIMELINE_MODELS.structuredFallback.id;
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'chatcmpl-runaway',
+            object: 'chat.completion',
+            created: 0,
+            model: body.model,
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: recovered ? '{"facts":[]}' : '{"facts":[{"statement":"Alex mad',
+                },
+                finish_reason: recovered ? 'stop' : 'length',
+              },
+            ],
+            usage: { prompt_tokens: 4, completion_tokens: 8, total_tokens: 12 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    };
+
+    const result = await chatStructured(
+      {
+        stage: 'extract.facts',
+        model: TIMELINE_MODELS.extraction.id,
+        schema: extractionResultSchema,
+        normalizeOutput: normalizeExtractionModelOutput,
+        prompt: 'Extract facts from: Alex made a plan.',
+      },
+      { fetch: fetchStub },
+    );
+
+    expect(result.model).toBe(TIMELINE_MODELS.structuredFallback.id);
+    expect(requests).toEqual([
+      { model: TIMELINE_MODELS.extraction.id, budget: DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS },
+      { model: TIMELINE_MODELS.extraction.id, budget: STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS },
+      {
+        model: TIMELINE_MODELS.structuredFallback.id,
+        budget: STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS,
+      },
+    ]);
   });
 
   it('keeps a schema-valid structured object even when the provider reports finish_reason length', async () => {
@@ -346,6 +416,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'extract.facts',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -361,6 +433,8 @@ describe('chatStructured', () => {
   it('returns the parsed object and the resolved model id', async () => {
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: z.object({ name: z.string(), type: z.string() }),
         prompt: 'extract',
       },
@@ -379,6 +453,8 @@ describe('chatStructured', () => {
       {
         schema: z.object({ headline: z.string(), tags: z.array(z.string()) }),
         prompt: 'summarize',
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
       },
       { model: makeMockModel('{"headline":"Shipped\\u0000 release","tags":["a\\u0000b"]}') },
     );
@@ -413,6 +489,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: z.object({ ok: z.boolean() }),
         prompt: 'p',
         abortSignal: controller.signal,
@@ -427,6 +505,8 @@ describe('chatStructured', () => {
   it('repairs known legacy extraction field aliases', async () => {
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: The CedarAI team has a meeting scheduled for Monday.',
@@ -463,6 +543,8 @@ describe('chatStructured', () => {
   it('repairs bare extraction fact arrays returned by the model', async () => {
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Cameron Vale shared a Google Drive folder for Remy.',
@@ -506,6 +588,8 @@ describe('chatStructured', () => {
   it('repairs camelCase actionItems in structured meeting summaries', async () => {
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: z.object({
           summary: z.string(),
           action_items: z.array(
@@ -528,38 +612,6 @@ describe('chatStructured', () => {
     expect(result.object).toEqual({
       summary: 'The team discussed launch readiness.',
       action_items: [{ text: 'Send the launch checklist.', owner: 'Cameron' }],
-    });
-  });
-
-  it('repairs candidate_index aliases in entity disambiguation responses', async () => {
-    const result = await chatStructured(
-      {
-        schema: z.object({ choice: z.number().int() }),
-        prompt: 'Pick the candidate that refers to the same real-world entity.',
-        normalizeOutput: normalizeExtractionModelOutput,
-      },
-      { model: makeMockModel(JSON.stringify({ candidate_index: 1 })) },
-    );
-
-    expect(result.object).toEqual({ choice: 1 });
-  });
-
-  it('rejects repaired candidate_index values outside a bounded choice schema', async () => {
-    await expect(
-      chatStructured(
-        {
-          schema: z.object({ choice: z.number().int().min(-1).max(1) }),
-          prompt: 'Pick the candidate that refers to the same real-world entity.',
-          normalizeOutput: normalizeExtractionModelOutput,
-        },
-        { model: makeMockModel(JSON.stringify({ candidate_index: 999 })) },
-      ),
-    ).rejects.toMatchObject({
-      name: 'TimelineAiError',
-      timelineAi: true,
-      operation: 'llm.chatStructured',
-      model: TIMELINE_MODELS.extraction.id,
-      causeName: 'AI_NoObjectGeneratedError',
     });
   });
 
@@ -613,6 +665,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Cameron Vale shared a Google Drive folder for CedarAI.',
@@ -676,6 +730,7 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
         schema: z.object({
           predictions: z.array(
             z.object({
@@ -748,6 +803,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Acme is evaluating Timeline for Q4.',
@@ -852,6 +909,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -904,7 +963,12 @@ describe('chatStructured', () => {
     };
 
     const result = await chatStructured(
-      { schema: z.object({ headline: z.string() }), prompt: 'summarize' },
+      {
+        schema: z.object({ headline: z.string() }),
+        prompt: 'summarize',
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
+      },
       { fetch: fetchStub },
     );
 
@@ -928,6 +992,8 @@ describe('chatStructured', () => {
     await expect(
       chatStructured(
         {
+          stage: 'test.call',
+          model: TIMELINE_MODELS.extraction.id,
           schema: extractionResultSchema,
           normalizeOutput: normalizeExtractionModelOutput,
           prompt: 'Extract facts from: Acme is evaluating Timeline for Q4.',
@@ -991,6 +1057,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Acme is evaluating Timeline for Q4.',
@@ -1048,6 +1116,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -1101,6 +1171,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -1154,6 +1226,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -1218,6 +1292,8 @@ describe('chatStructured', () => {
     await expect(
       chatStructured(
         {
+          stage: 'test.call',
+          model: TIMELINE_MODELS.extraction.id,
           schema: extractionResultSchema,
           normalizeOutput: normalizeExtractionModelOutput,
           prompt: 'Extract facts from: Heading out for lunch.',
@@ -1284,6 +1360,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         reasoningEffort: 'low',
         normalizeOutput: normalizeExtractionModelOutput,
@@ -1377,6 +1455,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -1472,6 +1552,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -1580,6 +1662,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -1664,6 +1748,8 @@ describe('chatStructured', () => {
 
     const result = await chatStructured(
       {
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         prompt: 'Extract facts from: Heading out for lunch.',
@@ -1723,6 +1809,8 @@ describe('chatStructured', () => {
     await expect(
       chatStructured(
         {
+          stage: 'test.call',
+          model: TIMELINE_MODELS.extraction.id,
           schema: extractionResultSchema,
           normalizeOutput: normalizeExtractionModelOutput,
           prompt: 'Extract facts from: Heading out for lunch.',
@@ -1763,6 +1851,8 @@ describe('chatStructured', () => {
       resetEnvForTests();
 
       const result = await chatStructured({
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
         schema: extractionResultSchema,
         normalizeOutput: normalizeExtractionModelOutput,
         instructions: EXTRACTION_SYSTEM_PROMPT,
@@ -1786,7 +1876,12 @@ describe('chatStructured', () => {
     delete process.env.OPENROUTER_API_KEY;
     resetEnvForTests();
     await expect(
-      chatStructured({ schema: z.object({ k: z.number() }), prompt: 'p' }),
+      chatStructured({
+        stage: 'test.call',
+        model: TIMELINE_MODELS.extraction.id,
+        schema: z.object({ k: z.number() }),
+        prompt: 'p',
+      }),
     ).rejects.toMatchObject({
       name: 'TimelineAiError',
       timelineAi: true,
@@ -1820,6 +1915,7 @@ describe('streamChat', () => {
 
     const result = streamChat(
       {
+        stage: 'test.call',
         instructions: 'sys',
         messages: [{ role: 'user', content: 'hi' }],
         tools: {},
@@ -1853,7 +1949,12 @@ describe('streamChat', () => {
     });
 
     const result = streamChat(
-      { instructions: 'sys', messages: [{ role: 'user', content: 'hi' }], tools: {} },
+      {
+        stage: 'test.call',
+        instructions: 'sys',
+        messages: [{ role: 'user', content: 'hi' }],
+        tools: {},
+      },
       { model },
     );
     await result.consumeStream();
@@ -1876,7 +1977,13 @@ describe('streamChat', () => {
     });
 
     const result = streamChat(
-      { instructions: 'sys', messages: [{ role: 'user', content: 'hi' }], tools: {}, onError },
+      {
+        stage: 'test.call',
+        instructions: 'sys',
+        messages: [{ role: 'user', content: 'hi' }],
+        tools: {},
+        onError,
+      },
       { model },
     );
 
@@ -1930,6 +2037,7 @@ describe('streamChat', () => {
 
     const result = streamChat(
       {
+        stage: 'test.call',
         instructions: 'sys',
         messages: [{ role: 'user', content: 'hi' }],
         tools: {
@@ -1985,6 +2093,7 @@ it('forwards terminal abort callbacks so callers can settle completed stream ste
   });
   const result = streamChat(
     {
+      stage: 'test.call',
       instructions: 'sys',
       messages: [{ role: 'user', content: 'hi' }],
       tools: {},

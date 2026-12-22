@@ -731,9 +731,11 @@ async function loadTeamSettingsPage({
   });
   const destinationOptions =
     isAdmin && section === 'general' ? await digestDestinationOptions(active.teamId) : [];
-  const billingDashboard = isAdmin
-    ? await scope.billing.getDashboard({ canManageBilling: true })
-    : null;
+  // Only the billing section renders it, and recorded charges read the period's settlements.
+  const billingDashboard =
+    isAdmin && section === 'billing'
+      ? await scope.billing.getDashboard({ canManageBilling: true })
+      : null;
   const entitlementsPlanId = billingDashboard
     ? effectiveBillingPlanId(billingDashboard.account)
     : 'free';

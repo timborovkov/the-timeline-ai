@@ -1,5 +1,4 @@
 import { users } from '@timeline/db';
-import { getEnv } from '@timeline/shared/env';
 import type { ObjectRow } from '@timeline/shared/objects';
 import { inArray } from 'drizzle-orm';
 import type { Metadata } from 'next';
@@ -152,9 +151,7 @@ async function loadBoardDetailPage({
   const now = new Date();
   const calendarSettings = await scope.calendar.getCalendarSettings();
   const filterTime = { now, timezone: calendarSettings.defaultTimezone };
-  const filters = parseWorkFilters(query, {
-    taskCategoriesEnabled: getEnv().TASK_CATEGORY_UI_ENABLED,
-  });
+  const filters = parseWorkFilters(query);
   const categoryKeys = taskCategoryFilterKeys(filters);
   const categoryFilterBaseline =
     categoryKeys.length > 0

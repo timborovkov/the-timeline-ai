@@ -296,7 +296,7 @@ describe('CalendarView recurrence and tentative UI', () => {
         }),
       );
     });
-    expect(fakes.refresh).toHaveBeenCalled();
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('keeps normalized stored rrules mapped to their recurrence preset', async () => {
@@ -355,7 +355,7 @@ describe('CalendarView recurrence and tentative UI', () => {
         recurrenceEditMode: 'series',
       });
     });
-    expect(fakes.refresh).toHaveBeenCalled();
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('drives the event list filters through URL params', async () => {
@@ -597,7 +597,7 @@ describe('CalendarView recurrence and tentative UI', () => {
         }),
       );
     });
-    expect(fakes.refresh).toHaveBeenCalled();
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('reopens the create dialog and discards optimistic UI when save fails', async () => {

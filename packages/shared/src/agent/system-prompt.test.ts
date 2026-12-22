@@ -11,7 +11,7 @@ describe('buildSystemPrompt', () => {
       presentation: 'external_chat',
     });
 
-    expect(AGENT_PROMPT_VERSION).toBe('agent-v23-2026-12');
+    expect(AGENT_PROMPT_VERSION).toBe('agent-v24-2026-12');
     expect(prompt).toContain("the event's sender is the speaker");
     expect(prompt).toContain('For a forwarded email, the original forwarded sender is the speaker');
     expect(prompt).toContain('A mention/tag identifies an addressee, not the speaker.');
@@ -40,5 +40,30 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toContain('PRESENTATION FOR WEB CHAT');
     expect(prompt).toContain('Be concise by default');
     expect(prompt).not.toContain('about 120 words');
+  });
+
+  it('keeps request-specific facts after a prefix shared by every request on a surface', () => {
+    const [first, second] = [
+      { teamName: 'Northwind', userName: 'Taylor', day: '2026-08-07' },
+      { teamName: 'Bluefin', userName: 'Robin', day: '2026-09-01' },
+    ].map(({ teamName, userName, day }) =>
+      buildSystemPrompt({
+        teamName,
+        userName,
+        currentDate: new Date(`${day}T12:00:00.000Z`),
+        presentation: 'web_rich',
+      }),
+    );
+    const [firstPrefix, firstSession] = first?.split('\nSESSION:\n') ?? [];
+    const [secondPrefix, secondSession] = second?.split('\nSESSION:\n') ?? [];
+
+    expect(firstPrefix).toBe(secondPrefix);
+    expect(firstPrefix).not.toContain('Northwind');
+    expect(firstSession).toBe(
+      'The team is Northwind. The current user is Taylor. Today is 2026-08-07.',
+    );
+    expect(secondSession).toBe(
+      'The team is Bluefin. The current user is Robin. Today is 2026-09-01.',
+    );
   });
 });

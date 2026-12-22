@@ -80,7 +80,6 @@ function searchObjectsAndTasks(
   rows: Awaited<ReturnType<Scope['objects']['listObjects']>>,
   kinds: Set<GlobalSearchKind> | null,
   summaries: Map<string, ReadyObjectSummary>,
-  taskCategoriesEnabled: boolean,
 ): GlobalSearchResult[] {
   const results: GlobalSearchResult[] = [];
   for (const row of rows) {
@@ -92,8 +91,7 @@ function searchObjectsAndTasks(
       textFromMetadata(row.metadata.integration_external_id),
     ];
     const summary = summaries.get(row.id);
-    const categoryLabel =
-      taskCategoriesEnabled && row.type === 'task' ? taskCategoryLabel(row.taskCategory) : null;
+    const categoryLabel = row.type === 'task' ? taskCategoryLabel(row.taskCategory) : null;
     const lexical = scoreLexical({
       query: input.query,
       title: row.canonicalName,
@@ -135,12 +133,8 @@ function searchObjectsAndTasks(
           stage: row.stage,
           dueAt: row.dueAt?.toISOString() ?? null,
           summary: Boolean(summary),
-          ...(taskCategoriesEnabled
-            ? {
-                taskCategory: row.taskCategory,
-                taskCategoryStatus: row.taskCategoryStatus,
-              }
-            : {}),
+          taskCategory: row.taskCategory,
+          taskCategoryStatus: row.taskCategoryStatus,
         },
         pinTarget: { kind: 'object', key: row.id },
       }),
@@ -746,7 +740,6 @@ async function searchResponse(req: Request): Promise<Response> {
     mergedObjectRows,
     kinds,
     objectSummaries,
-    env.TASK_CATEGORY_UI_ENABLED,
   );
   const objectResults =
     runSemantic && wantsObjectsOrTasks

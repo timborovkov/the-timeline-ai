@@ -8,8 +8,10 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
+import { eachTaskCategory } from '#src/test/task-categories.js';
 import { COMMUNICATION_AUDIT_VERSION } from '#src/workers/communication-audit.js';
 import { COMMUNICATION_POLICY_VERSION } from '#src/workers/communication-policy.js';
+import { suggestionDeps } from '#src/workers/suggestions/deps.js';
 import { processSuggestionJob } from '#src/workers/suggestions.js';
 // Background proposal evals exercise the worker path that turns captured
 // conversations into approval-queue proposals. Success means the review window
@@ -30,7 +32,6 @@ type PgliteDb = ReturnType<typeof drizzle>;
 function env() {
   return {
     OPENROUTER_API_KEY: 'test-key',
-    TASK_CATEGORY_CLASSIFICATION_ENABLED: true,
   } as never;
 }
 
@@ -148,16 +149,18 @@ describe('background proposal evals', () => {
                       ],
                       reason: 'The visible message requests this task.',
                     },
+                    verdict: 'supported',
                     grounding: [
                       {
                         field: 'project',
                         value: PROJECT_ID,
-                        subject: 'Send Acme pricing packet',
+                        verdict: 'supported',
                         rawEventId: VISIBLE_EVENT_ID,
                         quote:
                           'For the Northstar rollout, I will send the Acme pricing packet by Friday.',
                       },
                     ],
+                    evidenceRawEventIds: [VISIBLE_EVENT_ID],
                     operation: 'create',
                     targetKind: 'task',
                     title: 'Send Acme pricing packet',
@@ -181,9 +184,15 @@ describe('background proposal evals', () => {
     });
 
     await processSuggestionJob(
-      { db: db as unknown as Db },
+      suggestionDeps(db as unknown as Db, {
+        getEnv: env,
+        models: {
+          chat: chatStructured,
+          classifyTasks: eachTaskCategory(classifyTaskCategory),
+          modelId: MODEL_ID,
+        },
+      }),
       { scope: 'conversation_review', conversationReviewId: REVIEW_ID, teamId: TEAM_ID },
-      { getEnv: env, chatStructured, classifyTaskCategory, modelId: MODEL_ID },
     );
 
     expect(chatStructured).toHaveBeenCalledTimes(2);
@@ -196,10 +205,11 @@ describe('background proposal evals', () => {
       title: 'Send Acme pricing packet',
       source: 'background',
       confidence: 'high',
+      // Pack-cited evidence quotes the whole cited row.
       evidence: [
         expect.objectContaining({
           rawEventId: VISIBLE_EVENT_ID,
-          quote: 'I will send the Acme pricing packet by Friday.',
+          quote: 'Maya: For the Northstar rollout, I will send the Acme pricing packet by Friday.',
         }),
       ],
     });

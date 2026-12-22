@@ -2,16 +2,17 @@
 
 Canonical engine narrative:
 [`docs/relational-memory.md`](../relational-memory.md). This ADR records the
-pack-builder decision. Pack rollout gates live in
-[engine rollout contract](../relational-memory.md#cross-source-evidence-rollout).
+pack-builder decision. Current pack behavior lives in
+[evidence packs](../relational-memory.md#evidence-packs).
 
 ## Status
 
 Accepted.
 
-The decision is implemented behind `CROSS_SOURCE_EVIDENCE_MODE`, which defaults
-to `off`. Implementation does not promote any proposal adapter; `shadow` and
-`enforced` remain deployment choices gated by the product contract.
+Every suggestion-model proposal builds and cites a pack: generic ingest webhooks,
+Telegram, Slack, meetings, email, notes, voice notes, website imports, uploaded
+document chunks and object repair. There is no rollout switch and no unpacked
+path.
 
 ## Context
 
@@ -47,6 +48,9 @@ Timeline will use one shared, deterministic evidence-pack builder for raw-event
 evidence. The builder has consumer policies for `proposal` and `answer` use.
 Typed object, note, task, board, document, and calendar retrieval remains
 adjacent workspace context rather than being relabeled as raw-event evidence.
+The one exception is the uploaded document chunk a document proposal job reads:
+it is a core row cited by its chunk ID and carried by the document's lifecycle
+event, which supplies its visibility and stored evidence reference.
 
 An evidence pack is a bounded build result, not a new durable database
 aggregate. Its input contains one or more anchor raw-event IDs, an authenticated
@@ -158,8 +162,8 @@ Same-conversation core retains its existing two-day window.
 
 ### Citations and proposal lifecycle
 
-Every pack-backed proposal item must return one or more exact raw-event IDs from
-the supplied pack. The worker rejects a bundle with unknown, inaccessible, or
+Every proposal item must return one or more exact row IDs from the supplied
+pack: a raw-event ID, or a chunk ID for a document chunk row. The worker rejects a bundle with unknown, inaccessible, or
 empty item citations. Enforced mode does not fall back to post-hoc lexical quote
 matching.
 
@@ -212,9 +216,7 @@ material conflict remains unresolved.
 
 Enforced proposal building fails closed when an adapter, visibility hydration,
 citation validation, or required retrieval step fails. It records a
-content-free reason and uses the existing worker retry policy. Shadow mode
-records the failure but preserves legacy extraction because it must not change
-proposal availability. Answer consumers may continue with available evidence
+content-free reason and uses the existing worker retry policy. Answer consumers may continue with available evidence
 only when they disclose the missing source.
 
 Operational logs and metrics may contain IDs, counts, surfaces, relationship
@@ -224,7 +226,7 @@ identifiers, or provider payloads.
 
 ### Rollout
 
-Promotion gates and rollback thresholds have one owner: [evidence rollout](../relational-memory.md#cross-source-evidence-rollout).
+Packs are no longer staged: every proposal source builds one. Current behavior has one owner: [evidence packs](../relational-memory.md#evidence-packs).
 
 ## Consequences
 
@@ -296,7 +298,7 @@ retaining the same visibility and citation primitives.
 ## Related documents
 
 - [Operating memory engine](../relational-memory.md)
-- [Evidence-pack rollout](../relational-memory.md#cross-source-evidence-rollout)
+- [Evidence-pack rollout](../relational-memory.md#evidence-packs)
 - [ADR 0004](./0004-conversation-reviews-drive-conversational-proposals.md)
 - [ADR 0005](./0005-workspace-reconciliation-is-artifact-centered-and-approval-backed.md)
 - [ADR 0009](./0009-ingest-webhooks-are-evidence-only.md)

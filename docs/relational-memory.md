@@ -1,6 +1,6 @@
 # Suggestion and operating memory engine
 
-Timeline preserves selected source evidence, retrieves it under the viewer's visibility, and proposes changes to durable workspace state. This document owns the current processing and authority model. [Domain ownership](architecture/ownership.md) maps code, [ADRs](adr/README.md) explain decisions, [rollout gates](#cross-source-evidence-rollout) control evidence-pack promotion, and [the roadmap](../todo.md) owns unfinished work.
+Timeline preserves selected source evidence, retrieves it under the viewer's visibility, and proposes changes to durable workspace state. This document owns the current processing and authority model. [Domain ownership](architecture/ownership.md) maps code, [ADRs](adr/README.md) explain decisions, and [the roadmap](../todo.md) owns unfinished work.
 
 ## Integration delivery
 
@@ -53,9 +53,9 @@ with their full bodies, and later reviewed emails stay whole while the evidence
 fits the 80,000-token prompt bound. Only beyond that bound does the prompt keep
 the pending bodies and reduce each later reviewed email to an excerpt of its
 closing and explicit lifecycle statements within the remaining space. The
-worker scans authorized thread emails through the fixed review anchor and keeps
-safe lifecycle, deadline, ownership and project assertions independently of the
-prompt window.
+worker reads authorized thread emails through the fixed review anchor and gives
+the prompt a bounded excerpt of each statement outside the page, at its original
+time. Those excerpts rule out stale changes; they cannot support new proposals.
 Corrections can reject stale changes across pending pages, including an earlier
 email that supersedes an older forwarded statement. Pending pages supply
 chronology checks until their own extraction.
@@ -81,44 +81,111 @@ attack directives out of proposal text.
 
 Human-communication extraction permits an empty bundle list for no action, but
 rejects empty proposed bundles, typeless object creates and non-UUID existing
-relationship endpoints at the inference boundary. It requires explicit bundle confidence and internal
-source grounding for proposed assignments, deadlines, lifecycle changes and
-relationships. Grounding identifies an admitted raw event, an exact quote visible
-in the actual packet, the subject and normalized value. It is checked against
-active members and authorized objects; internal grounding is not a canonical field.
-Prospect support lowers confidence and keeps newly proposed projects in planning.
-Per-task support can repair a missing customer link only when one endpoint is
-unambiguous. Unsupported optional writes are omitted, preserving existing values
-on updates. Ownership is not inferred from being a requester, forwarding an email or being its sole header recipient. Assignment requires the message body to identify the tasked teammate or an attributable commitment. On a new task, a uniquely supported assignment can fill an omitted assignee field after the same validation; updates and repairs never auto-fill protected fields; explicit fields are never overwritten and competing owners remain unresolved.
-A pronoun ownership correction requires an immediately preceding, uniquely named
-pending-task context quote; nested email excerpts do not inherit the outer sender. First-person commitments in forwarded chains resolve against the nearest visible original From header with one matching member email; ambiguous, hidden or injected headers and repeated commitment excerpts cannot establish that identity.
-Explicit related links between other authorized object types require a literal link instruction naming both unambiguous endpoints; co-occurrence is insufficient. A grounded decision replacement links the new decision to the one it supersedes; that link needs no separate link statement. Runtime-generated hub links do not inherit the source task’s audit ID, so they cannot replace it in claim-retention checks.
-Relationship quotes may combine statements within one admitted source when an
-explicit typed reference has exactly one visible authorized candidate, including
-aliases. A deadline pronoun may resolve to the immediately preceding visible task
-sentence. An explicit owner-confirmation sentence can use the immediately preceding uniquely named task. A named assignee reaffirmation also requires that preceding sentence to independently support the same owner; ownership of another artifact cannot transfer to that task. Both checks reject ambiguous or truncated support. A company–project relationship may also use an immediately adjacent engagement statement and definite project introduction, including an explicit named project “for them” following an established client, from the same source, with unique visible endpoints and no intervening speaker boundary.
-Explicit typed links such as “link the checklist” may resolve to one uniquely evidenced task in the same source; competing tasks, mismatched artifact nouns and negated links remain rejected. Task-link grounding may name a known endpoint as its subject only when the source clause also names the task; project attachment requires an affirmative, unambiguous association. Updates use the known target identity rather than their display heading.
-Short entity quotations may use their complete, uniquely located source sentence only when that entire sentence remains in the authorized packet. Known object UUIDs in relationship reference fields normalize to existing-object endpoints; unknown or conflicting identities never do. Supported task cancellation updates the task lifecycle without archiving the canonical task.
-These deterministic checks recognize supported assertion/date forms and fail
-closed on unrecognized forms; they do not establish universal language understanding
-or replace approval. Every human communication extraction, including an empty result,
-receives one completeness check through shared inference using the same model and
-authorized evidence. Both communication calls request low reasoning effort with a 150-second deadline that the shared inference layer divides between the primary attempt and its fallbacks, so a hung attempt cannot starve them. Extraction has a 24,000-token output budget; the completeness check reserves 40,000 tokens for shared reasoning and its complete replacement plus coverage, to leave response capacity for JSON instead of spending the entire budget on reasoning. The setting passes through structured and JSON fallback requests; other callers keep their provider defaults. Each retained assignment ID/name is independently checked against its evidence; a supported assignee cannot authorize an unrelated owner. Ambiguous draft-only quotation fragments are excluded from citation choices; complete visible source clauses remain available. The check validates that its total coverage contains 1–150 entries at the inference boundary, including an evidenced no-action entry when no proposal is needed. It returns a complete replacement proposal set and a
-source-cited coverage ledger. Forwarding wrappers and repeated background boilerplate do not themselves cancel a concrete request; unresolved ownership stays unassigned. New company proposals retain the runtime `open` lifecycle default unless an explicit object lifecycle change is supported; customer/prospect relationships do not imply `active` status. Coverage and grounding quotation references select literal excerpts from the authorized packet; runtime resolves them and verifies their source pairing. The quote mapping is fenced as untrusted evidence and appears once, while schemas contain compact IDs. The full serialized audit request (including instructions, schema and mapping) is bounded at 240,000 estimated tokens, in addition to the existing tighter evidence/draft prompt bound; over-budget requests fail without truncating evidence. All references resolve to literal excerpts before independent grounding validation; it also selects any prepared pending-approval refinements. Pending-task context includes a human-edit boolean; protected approvals remain unchanged. Pending approval IDs cannot be used as canonical task targets. Association-only refinements use eligible prepared amendments; other supported corrections to unedited pending tasks use complete same-identity proposals.
-Every prepared pending amendment also requires exactly one explicit selection or source-cited rejection that addresses its proposed changes; merely noting that the pending task exists does not account for a missing relationship. Missing or conflicting amendment decisions fail at the inference boundary. Coverage belongs directly to each checked item and selected or rejected amendment; internal IDs are assigned by the runtime. Source and existing-record IDs are constrained to authorized visible context. The ledger is structurally validated, not treated as proof of semantic completeness. Every extracted draft is assigned a source ID and must be accounted for exactly once by a compatible final item or an explicit source-cited rejection. New discoveries have no source draft; kind/operation/target-changing corrections explicitly reject the old draft and add a new item. Missing, reused or incompatible draft IDs fail validation instead of silently dropping work. Creation requires a concrete canonical name and supported object type; local references must remain unique after normalization and dependent references must resolve. Identity facets normalize their person reference consistently with its declaration.
+relationship endpoints at the inference boundary. It requires explicit bundle
+confidence. Email, Slack, Telegram and meeting proposals then pass one check
+through shared inference, using the same model and authorized evidence, even
+when extraction returns nothing.
 
-A completion citation may reuse its uniquely located immediately adjacent same-source context only for an affirmative completion continuation, with the entire literal span visible. Contradictory, hypothetical, reordered or truncated continuations are rejected. Deterministic company affiliations are derived from surviving identity proposals after model grounding, using scoped unique-domain resolution and email evidence visible in the packet. They remain approval-backed; arbitrary model relationships receive no exemption. Customer identity matching uses canonical names and explicit aliases rather than generic approval headings.
+The check returns a complete replacement proposal set and a source-cited
+coverage ledger. It gives every item, and every claim behind an assignment,
+deadline, planned day, lifecycle state, stage, rename, project, customer,
+prospect or relationship, a verdict: supported, unsupported, tentative or
+wrong_actor. Each claim carries a verbatim quote from a named source row. The
+runtime checks that the quote occurs in that row's full text after a small,
+language-neutral normalization of Unicode forms, typographic quotes and dashes,
+whitespace and letter case. A claim may add a context quote from another row
+when a pronoun, ellipsis or alias needs it; that quote is checked the same way.
+Grounding is validation evidence, not a canonical field.
+
+Only supported items survive. A proposed assignee, deadline, planned day, status,
+stage, project or rename survives only with a supported claim whose quotes are
+found; a new record keeps its own name and starting state, except that new work
+starts as `todo` unless a claim moves it. Unsupported optional writes are
+omitted, preserving existing values on updates, and clearing an owner, assignee or project needs a
+supported claim for that field. On a new task, a supported assignee claim naming
+an active member can fill an omitted assignee, and a supported project claim
+naming a listed project can fill an omitted project. Updates never gain a field
+the change did not propose, and explicit fields are never overwritten. A
+supported customer claim on a new task links it to that existing company. A
+prospect claim lowers bundle confidence and keeps newly proposed projects in
+planning. Supported task cancellation updates the task lifecycle without
+archiving the canonical task.
+
+Extraction and the check share one written communication policy. Ownership is
+not inferred from being a requester, forwarding an email or being its sole
+header recipient; transport headers and envelope roles never assign. Assignment
+requires the message body to name the tasked teammate or carry an attributable
+commitment; a courteous request such as “Could someone send the estimate by
+Friday?” supports its day-only deadline but assigns no one. Requests and
+first-person commitments in forwarded chains belong to the original
+participant, not the forwarder, capturer or addressee. A pronoun ownership
+correction or an elliptical date correction needs context from the immediately
+preceding message that uniquely names the task. Explicit links between
+authorized objects need a literal link instruction naming both endpoints;
+co-occurrence is insufficient. A project–company association needs its own
+relationship citing both endpoint names or authorized aliases. A decision
+replacement marks the old decision superseded by the new one in the same bundle
+without a separate link statement. Future, hypothetical, conditional and negated
+assertions cannot authorize a lifecycle change or a date; a later affirmative
+correction remains eligible. Archive and cancel need affirmative cancellation
+evidence even when their payload is empty. Updates use the known target identity
+rather than its display heading. Forwarding wrappers and repeated background
+boilerplate do not themselves cancel a concrete request; unresolved ownership
+stays unassigned. New company proposals keep the `open` lifecycle default unless
+an explicit lifecycle change is supported; customer/prospect relationships do not
+imply `active` status. Support is the check's judgement under this policy; the
+quote check establishes only that the cited words exist.
+
+Every prepared pending amendment requires exactly one explicit selection or
+source-cited rejection that addresses its proposed changes; merely noting that
+the pending task exists does not account for a missing relationship. Missing or
+conflicting amendment decisions fail at the inference boundary. Pending-task
+context includes a human-edit flag; protected approvals remain unchanged. Pending
+approval IDs cannot be used as canonical task targets. Association-only
+refinements use eligible prepared amendments; other supported corrections to
+unedited pending tasks use complete same-identity proposals. Coverage belongs
+directly to each checked item and selected or rejected amendment; internal IDs
+are assigned by the runtime. Source and existing-record IDs are constrained to
+authorized visible context. Coverage evidence whose quote is not found is
+discarded, and an item or amendment left without evidence is dropped. The ledger
+holds at least one entry, including an evidenced no-action entry when nothing is
+proposed. Short literal acknowledgments can receive no-action coverage, but empty
+or unavailable evidence cannot. The ledger is structurally validated, not treated
+as proof of semantic completeness. Every extracted draft is assigned a source ID
+and must be accounted for exactly once by a compatible final item or an explicit
+source-cited rejection. New discoveries have no source draft; corrections that
+change kind, operation or target explicitly reject the old draft and add a new
+item. Missing, reused or incompatible draft IDs fail validation instead of silently
+dropping work. Creation requires a concrete canonical name and supported object
+type; local references must remain unique after normalization and dependent
+references must resolve. Identity facets normalize their person reference
+consistently with its declaration.
+
+Each extraction and check call has one deadline that the shared inference layer divides
+between the primary attempt and its fallbacks, so a hung attempt cannot starve
+them. The check reserves output room for reasoning plus its complete replacement
+and coverage. Its full serialized request, including instructions, schema and
+evidence, has its own token bound in addition to the tighter evidence/draft
+prompt bound; an over-budget request fails without truncating evidence.
+
+Deterministic company affiliations are derived from surviving identity proposals
+after the check, using scoped unique-domain resolution and email evidence visible
+in the packet. They remain approval-backed; arbitrary model relationships receive
+no exemption. Customer identity matching uses canonical names and explicit
+aliases rather than generic approval headings.
 
 Bookkeeping requests to record or track customer/project records for review are fulfilled by those record proposals, not extra tracking tasks. Independently requested business reviews and deliverables remain tasks.
-Deterministic grounding remains mandatory, with two tiers. A citation that does not
-resolve to its own authorized source fails the attempt before new proposals are
-written; existing approvals are preserved and the job uses its bounded retry policy.
-A checked claim that grounding rejects is removed instead, and a dropped item is
-reported on a surviving sibling bundle. Affected bundles are kept for human review
-at low confidence, with a note naming what was left out, and are marked so
-automatic approval and record maintenance skip them. Only a later revision whose
-grounding check passes and covers every pending item lifts that hold;
-association-only amendments do not. There is no recursive checker loop.
+
+An unsupported claim never fails the job. A quote that is not found, or a claim
+or item that is not supported, drops that field or item; a dropped item is
+reported on a surviving sibling bundle. Affected bundles are kept for human
+review at low confidence, with a note naming what was left out, and are marked
+so automatic approval and record maintenance skip them. Only a later revision
+whose check passes and covers every pending item lifts that hold;
+association-only amendments do not. A failed check call, an over-budget request
+or a citation outside the visible sources fails the attempt before new proposals
+are written; existing approvals are preserved and the job uses its bounded retry
+policy. There is no recursive checker loop.
 
 Unknown optional name/type/status/project hints encoded as `null` are treated as
 absent. Explicit clears for member IDs, dates, priorities and primary project IDs
@@ -128,11 +195,35 @@ assignees. Independent requested deliverables remain separate tasks.
 
 ## Evidence packs
 
-A shared bounded builder can assemble answer/proposal evidence with consumer-specific admission rules, deterministic ranking, citation identities and visibility checks. Answer retrieval may use broader semantic recall. Proposal admission requires a qualifying relationship, not semantic relevance alone, and preserves the approval source's visibility floor.
+A shared bounded builder assembles answer and proposal evidence with consumer-specific admission rules, deterministic ranking, citation identities and visibility checks. Answer retrieval may use broader semantic recall. Proposal admission requires a qualifying relationship, not semantic relevance alone, and preserves the approval source's visibility floor.
 
-Do not assume all proposal adapters use packs. The builder is implemented with a default-off proposal rollout; generic-webhook modes and the remaining conversation adapters have separate gates. [Evidence rollout](#cross-source-evidence-rollout) is the sole owner of mode semantics, bounds, thresholds, samples and approved copy. Curated chunks and pulses can only support appropriately related proposals when their adapter is admitted.
+Every proposal source builds a pack: generic webhooks, Slack, Telegram, meetings, email, notes, voice notes, document chunks, website imports and object repair. A document chunk is a pack row kind: it replaces the text of the team-visible sharing event that carries it and inherits that event's visibility. The pack is reserved inside the prompt budget before optional source and workspace context. Every proposed change must cite exact pack rows with non-empty content. A failed pack build, a pack that cannot fit the prompt budget, or a citation outside the pack fails the job with a content-free reason, and the job retries. Pulses can only support appropriately related proposals, and curated reference chunks add context without originating a proposal.
 
-Exact source citations must survive generation, revision and approval. If a required source becomes inaccessible, the proposal is stale; a cached excerpt is not renewed authorization. Pack failure may degrade only according to the selected mode's explicit policy, never silently widen access or invent support.
+Exact source citations must survive generation, revision and approval. If a required source becomes inaccessible, the proposal is stale; a cached excerpt is not renewed authorization. A pack failure never silently widens access or invents support.
+
+Pack-backed proposals keep these acceptance guarantees:
+
+- The approval interface shows exact per-item citations, including those from other surfaces.
+- Visible but changed evidence blocks acceptance. Inaccessible or tombstoned
+  evidence hides the derived proposal, and any direct acceptance attempt
+  supersedes it.
+- Proposal persistence and acceptance lock and snapshot-validate every selected
+  pack row, revalidate the proposal's full audience, and hold those locks
+  through the team-scoped application transaction so competing evidence
+  revisions cannot leave two actionable replacements or race a durable write.
+  First-time revisions serialize on their base identity, and calendar targets
+  serialize before their linked raw evidence to preserve mutation lock order.
+  Object, task, board-membership, and board-item targets likewise lock before
+  selected evidence; board mutations also lock their affected board row, while
+  every target-owned object or board-item due-date mirror and every
+  evidence-owned calendar event joins the same stable sorted calendar lock set
+  so cross-cited mirrors cannot deadlock. Occurrence-level `series` and
+  `this_and_future` mutations lock the canonical recurring parent shared by
+  direct edits and approval acceptance, and direct whole-series edits hold that
+  lock until occurrence rematerialization commits.
+- The canonical change and accepted approval commit atomically. An application
+  error rolls both back before a fresh transaction records a retryable failed
+  approval; indexing and queue follow-ups run only after commit.
 
 ## Proposal lifecycle
 
@@ -141,7 +232,7 @@ Conversation reviews collect bounded related messages and propose concrete chang
 For sources outside the communication and meeting audits, the model verifies new
 Person and Project proposals, including projects created with a task, against the item's source evidence. A Person needs evidence identifying a human.
 A named initiative needs evidence of project work. A spreadsheet title alone is
-insufficient. When the source uses a registered alias, that alias must identify one active record of the proposed type in the workspace. The model still verifies the type in context. Name matching accepts typographic apostrophe and dash variants. In long sources, the verifier reviews excerpts around separate occurrences of the name and matching source quotations supplied with the draft. When mentions exceed the review budget, it samples across the source. The citation must still be an exact passage from the source. Enforced evidence packs restrict this check to the item's cited rows.
+insufficient. When the source uses a registered alias, that alias must identify one active record of the proposed type in the workspace. The model still verifies the type in context. Name matching accepts typographic apostrophe and dash variants. In long sources, the verifier reviews excerpts around separate occurrences of the name and matching source quotations supplied with the draft. When mentions exceed the review budget, it samples across the source. The citation must still be an exact passage from the source. The check reads only the item's cited pack rows.
 
 Repeated independent task or decision creates in an ordinary extractor response share an approval when their review context and operational fields agree. Distinct tracker identities and conflicting payloads remain separate. A source-wide tracker key can enrich a single proposed task. Across multiple tasks, the key must identify one of the items to qualify for automatic attachment.
 
@@ -175,9 +266,9 @@ Generic ingest webhooks are evidence-only
 
 The suggestion worker can approve eligible items from checked, team-visible conversations and meeting transcripts through transactional acceptance. Grounded record changes can include creation and explicit renames, recognized lifecycle states, and assignment and deadlines for tasks and follow-ups. A confirmed offer sent for an identified deal advances its status to proposal. An explicitly named deal stage can be recorded separately. Grounded links can apply once both endpoints resolve to active records. An addition that would replace an existing primary project or company requires review. Planned dates and selective undo apply to tasks. Other items in the same bundle retain their own review requirements. A workspace admin can require review before evidence replaces a manually set record value. Explicit archive and merge requests from active members in Slack require review unless separately enabled by an admin. Automatic merges also require matching provider identity and follow the object merge engine’s type and dependency restrictions. The engine excludes tasks and follow-ups. Other unsupported or ambiguous changes continue through the review queue. A policy change checks existing pending approvals under the current policy, with a daily recovery pass if immediate scheduling fails. Automatic application retains the approval item and its policy revision. Undo records a new human correction when the original automatic change is still the latest write to each affected task field.
 
-The communication completeness audit receives field-level feedback when a draft task's date, assignment or status failed source verification. Its final output still passes independent field checks. For ordinary ingest, a directly named task with a day-only deadline can also normalize an inferred hour to the start of the verified local day. A direct request such as “Could someone send the estimate by Friday?” can establish a day-only deadline at local midnight while leaving the task unassigned.
+A day-only deadline is midnight at the start of that local day in the workspace timezone unless the source states a time.
 
-A task can have a planned work day independent of its deadline. For ordinary event-local creates, a single task can retain the planned day of a matching explicit commitment at the end of the source. The planned date is a calendar date and does not produce a calendar event or a deadline notification. When ordinary ingest returns no model proposals, the event-local fallback requires an explicit decision or actionable request. The fallback evaluates independent statements separately. A quoted title can name the subject of an explicit decision or commitment. The surrounding words must establish the action and any scheduled date. A confirmed decision heading or an explicit decision against an action can support a decision. A bare retraction such as “scratch that” applies to the immediately preceding assertion. A named cancellation applies to the matching work. Other commitments remain eligible. A ticket reference, pending decision or quoted example supplies no commitment. Only an attributable first-person commitment can supply its author as owner. The fallback resolves relative dates from the source occurrence time in the workspace zone. In that fallback, “next Friday” means the first Friday strictly after the source’s local date. A short task reference must identify one active task through visible evidence. A date-only correction such as “Actually, Monday” can use the preceding accepted plan when the visible conversation and the plan still identify the same task and field.
+A task can have a planned work day independent of its deadline. The planned date is a calendar date and does not produce a calendar event or a deadline notification. Communication and meeting proposals keep a planned day only with a supported claim for it. A single event other than a website import keeps one only for its single new task, and only when the event ends with a literal first-person commitment to the same action, such as “I'll send the deck next Friday”. Other sources drop it. That English check only verifies the drafted day; it never creates a proposal, and a planned day it cannot verify is removed. Relative days resolve from the source occurrence time in the workspace zone; “next Friday” means the first Friday strictly after the source's local date.
 
 Reviewers can reject one or several proposals with an optional standard reason.
 The decision and reason are saved together. For visible stale evidence,
@@ -270,12 +361,12 @@ rewrites the workspace. Trace a missing result through these boundaries in order
 | --- | --- | --- |
 | Capture and classification | `integrations/event-writer.ts`, `integrations/signal-class.ts` | Immutable raw event, signal class, provider identity and occurrence time |
 | Extraction | Worker `extract.ts`, shared `extract/` | Facts and mentions; these are evidence, not accepted objects |
-| Conversation scheduling | Shared `conversation-review/`, worker `suggestions.ts` | A bounded review window for Slack/Telegram and threaded email rather than independent message guesses |
+| Conversation scheduling | Shared `conversation-review/`, worker `suggestions/conversation-review.ts` | A bounded review window for Slack/Telegram and threaded email rather than independent message guesses |
 | Candidate recall and qualification | Shared `suggestions/hub-context.ts`, `suggestions/linked-hubs.ts` | Existing hubs and work recalled into context; unique supported attachments |
-| Proposal generation | Worker `suggestions.ts` | Typed create/update/relationship/note/calendar items with supporting evidence |
+| Proposal generation | Worker `suggestions/extraction.ts` with its `stages/` and `sources/` | Typed create/update/relationship/note/calendar items with supporting evidence |
 | Structured completion | `integrations/github-task-proposals.ts` | Approval-backed lifecycle/assignee updates and qualified merged-PR task proposals |
-| Persistence and acceptance | Shared `suggestions/index.ts`, `reconciliation/` | Pending projections; atomic accepted canonical writes and provenance |
-| Cleanup | `processObjectCleanupJob` in worker `suggestions.ts` | Merge/archive/relationship suggestions, not automatic destructive merges |
+| Persistence and acceptance | Shared `suggestions/` (`create.ts`, `acceptance.ts`, `apply/`, kinds in `kinds/`), `reconciliation/` | Pending projections; atomic accepted canonical writes and provenance |
+| Cleanup | `processObjectCleanupJob` in worker `suggestions/cleanup.ts` | Merge/archive/relationship suggestions, not automatic destructive merges |
 | Object explanations | `objects/summaries.ts`, worker `objectSummary.ts` | Cited cached summary with explicit pending/ready/stale/failed state |
 
 Paths without an `apps/` prefix above are under `packages/shared/src`; workers
@@ -351,9 +442,10 @@ statements. It validates quotations against captured source text, not extracted 
 Source context is bounded to 48,000 characters overall and 6,000 per entry, with
 the incoming subject first. It requires supported scope for both objects and exact source quotations;
 shared customers, meetings or repository context alone do not establish identity.
-Validated citations accompany merge/update approvals. `IDENTITY_SEMANTIC_ENABLED`
-controls paid semantic adjudication and historical factual repair; it defaults on.
-Offline regression tests explicitly disable it, while live evaluations enable it.
+Validated citations accompany merge/update approvals. Paid semantic adjudication
+and historical factual repair run whenever a model key is configured; semantic
+candidate recall also needs Qdrant. Offline regression tests inject stub models,
+while live evaluations call real ones.
 
 Company affiliation is separate from project membership. An approved person email
 facet, or an explicitly quoted email in a proposed facet, can support a relationship
@@ -399,11 +491,9 @@ These are optional because missing evidence must not become a guessed owner or
 deadline. Priority is not a confidence score. Source actor, addressee, capture owner
 and integration connector are distinct identities.
 
-Yearless month/day deadlines use the next occurrence on or after the source-local date. Historical repair retention checks run after target scoping and human-edit protection, so intentional removal of protected fields does not discard valid remaining repairs. Exact nonempty task names remain eligible for deduplication even when stopword filtering removes every token; audience and identity-conflict checks still apply.
+Historical repair proposes updates only to its selected object and leaves fields a person edited unchanged. Exact nonempty task names remain eligible for deduplication even when stopword filtering removes every token; audience and identity-conflict checks still apply.
 
-Bare weekday deadlines resolve to that weekday on or after the source-local date. Grounding references follow the same local-reference normalization and existing-object resolution as proposal payloads, using the complete resolved object context. Task-name conjunctions remain part of the identity rather than splitting its assertion. Existing task updates can cite uniquely owned authorized aliases with complete identifier boundaries. Resolving a task create to an existing task preserves its supported project association and existing lifecycle; an ungrounded new-task `todo` default cannot reopen it. Explicit lifecycle claims remain subject to retention checks. Approved task updates apply their field changes and project association atomically, preserving later human project edits; effects wait for the outer acceptance transaction to commit. Manual and approved project assignments lock the project before the task, matching project mutations and relationship creation; approval acquires that project lock before any earlier evidence-target lock. Independently grounded lifecycle writes survive the subsequent recall-ambiguity filter. Relationship proposals removed by the existing deterministic deduplication policy are explicitly accounted for during retention. Owner, assignee and project removals require affirmative evidence for the specific field being cleared. Contracted negatives are normalized for task-field assertion checks without changing literal source citations. Task-field evidence must distinguish competing task identities; shared subject words cannot transfer ownership, dates or lifecycle. Explicitly grounded project clears remain nullable through approval validation. Named assignments require complete member-name boundaries. Ordinary prose following a deadline time is permitted; unsupported time and timezone markers remain rejected. Verified adjacent affirmative completion statements and unambiguous pronoun deadline continuations retain their named task context. Archive/cancel operations require explicit affirmative cancellation grounding even when their payload is empty. Future or hypothetical assertions cannot authorize any lifecycle transition; modal detection applies to the completion predicate, not arbitrary words in a task name. Negated deadline assertions cannot authorize dates, while a later affirmative correction remains eligible.
-
-Timed deadlines use the stated IANA zone, numeric offset, or UTC marker (UTC, GMT, or Z). Full IANA names and numeric offsets may appear in parentheses. When the source omits a zone, the deadline uses the workspace timezone. Invalid or unsupported explicit zones cannot authorize a deadline. Date-only evidence uses the workspace day start. Short literal acknowledgments can receive no-action audit coverage, but empty or unavailable evidence cannot.
+Resolving a task create to an existing task preserves its supported project association and existing lifecycle; an ungrounded new-task `todo` default cannot reopen it. Approved task updates apply their field changes and project association atomically, preserving later human project edits; effects wait for the outer acceptance transaction to commit. Manual and approved project assignments lock the project before the task, matching project mutations and relationship creation; approval acquires that project lock before any earlier evidence-target lock. Lifecycle writes with a verified claim survive the subsequent recall-ambiguity filter. Relationship proposals removed by relationship deduplication are not reported as unverified grounding. Task-field evidence must name the task it changes; shared subject words cannot transfer ownership, dates or lifecycle. Explicitly grounded project clears remain nullable through approval validation.
 
 A source deadline must populate the task's `dueAt`, not only produce a calendar
 entry. Relative and yearless deadlines use the cited message's instant in the applicable
@@ -662,38 +752,23 @@ team and keep customer material out of committed fixtures, logs and docs. An
 anonymized structural reproduction can become a deterministic regression; production
 samples and synthetic live-model runs are distinct evidence.
 
-## Cross-source evidence rollout
-
-Proposal packs are implemented behind a default-off switch. Deployment enforcement
-and promotion evidence must be verified separately from code availability.
-
-The shared builder, proposal and answer adapters, exact citations, revision
-handling, approval UI, and redacted metrics are implemented, but pack-backed
-proposals remain disabled by default. Current product copy must describe today's
-behavior; present-tense cross-source proposal claims remain gated on each source
-path shipping.
-
 ## Current state
 
 Timeline accumulates raw events, extracted facts, workspace objects, embeddings,
-artifact associations, and reconciliation outputs. The code can build shared
-proposal and answer packs. Each proposal adapter uses its legacy behavior until its own rollout setting changes.
+artifact associations, and reconciliation outputs. Every proposal source builds
+a proposal pack, and Agent Ask builds an answer pack.
 
 | Path | What happens today |
 | --- | --- |
-| Generic ingest webhooks | `off`: the existing event-local proposal remains unchanged. `shadow`: pack metrics only; pack failures are recorded without interrupting legacy extraction. `enforced`: recent time-only chronology is replaced by the anchor plus directly related pack evidence, and every proposed change requires exact citations. The existing proposal-generation source gate remains an inner gate. |
-| Slack, Telegram and meetings | Each capture adapter has its own mode. Shadow builds a team-visible pack for evaluation. Enforced reviews reserve prompt space for that pack and require per-item citations. |
-| Email and documents | Continue to use their conversation-review and document extraction paths. |
+| Generic ingest webhooks | The anchor plus directly related pack evidence; every proposed change cites exact pack rows. The webhook's own proposal-generation setting remains an inner gate. |
+| Slack, Telegram, email and meetings | Conversation reviews and meeting transcripts reserve prompt space for the pack, cite pack rows per item, and pass the communication check. |
+| Notes, voice notes, website imports, document chunks and object repair | The source and its pack are read together, and every proposed change cites pack rows. Outside the communication check, new Person and Project proposals are verified against the cited rows. |
 | GitHub, Linear, Monday, and Sentry | Classified in [`relational-memory.md`](./relational-memory.md). Structured captured work and pulses persist, embed, and reconcile without the extract or suggestion models. GitHub PR and issue lifecycle fields enqueue a coalesced approval-backed Timeline task `done`/assignee job keyed by `repo#number`. Current GitHub issue closure, a merged PR matched by its exact `repo#number` identity (never by title), Linear completion, and a Monday item mapped as done can automatically update a single definitively matched Timeline task under workspace policy. Monday requires the connected item identity on the task. Qualified merged PRs can also propose new completed tasks as described above. Comments, reviews, commits, CI, and Sentry events are pulses or communication-lite: they are not proposal sources. Per-connection ingest processing is rate-limited. |
 | Agent Ask | Broad workspace retrieval returns a viewer-visible answer-policy pack for raw-event evidence while keeping objects, notes, tasks, boards, documents, and calendar results as typed adjacent context. Semantic matches are labeled as retrieval provenance, pack-only citations are included in the packet's top-level reference index, and partial packets disclose failed source adapters. |
 
-No proposal adapter is considered shipped until its shadow sample, safety,
-quality, latency, and operations gates pass and enforcement is enabled for that
-deployment.
+## Pack policies
 
-## Decided target
-
-Answers and proposals will share one bounded evidence-pack primitive with
+Answers and proposals share one bounded evidence-pack primitive with
 consumer-specific policies. They share candidate and citation semantics, not
 identical admission thresholds.
 
@@ -753,12 +828,15 @@ evidence.
 
 A pack is cross-source only when its selected citations span at least two
 surfaces. Integration event types from one provider still count as one surface.
+Coverage and source diversity are measured, but multi-source evidence is not
+forced. A valid anchor-only or same-source pack remains correct when no related
+cross-source evidence qualifies.
 
 ## Non-negotiable rules
 
 1. **Team isolation and visibility apply before retrieval, ranking, model input,
-   persistence, and display.** The first proposal release remains team-visible
-   only. Answer packs remain viewer-scoped.
+   persistence, and display.** Proposal packs are team-visible only. Answer
+   packs remain viewer-scoped.
 2. **A pack supplies evidence, not authority.** Inferred Timeline-owned memory
    remains approval-backed. A provider may still update fields it authoritatively
    owns under the existing reconciliation policy.
@@ -768,11 +846,15 @@ surfaces. Integration event types from one provider still count as one surface.
    semantic similarity, and transitive graph paths do not qualify evidence.
 5. **Conflicting evidence stays visible.** Newer and authoritative evidence ranks
    higher, but unresolved material conflict produces no durable proposal.
-6. **Every proposed item names its evidence.** The model must return exact raw
-   event IDs from the supplied pack. Unknown, inaccessible, or empty selections
-   invalidate that proposal bundle.
-7. **Packs are bounded.** Core evidence is reserved before supporting evidence;
-   every omitted or truncated candidate has a recorded reason.
+6. **Every proposed item names its evidence.** The model must return exact row
+   IDs from the supplied pack. Unknown, inaccessible, or empty selections fail
+   the extraction, which retries.
+7. **Packs are bounded.** A proposal pack holds at most 24 protected
+   conversation-core events, 8 supporting events, 4 supporting events per
+   surface, 500 scanned candidates, and 6,000 estimated pack tokens. Core
+   evidence is reserved before supporting evidence; every omitted or truncated
+   candidate has a recorded reason. Ranking makes no additional embedding or
+   generative-model request.
 8. **Provider events remain first-class evidence.** They can support a proposal
    even when their own state update bypasses the suggestion model.
 
@@ -795,78 +877,23 @@ Timeline should:
 One pack may support several proposal items or reconciliation outputs. A pack
 does not imply one atomic update or one approval action.
 
-## Rollout
-
-The implementation order is:
-
-1. Build the shared primitive and prove it on generic ingest webhooks.
-2. Migrate Slack and Telegram conversation reviews.
-3. Migrate event-local email, meeting, and document proposal paths.
-4. Adapt the raw-event portion of Agent Ask while retaining typed workspace
-   retrieval for objects, notes, tasks, boards, documents, and calendar state.
-
-The worker reads `CROSS_SOURCE_EVIDENCE_MODE` for generic webhooks and independent `TELEGRAM_EVIDENCE_MODE`, `SLACK_EVIDENCE_MODE` and `MEETING_EVIDENCE_MODE` settings for captured communications. Each accepts `off`, `shadow` or `enforced` and defaults to `off`.
-
-Every adapter starts disabled, runs in shadow mode, passes its own fixtures and
-negative-link cases, and earns explicit enforcement. An adapter never inherits
-readiness from another source path.
-
-Cross-source proposal behavior is shipped for a source path only when:
-
-- enforced mode is enabled for that path;
-- the approval interface shows exact per-item multi-source citations;
-- visible-but-changed evidence blocks acceptance; inaccessible or tombstoned
-  evidence hides the derived proposal and any direct acceptance attempt
-  supersedes it;
-- proposal persistence and acceptance lock and snapshot-validate every selected
-  pack row, revalidate the proposal's full audience, and hold those locks
-  through the team-scoped application transaction so competing evidence
-  revisions cannot leave two actionable replacements or race a durable write;
-  first-time revisions serialize on their base identity, and calendar targets
-  serialize before their linked raw evidence to preserve mutation lock order;
-  object, task, board-membership, and board-item targets likewise lock before
-  selected evidence; board mutations also lock their affected board row, while
-  every target-owned object or board-item due-date mirror and every
-  evidence-owned calendar event joins the same stable sorted calendar lock set
-  so cross-cited mirrors cannot deadlock;
-  occurrence-level `series` and `this_and_future` mutations lock the canonical
-  recurring parent shared by direct edits and approval acceptance, and direct
-  whole-series edits hold that lock until occurrence rematerialization commits;
-- the canonical change and accepted approval commit atomically; an application
-  error rolls both back before a fresh transaction records a retryable failed
-  approval, while indexing and queue follow-ups run only after commit;
-- the enforced pack is reserved inside the prompt budget before optional source
-  and workspace context;
-- deterministic, live, privacy, authority, quality, latency, and cost gates pass;
-- rollback monitoring is active; and
-- product copy names only the source paths that meet those conditions.
-
-Rollout work is tracked in [the roadmap](../todo.md). The durable rationale is
-[ADR 0014](adr/0014-cross-source-evidence-packs-use-policy-bound-related-evidence.md).
-This document owns the engine and its rollout contract.
-
 ## Website and landing messaging
 
-### Safe before pack-backed proposals ship
+Product copy describes the release customers use; source code alone does not
+establish what is deployed. Within that release, copy may say:
 
 - Timeline captures evidence from chat, meetings, email, documents, and work
   systems in one searchable workspace.
 - Ask can retrieve cited context across connected sources.
 - Durable inferred memory remains reviewable, and provider-owned state keeps its
   source authority.
-- Timeline is being built so directly related evidence can support the same
-  proposal without losing its source.
-
-### Allowed after a source path ships
-
 - Capture work as it happens. Timeline turns directly related evidence from
   connected tools into cited updates for review.
 - When work is discussed in chat, confirmed in a meeting, tracked in a work
   system, and clarified by email, Timeline can connect the evidence and cite it
   under each proposed update.
 
-Copy must name the shipped scope. Do not imply that every proposal, integration,
-or historical event already participates.
+Do not imply that every integration or historical event already participates.
 
 ### Claims to avoid
 
@@ -877,49 +904,7 @@ or historical event already participates.
 - One evidence pack always becomes one approval
 - Timeline replaces every tracker or system of record
 
-## Success criteria
-
-The first enforced source path must meet all of these gates:
-
-- 100% deterministic and committed reconciliation fixture passes
-- Every live-evaluation case passes its existing judge threshold
-- Zero visibility leaks, authority violations, unknown citations, ambiguous
-  hard-link proposals, or reviewed false merges
-- At least 200 successful, eligible shadow pack builds across seven consecutive
-  days and three teams; every eligible attempt carries its own sample time,
-  team key, and scenario family, and a failed or incomplete attempt never counts
-  toward eligibility
-- At least 25 genuinely cross-source shadow packs, with every required scenario
-  family represented; telemetry must satisfy surface count ≤ selected count ≤
-  candidate count
-- One builder version and one proposal-policy version across the qualifying
-  population; a version change starts a fresh promotion window
-- Disjoint population fingerprints across cumulative sampling reports, derived
-  from immutable attempt IDs or legacy immutable attempt provenance rather than
-  mutable review annotations; an overlapping report is rejected instead of
-  double-counted, and duplicate legacy identities are rejected as ambiguous. A
-  single pre-fingerprint legacy aggregate remains loadable and is rewritten
-  with the field absent rather than a fabricated empty population, but cannot
-  be combined with another health aggregate until its population is traceable
-- Loaded aggregate health must preserve the same count relationships as raw
-  samples, including cross-source ≤ eligible ≤ total attempts, errors ≤ total,
-  error-reason totals and error rate matching the error count, and aggregate
-  surface ≤ selected ≤ candidate counts; mode values must be recognized and
-  nonzero shadow eligibility requires a shadow population
-- No additional embedding or generative-model request solely for proposal-pack
-  ranking
-- At most 24 protected conversation-core events, 8 supporting events, 4
-  supporting events per surface, 500 scanned candidates, and 6,000
-  estimated pack tokens
-- Pack-build p95 below 1 second and error rate below 1%
-- Immediate rollback for any safety violation, or when p95 exceeds 2 seconds or
-  errors exceed 2% for 15 minutes
-
-Coverage and source diversity are measured, but multi-source evidence is not
-forced. A valid anchor-only or same-source pack remains correct when no related
-cross-source evidence qualifies.
-
-## Non-goals for the first implementation
+## Non-goals
 
 - Semantic-only or transitive proposal joins
 - Private or specific-user background proposal packs
@@ -927,13 +912,12 @@ cross-source evidence qualifies.
 - A new model call solely to assemble or rank a pack
 - Continuous pack watchers or workspace-wide reranking on approval views
 - Replacing typed Agent Ask retrieval with raw-event packs
-- Automatic enforcement for a newly added consumer adapter
 - Per-provider prompt implementations instead of one shared builder
 
-## Related decisions and roadmap
+## Related decisions
 
 - [ADR 0004: Conversation reviews drive conversational proposals](./adr/0004-conversation-reviews-drive-conversational-proposals.md)
 - [ADR 0005: Workspace reconciliation is artifact-centered and approval-backed](./adr/0005-workspace-reconciliation-is-artifact-centered-and-approval-backed.md)
 - [ADR 0009: Generic ingest webhooks are evidence-only capture sources](./adr/0009-ingest-webhooks-are-evidence-only.md)
 - [ADR 0010: Artifact provenance is tiered and evidence-backed](./adr/0010-artifact-provenance-is-tiered-and-evidence-backed.md)
-- [Cross-source evidence roadmap item](../todo.md)
+- [ADR 0014: Cross-source evidence packs use policy-bound related evidence](./adr/0014-cross-source-evidence-packs-use-policy-bound-related-evidence.md)

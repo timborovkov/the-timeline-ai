@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useRef, useTransition } from 'react';
 
 import { setTaskProjectAction } from '@/app/actions/objects';
@@ -28,7 +27,6 @@ export function TaskProjectSelect({
   onProjectChangeReverted?: () => void;
   quiet?: boolean;
 }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const selectorRef = useRef<HTMLButtonElement>(null);
   const restoreSelectorFocus = () => {
@@ -77,7 +75,6 @@ export function TaskProjectSelect({
                     id: taskId,
                     projectId,
                   });
-                  if (!undoResult.error) router.refresh();
                   return undoResult;
                 },
               },
@@ -87,7 +84,6 @@ export function TaskProjectSelect({
               restoreSelectorFocus();
             } else {
               onProjectChangeCommitted?.();
-              router.refresh();
             }
           });
         }}

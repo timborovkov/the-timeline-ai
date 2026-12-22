@@ -2,13 +2,13 @@
 
 import type { PinPage, PinTargetKind, PinnedItem } from '@timeline/shared/pins';
 import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, GripVertical, Pin } from 'lucide-react';
-import Link from 'next/link';
 import { useReducer, useRef, useTransition } from 'react';
 
 import { CollectionToolbar } from '@/components/collections/collection-toolbar';
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { EmptyState } from '@/components/empty-state';
+import { ParamLink, PendingRegion } from '@/components/navigation-pending';
 import { PinnedItemRow } from '@/components/pins/pinned-item-row';
 import { Button } from '@/components/ui/button';
 import { readJson } from '@/lib/api-response';
@@ -336,7 +336,7 @@ function PinnedWorkspacePanel({
         <CollectionToolbar.View>
           <nav aria-label="Pinned work filters" className="flex items-center gap-0.5">
             {FILTERS.map((entry) => (
-              <Link
+              <ParamLink
                 key={entry.value}
                 href={
                   entry.value === 'all'
@@ -350,7 +350,7 @@ function PinnedWorkspacePanel({
                 )}
               >
                 {entry.label}
-              </Link>
+              </ParamLink>
             ))}
           </nav>
         </CollectionToolbar.View>
@@ -364,102 +364,104 @@ function PinnedWorkspacePanel({
         </CollectionToolbar.Actions>
       </CollectionToolbar>
 
-      {items.length === 0 ? (
-        <EmptyState
-          icon={Pin}
-          title="No pins yet"
-          body="Pin an item from its detail page or overflow menu to keep it close on Home and Work."
-        />
-      ) : (
-        <VirtualList
-          items={items}
-          getItemKey={(item) => item.pinId}
-          estimateSize={52}
-          renderItem={(item, index) => (
-            <PinnedItemRow
-              item={item}
-              draggable={reorderMode}
-              onDragStart={() => {
-                draggedIdRef.current = item.pinId;
-              }}
-              onDragOver={(event) => {
-                event.preventDefault();
-              }}
-              onDrop={() => {
-                const from = items.findIndex(
-                  (candidate) => candidate.pinId === draggedIdRef.current,
-                );
-                if (from < 0 || from === index) return;
-                const moving = items[from];
-                if (!moving) return;
-                onCommitMove(
-                  moving,
-                  from < index ? { afterPinId: item.pinId } : { beforePinId: item.pinId },
-                  reorder(items, from, index),
-                );
-                draggedIdRef.current = null;
-              }}
-              onRemoved={() => {
-                onRemoved(item.pinId);
-              }}
-              actions={
-                reorderMode ? (
-                  <span className="flex items-center gap-0.5">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-8"
-                      disabled={pending || index === 0}
-                      onClick={() => {
-                        onMoveBy(index, 'up');
-                      }}
-                      aria-label={`Move ${item.title} up`}
-                    >
-                      <ArrowUp />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-8"
-                      disabled={pending || (index === items.length - 1 && !nextCursor)}
-                      onClick={() => {
-                        onMoveBy(index, 'down');
-                      }}
-                      aria-label={`Move ${item.title} down`}
-                    >
-                      <ArrowDown />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-8"
-                      disabled={pending || index === 0}
-                      onClick={() => {
-                        onMoveBy(index, 'top');
-                      }}
-                      aria-label={`Move ${item.title} to top`}
-                    >
-                      <ChevronsUp />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-8"
-                      disabled={pending || (index === items.length - 1 && !nextCursor)}
-                      onClick={() => {
-                        onMoveBy(index, 'bottom');
-                      }}
-                      aria-label={`Move ${item.title} to bottom`}
-                    >
-                      <ChevronsDown />
-                    </Button>
-                  </span>
-                ) : null
-              }
-            />
-          )}
-        />
-      )}
+      <PendingRegion>
+        {items.length === 0 ? (
+          <EmptyState
+            icon={Pin}
+            title="No pins yet"
+            body="Pin an item from its detail page or overflow menu to keep it close on Home and Work."
+          />
+        ) : (
+          <VirtualList
+            items={items}
+            getItemKey={(item) => item.pinId}
+            estimateSize={52}
+            renderItem={(item, index) => (
+              <PinnedItemRow
+                item={item}
+                draggable={reorderMode}
+                onDragStart={() => {
+                  draggedIdRef.current = item.pinId;
+                }}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                }}
+                onDrop={() => {
+                  const from = items.findIndex(
+                    (candidate) => candidate.pinId === draggedIdRef.current,
+                  );
+                  if (from < 0 || from === index) return;
+                  const moving = items[from];
+                  if (!moving) return;
+                  onCommitMove(
+                    moving,
+                    from < index ? { afterPinId: item.pinId } : { beforePinId: item.pinId },
+                    reorder(items, from, index),
+                  );
+                  draggedIdRef.current = null;
+                }}
+                onRemoved={() => {
+                  onRemoved(item.pinId);
+                }}
+                actions={
+                  reorderMode ? (
+                    <span className="flex items-center gap-0.5">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-8"
+                        disabled={pending || index === 0}
+                        onClick={() => {
+                          onMoveBy(index, 'up');
+                        }}
+                        aria-label={`Move ${item.title} up`}
+                      >
+                        <ArrowUp />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-8"
+                        disabled={pending || (index === items.length - 1 && !nextCursor)}
+                        onClick={() => {
+                          onMoveBy(index, 'down');
+                        }}
+                        aria-label={`Move ${item.title} down`}
+                      >
+                        <ArrowDown />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-8"
+                        disabled={pending || index === 0}
+                        onClick={() => {
+                          onMoveBy(index, 'top');
+                        }}
+                        aria-label={`Move ${item.title} to top`}
+                      >
+                        <ChevronsUp />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-8"
+                        disabled={pending || (index === items.length - 1 && !nextCursor)}
+                        onClick={() => {
+                          onMoveBy(index, 'bottom');
+                        }}
+                        aria-label={`Move ${item.title} to bottom`}
+                      >
+                        <ChevronsDown />
+                      </Button>
+                    </span>
+                  ) : null
+                }
+              />
+            )}
+          />
+        )}
+      </PendingRegion>
 
       <InfiniteScroll
         hasMore={Boolean(nextCursor)}

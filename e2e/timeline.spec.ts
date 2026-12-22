@@ -8,8 +8,10 @@ import { withTeam } from '@timeline/shared/team-scope';
 import { handleUpdate, type TelegramApi } from '@timeline/shared/telegram';
 
 import { controlledCommunicationAudit } from '../apps/worker/src/test/communication-audit.js';
+import { citeEvidencePackRows } from '../apps/worker/src/test/evidence-pack-citations.js';
 import { processEmbedJob } from '../apps/worker/src/workers/embed.js';
 import { processSuggestionJob } from '../apps/worker/src/workers/suggestions.js';
+import { suggestionDeps } from '../apps/worker/src/workers/suggestions/deps.js';
 import { processTranscribeJob } from '../apps/worker/src/workers/transcribe.js';
 import { newSignedInPage, signIn, signInFromCurrentPage, waitForPost } from './helpers.js';
 import { E2E_PREFIX, e2eOtherTeam, e2eSeedEvents, e2eTeam, e2eUsers } from './test-data.js';
@@ -81,6 +83,15 @@ async function uploadTextDocument(page: Page, name: string, text: string): Promi
   await finalized;
   await page.reload();
   await expect(page.getByRole('link', { name: literalPattern(name) })).toBeVisible();
+}
+
+async function setUploadVisibility(page: Page, visibility: 'private' | 'team'): Promise<void> {
+  const settings = page.getByRole('button', { name: /^Upload settings: visible to / });
+  await settings.click();
+  const picker = page.getByLabel('Default visibility for new documents and folders');
+  await picker.selectOption(visibility);
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
 }
 
 async function openHomeCapture(page: Page) {
@@ -276,39 +287,42 @@ async function processCapturedSuggestion(
 
   const taskTitle = commitmentTaskTitle(text);
   await processSuggestionJob(
-    { db },
-    { rawEventId, teamId: e2eTeam.id },
-    {
+    suggestionDeps(db, {
       getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
-      chatStructured: async () =>
-        ({
-          object: {
-            bundles: [
-              {
-                title: `Commitment: ${taskTitle}`,
-                summary: text,
-                reason: 'A captured note contains a clear commitment.',
-                confidence: 'medium',
-                quote: text,
-                items: [
+      models: {
+        chat: citeEvidencePackRows(
+          async () =>
+            ({
+              object: {
+                bundles: [
                   {
-                    operation: 'create',
-                    targetKind: 'task',
-                    title: taskTitle,
-                    proposedPayload: {
-                      canonicalName: taskTitle,
-                      ...taskPayload,
-                    },
+                    title: `Commitment: ${taskTitle}`,
+                    summary: text,
+                    reason: 'A captured note contains a clear commitment.',
+                    confidence: 'medium',
+                    quote: text,
+                    items: [
+                      {
+                        operation: 'create',
+                        targetKind: 'task',
+                        title: taskTitle,
+                        proposedPayload: {
+                          canonicalName: taskTitle,
+                          ...taskPayload,
+                        },
+                      },
+                    ],
                   },
                 ],
               },
-            ],
-          },
-          model: 'e2e-suggestion-model',
-        }) as never,
-      auditCommunication: controlledCommunicationAudit,
-      modelId: 'e2e-suggestion-model',
-    },
+              model: 'e2e-suggestion-model',
+            }) as never,
+        ),
+        audit: controlledCommunicationAudit,
+        modelId: 'e2e-suggestion-model',
+      },
+    }),
+    { rawEventId, teamId: e2eTeam.id },
   );
   return rawEventId;
 }
@@ -322,37 +336,40 @@ async function processObjectUpdateSuggestion(input: {
   const db = getDb();
   const rawEventId = await waitForRawEventIdByText(input.text);
   await processSuggestionJob(
-    { db },
-    { rawEventId, teamId: e2eTeam.id },
-    {
+    suggestionDeps(db, {
       getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
-      chatStructured: async () =>
-        ({
-          object: {
-            bundles: [
-              {
-                title: `Object update: ${input.title}`,
-                summary: input.text,
-                reason: 'The source event describes a change to an existing object.',
-                confidence: 'high',
-                quote: input.text,
-                items: [
+      models: {
+        chat: citeEvidencePackRows(
+          async () =>
+            ({
+              object: {
+                bundles: [
                   {
-                    operation: 'update',
-                    targetKind: 'object',
-                    targetId: input.targetId,
-                    title: input.title,
-                    proposedPayload: input.proposedPayload,
+                    title: `Object update: ${input.title}`,
+                    summary: input.text,
+                    reason: 'The source event describes a change to an existing object.',
+                    confidence: 'high',
+                    quote: input.text,
+                    items: [
+                      {
+                        operation: 'update',
+                        targetKind: 'object',
+                        targetId: input.targetId,
+                        title: input.title,
+                        proposedPayload: input.proposedPayload,
+                      },
+                    ],
                   },
                 ],
               },
-            ],
-          },
-          model: 'e2e-object-update',
-        }) as never,
-      auditCommunication: controlledCommunicationAudit,
-      modelId: 'e2e-object-update-model',
-    },
+              model: 'e2e-object-update',
+            }) as never,
+        ),
+        audit: controlledCommunicationAudit,
+        modelId: 'e2e-object-update-model',
+      },
+    }),
+    { rawEventId, teamId: e2eTeam.id },
   );
   return rawEventId;
 }
@@ -436,18 +453,21 @@ async function processTelegramVoiceSuggestion(transcript: string): Promise<strin
     },
   });
   await processSuggestionJob(
-    { db },
-    { rawEventId: job.rawEventId, teamId: e2eTeam.id },
-    {
+    suggestionDeps(db, {
       getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
-      chatStructured: async () => ({ object: { bundles: [] }, model: 'e2e' }) as never,
-      auditCommunication: controlledCommunicationAudit,
-      enqueueSuggestionJob: async (input) => {
-        scheduledSuggestionJobs.push(input);
-        return undefined as never;
+      models: {
+        chat: async () => ({ object: { bundles: [] }, model: 'e2e' }) as never,
+        audit: controlledCommunicationAudit,
+        modelId: 'e2e-telegram-suggestion-model',
       },
-      modelId: 'e2e-telegram-suggestion-model',
-    },
+      queue: {
+        enqueue: async (input) => {
+          scheduledSuggestionJobs.push(input);
+          return undefined as never;
+        },
+      },
+    }),
+    { rawEventId: job.rawEventId, teamId: e2eTeam.id },
   );
   const conversationJob = scheduledSuggestionJobs.find(
     (
@@ -471,38 +491,45 @@ async function processTelegramVoiceSuggestion(transcript: string): Promise<strin
     WHERE id = ${conversationJob.conversationReviewId}
   `;
   const taskTitle = commitmentTaskTitle(transcript);
-  await processSuggestionJob({ db }, conversationJob, {
-    getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
-    chatStructured: async () =>
-      ({
-        object: {
-          bundles: [
-            {
-              title: `Commitment: ${taskTitle}`,
-              summary: transcript,
-              reason: 'A Telegram voice note contains a clear commitment.',
-              confidence: 'medium',
-              quote: transcript,
-              items: [
-                {
-                  operation: 'create',
-                  targetKind: 'task',
-                  title: taskTitle,
-                  proposedPayload: {
-                    canonicalName: taskTitle,
-                    metadata: { extracted_from_telegram_voice_e2e: true },
+  await processSuggestionJob(
+    suggestionDeps(db, {
+      getEnv: () => ({ OPENROUTER_API_KEY: 'e2e-test-key' }) as never,
+      models: {
+        chat: citeEvidencePackRows(
+          async () =>
+            ({
+              object: {
+                bundles: [
+                  {
+                    title: `Commitment: ${taskTitle}`,
+                    summary: transcript,
+                    reason: 'A Telegram voice note contains a clear commitment.',
+                    confidence: 'medium',
+                    quote: transcript,
+                    items: [
+                      {
+                        operation: 'create',
+                        targetKind: 'task',
+                        title: taskTitle,
+                        proposedPayload: {
+                          canonicalName: taskTitle,
+                          metadata: { extracted_from_telegram_voice_e2e: true },
+                        },
+                      },
+                    ],
                   },
-                },
-              ],
-            },
-          ],
-        },
-        model: 'e2e-telegram-conversation-review',
-      }) as never,
-    auditCommunication: controlledCommunicationAudit,
-    enqueueSuggestionJob: async () => undefined as never,
-    modelId: 'e2e-telegram-conversation-review-model',
-  });
+                ],
+              },
+              model: 'e2e-telegram-conversation-review',
+            }) as never,
+        ),
+        audit: controlledCommunicationAudit,
+        modelId: 'e2e-telegram-conversation-review-model',
+      },
+      queue: { enqueue: async () => undefined as never },
+    }),
+    conversationJob,
+  );
   return job.rawEventId;
 }
 
@@ -3338,26 +3365,28 @@ test.describe
     await expect(ownerPage).toHaveURL(/\/app\/documents\/[0-9a-f-]{36}$/i, { timeout: 30_000 });
     await expect(ownerPage.getByText(documentName).first()).toBeVisible();
     await expect(ownerPage.getByText('Version history')).toBeVisible();
-    await expect(ownerPage.getByText('v1', { exact: true })).toBeVisible();
-    await expect(ownerPage.getByText('current', { exact: true })).toBeVisible();
-    await expect(ownerPage.getByText('text/plain').first()).toBeVisible();
+    await expect(ownerPage.getByRole('link', { name: /^Preview v1 Current/ })).toBeVisible();
+    await expect(ownerPage.getByRole('button', { name: 'Download v1' })).toBeVisible();
+    await expect(ownerPage.getByText('Text document', { exact: true })).toBeVisible();
   });
   test('owner can rename and delete the uploaded document', async () => {
-    await ownerPage.getByRole('button', { name: 'Rename' }).click();
+    await ownerPage.getByRole('button', { name: `Actions for ${documentName}` }).click();
+    await ownerPage.getByRole('menuitem', { name: 'Rename' }).click();
     const renameDialog = ownerPage.getByRole('dialog', { name: 'Rename document' });
     await expect(renameDialog).toBeVisible();
     await renameDialog.getByLabel('Name').fill(renamedDocumentName);
     await renameDialog.getByRole('button', { name: 'Rename' }).click();
     await expect(ownerPage.getByText(renamedDocumentName).first()).toBeVisible();
 
-    await ownerPage.getByRole('link', { name: 'Back' }).click();
+    await ownerPage.getByRole('link', { name: folderName, exact: true }).click();
     await expect(
       ownerPage.getByRole('link', { name: literalPattern(renamedDocumentName) }),
     ).toBeVisible();
 
     await ownerPage.getByRole('link', { name: literalPattern(renamedDocumentName) }).click();
     await expect(ownerPage).toHaveURL(/\/app\/documents\/[0-9a-f-]{36}$/i, { timeout: 30_000 });
-    await ownerPage.getByRole('button', { name: 'Delete' }).click();
+    await ownerPage.getByRole('button', { name: `Actions for ${renamedDocumentName}` }).click();
+    await ownerPage.getByRole('menuitem', { name: 'Delete' }).click();
     const deleteDialog = ownerPage.getByRole('dialog', { name: 'Delete document?' });
     await expect(deleteDialog).toBeVisible();
     await deleteDialog.getByRole('button', { name: 'Delete document' }).click();
@@ -3365,18 +3394,14 @@ test.describe
     await expect(ownerPage.getByText(renamedDocumentName)).toHaveCount(0);
   });
   test('new uploads respect private and team visibility defaults', async () => {
-    await ownerPage
-      .getByLabel('Default visibility for new documents and folders')
-      .selectOption('private');
+    await setUploadVisibility(ownerPage, 'private');
     await uploadTextDocument(
       ownerPage,
       privateDocumentName,
       `Private document body for the E2E upload journey ${stamp}.`,
     );
 
-    await ownerPage
-      .getByLabel('Default visibility for new documents and folders')
-      .selectOption('team');
+    await setUploadVisibility(ownerPage, 'team');
     await uploadTextDocument(
       ownerPage,
       teamDocumentName,
@@ -3392,7 +3417,7 @@ test.describe
     await memberPage.getByRole('link', { name: literalPattern(teamDocumentName) }).click();
     await expect(memberPage).toHaveURL(/\/app\/documents\/[0-9a-f-]{36}$/i, { timeout: 30_000 });
     await expect(memberPage.getByText(teamDocumentName).first()).toBeVisible();
-    await expect(memberPage.getByText('v1', { exact: true })).toBeVisible();
+    await expect(memberPage.getByRole('link', { name: /^Preview v1 Current/ })).toBeVisible();
   });
 });
 

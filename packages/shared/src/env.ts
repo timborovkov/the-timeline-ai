@@ -29,8 +29,6 @@ function emptyStringAsUnset(value: unknown): unknown {
   return value === '' ? undefined : value;
 }
 
-const evidenceMode = z.enum(['off', 'shadow', 'enforced']).default('off');
-
 /** Production and default Firecrawl Cloud origin for website scans. */
 export const DEFAULT_FIRECRAWL_API_ORIGIN = 'https://api.firecrawl.dev';
 
@@ -455,23 +453,6 @@ const baseSchema = z.object({
       .refine(isValidOpenRouterGuardrailId, 'OPENROUTER_GUARDRAIL_ID is not a valid opaque id')
       .optional(),
   ),
-  /**
-   * Emergency stop for task categories. When true, the env transform forces
-   * classification, enqueue, the worker, backfill, and the UI off together.
-   * Individual flags still work when this is false. Historical backfill stays
-   * default-off so a deploy cannot enqueue the backlog.
-   */
-  TASK_CATEGORY_DISABLED: z.preprocess(booleanString, z.boolean().default(false)),
-  IDENTITY_SEMANTIC_ENABLED: z.preprocess(booleanString, z.boolean().default(true)),
-  TASK_CATEGORY_CLASSIFICATION_ENABLED: z.preprocess(booleanString, z.boolean().default(true)),
-  TASK_CATEGORY_AUTO_ENQUEUE_ENABLED: z.preprocess(booleanString, z.boolean().default(true)),
-  TASK_CATEGORY_WORKER_ENABLED: z.preprocess(booleanString, z.boolean().default(true)),
-  TASK_CATEGORY_BACKFILL_ENABLED: z.preprocess(booleanString, z.boolean().default(false)),
-  TASK_CATEGORY_UI_ENABLED: z.preprocess(booleanString, z.boolean().default(true)),
-  CROSS_SOURCE_EVIDENCE_MODE: evidenceMode,
-  TELEGRAM_EVIDENCE_MODE: evidenceMode,
-  SLACK_EVIDENCE_MODE: evidenceMode,
-  MEETING_EVIDENCE_MODE: evidenceMode,
   E2E_DETERMINISTIC_EMBEDDINGS: z.preprocess(booleanString, z.boolean().default(false)),
 
   // LangSmith LLM observability (optional)
@@ -866,15 +847,6 @@ const schema = baseSchema
         ? DEFAULT_FIRECRAWL_API_ORIGIN
         : new URL(env.FIRECRAWL_API_ORIGIN).origin,
     LANGSMITH_PROJECT: env.LANGSMITH_PROJECT ?? `timeline-${env.NODE_ENV}`,
-    ...(env.TASK_CATEGORY_DISABLED
-      ? {
-          TASK_CATEGORY_CLASSIFICATION_ENABLED: false as const,
-          TASK_CATEGORY_AUTO_ENQUEUE_ENABLED: false as const,
-          TASK_CATEGORY_WORKER_ENABLED: false as const,
-          TASK_CATEGORY_BACKFILL_ENABLED: false as const,
-          TASK_CATEGORY_UI_ENABLED: false as const,
-        }
-      : {}),
   }));
 
 export type Env = z.infer<typeof schema>;

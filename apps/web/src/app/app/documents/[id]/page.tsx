@@ -99,6 +99,7 @@ export default async function DocumentDetailPage({ params, searchParams }: Props
           contentType: v.contentType,
           processingStatus: v.processingStatus,
           processingError: v.processingError,
+          summary: v.summary,
           createdAt: v.createdAt.toISOString(),
           uploadedByUserId: v.uploadedByUserId,
         }))}

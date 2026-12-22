@@ -1,7 +1,6 @@
 import { type Db } from '@timeline/db';
 import { llm, queue } from '@timeline/shared';
 import { isBillingAdmissionError } from '@timeline/shared/billing';
-import { getEnv } from '@timeline/shared/env';
 import { NIL_UUID } from '@timeline/shared/identifiers';
 import * as taskCategories from '@timeline/shared/task-categories';
 import { withTeam } from '@timeline/shared/team-scope';
@@ -16,7 +15,6 @@ export interface TaskCategoryWorkerDeps {
 export interface TaskCategoryWorkerIO {
   classify?: typeof taskCategories.classifyTaskCategory;
   now?: () => number;
-  enabled?: boolean;
   acquireTeamPermit?: (teamId: string) => Promise<number | null>;
 }
 
@@ -45,13 +43,6 @@ export async function processTaskCategoryJob(
   data: queue.TaskCategoryJobData,
   io: TaskCategoryWorkerIO = {},
 ) {
-  const env = getEnv();
-  if (!(
-    io.enabled ??
-    (env.TASK_CATEGORY_CLASSIFICATION_ENABLED && env.TASK_CATEGORY_WORKER_ENABLED)
-  )) {
-    return { status: 'skipped' as const, reason: 'disabled' as const };
-  }
   if (data.kind === 'project_fanout') {
     const scope = withTeam(deps.db, data.teamId, NIL_UUID, { skipMembershipCheck: true });
     const result = await scope.objects.invalidateTaskCategoriesForProject({
@@ -116,11 +107,7 @@ export async function processTaskCategoryJob(
 
 export function startTaskCategoryWorker(
   deps: TaskCategoryWorkerDeps,
-): Worker<queue.TaskCategoryJobData> | null {
-  const env = getEnv();
-  if (!env.TASK_CATEGORY_CLASSIFICATION_ENABLED || !env.TASK_CATEGORY_WORKER_ENABLED) {
-    return null;
-  }
+): Worker<queue.TaskCategoryJobData> {
   return startQueueWorker<queue.TaskCategoryJobData, unknown>({
     queue: queue.QUEUE_NAMES.taskCategory,
     db: deps.db,

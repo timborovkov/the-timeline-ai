@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 
 import { setPersonCompanyAction } from '@/app/actions/objects';
@@ -28,7 +27,6 @@ export function PersonCompanySelect({
   disabled = false,
   quiet = false,
 }: Props) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
 
   return (
@@ -48,7 +46,7 @@ export function PersonCompanySelect({
           const nextCompanyId = nextCompany?.id ?? null;
           if (nextCompanyId === companyId) return;
           startTransition(async () => {
-            const result = await notifyAction({
+            await notifyAction({
               id: `object:${personId}:company`,
               loading: 'Updating company…',
               success: 'Company updated',
@@ -58,7 +56,6 @@ export function PersonCompanySelect({
                 run: () => setPersonCompanyAction({ id: personId, companyId }),
               },
             });
-            if (!result.error) router.refresh();
           });
         }}
       />

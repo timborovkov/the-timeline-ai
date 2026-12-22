@@ -128,7 +128,7 @@ Manual edits use the same recurrence modes as accepted suggestions: `single`, `s
 
 - Shared calendar behavior lives in `packages/shared/src/calendar/scope.ts` and `packages/shared/src/calendar/recurrence.ts`, with raw timeline event helpers in `packages/shared/src/calendar/raw-events.ts`. The scoped calendar port exposes `listCalendarEventPage` for the searchable event list in addition to the grid-oriented `listCalendarEvents` range query.
 - Task and board due-date calendar mirroring lives in `packages/shared/src/calendar/due-dates.ts`.
-- Calendar suggestion acceptance lives in `packages/shared/src/suggestions/index.ts`.
+- Calendar suggestion acceptance lives in `packages/shared/src/suggestions/apply/calendar.ts`.
 - Recurrence materialization is queued through `calendar-recurrence` and handled by `apps/worker/src/workers/calendarRecurrence.ts`.
 - Manual calendar controls live in `apps/web/src/components/calendar/calendar-view.tsx`. Folded calendar approvals reuse `apps/web/src/components/approvals/approvals-client.tsx`.
 - Read-only subscription URLs are managed by `apps/web/src/components/calendar/calendar-subscription-panel.tsx` and served from `apps/web/src/app/api/calendar/feed/[token]/route.ts`.

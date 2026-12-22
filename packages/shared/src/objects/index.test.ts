@@ -5773,6 +5773,131 @@ describe('object scope — merge cleanup', () => {
     expect(rows[0]?.plainText).toContain('confirmed June 30');
   });
 
+  it('reuses an unchanged automatic summary until someone asks to regenerate it', async () => {
+    const scope = withTeam(db, TEAM_A, USER_OWNER);
+    const object = await scope.objects.createObject({
+      type: 'company',
+      canonicalName: 'Steady Co',
+      actor: { kind: 'user', userId: USER_OWNER },
+    });
+    await scope.objects.createNote({
+      entityId: object.id,
+      authorUserId: USER_OWNER,
+      body: 'Steady Co summary note with enough human-authored context for generation.',
+    });
+    let modelCalls = 0;
+    const deps = {
+      chatStructured: <TSchema extends z.ZodType>(
+        input: ChatStructuredInput<TSchema>,
+      ): Promise<ChatStructuredResult<TSchema>> => {
+        modelCalls++;
+        return Promise.resolve({
+          model: TIMELINE_MODELS.summarization.id,
+          object: input.schema.parse({
+            overview: 'Steady Co has a human-authored note.',
+            overviewSourceRefs: [{ kind: 'field', id: 'status' }],
+          }),
+        });
+      },
+      enqueueObjectEmbedJob: vi.fn().mockResolvedValue(undefined),
+    };
+
+    await expect(
+      generateAndStoreObjectSummary(db, scope, object.id, { trigger: 'auto' }, deps),
+    ).resolves.toEqual({ status: 'ready' });
+    await db
+      .update(objectSummaries)
+      .set({ status: 'stale', staleAt: new Date(Date.now() - 1_000) })
+      .where(eq(objectSummaries.entityId, object.id));
+    await expect(
+      generateAndStoreObjectSummary(db, scope, object.id, { trigger: 'auto' }, deps),
+    ).resolves.toEqual({ status: 'skipped', reason: 'unchanged_input' });
+
+    expect(modelCalls).toBe(1);
+    const [summary] = await db
+      .select()
+      .from(objectSummaries)
+      .where(eq(objectSummaries.entityId, object.id));
+    expect(summary).toMatchObject({ status: 'ready', staleAt: null });
+    expect(summary?.plainText).toContain('human-authored note');
+
+    await expect(
+      generateAndStoreObjectSummary(db, scope, object.id, { trigger: 'manual' }, deps),
+    ).resolves.toEqual({ status: 'ready' });
+    expect(modelCalls).toBe(2);
+  });
+
+  it('keeps an oversized summary prompt as valid JSON within its budget', async () => {
+    const scope = withTeam(db, TEAM_A, USER_OWNER);
+    const object = await scope.objects.createObject({
+      type: 'company',
+      canonicalName: 'Verbose Co',
+      actor: { kind: 'user', userId: USER_OWNER },
+    });
+    const [event] = await db
+      .insert(rawEvents)
+      .values({
+        teamId: TEAM_A,
+        authorUserId: USER_OWNER,
+        source: 'web',
+        contentText: 'Verbose Co planning.',
+        occurredAt: new Date('2026-06-02T10:00:00.000Z'),
+        visibility: 'team',
+      })
+      .returning({ id: rawEvents.id });
+    if (!event) throw new Error('failed to insert event');
+    const factRows = await db
+      .insert(facts)
+      .values(
+        Array.from({ length: 24 }, (_, index) => ({
+          teamId: TEAM_A,
+          rawEventId: event.id,
+          statement: `Verbose Co fact ${String(index)}: ${'detail "quoted" text. '.repeat(1_000)}`,
+          confidence: 1,
+          modelVersion: 'test',
+        })),
+      )
+      .returning({ id: facts.id });
+    await db.insert(factEntities).values(
+      factRows.map((fact) => ({
+        factId: fact.id,
+        entityId: object.id,
+        role: 'subject' as const,
+      })),
+    );
+    let prompt = '';
+
+    await expect(
+      generateAndStoreObjectSummary(
+        db,
+        scope,
+        object.id,
+        { trigger: 'manual' },
+        {
+          chatStructured: <TSchema extends z.ZodType>(
+            input: ChatStructuredInput<TSchema>,
+          ): Promise<ChatStructuredResult<TSchema>> => {
+            prompt = input.prompt;
+            return Promise.resolve({
+              model: 'test-summary-model',
+              object: input.schema.parse({
+                overview: 'Verbose Co has extensive planning facts.',
+                overviewSourceRefs: [{ kind: 'field', id: 'status' }],
+              }),
+            });
+          },
+          enqueueObjectEmbedJob: vi.fn().mockResolvedValue(undefined),
+        },
+      ),
+    ).resolves.toEqual({ status: 'ready' });
+
+    expect(prompt.length).toBeLessThanOrEqual(24_000 * 4);
+    const parsed = JSON.parse(prompt) as { sources: { ref: { kind: string } }[] };
+    const sentFacts = parsed.sources.filter((source) => source.ref.kind === 'fact');
+    expect(sentFacts.length).toBeGreaterThan(0);
+    expect(sentFacts.length).toBeLessThan(24);
+  });
+
   it('fails summary generation instead of storing hallucinated source refs', async () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER);
     const object = await scope.objects.createObject({

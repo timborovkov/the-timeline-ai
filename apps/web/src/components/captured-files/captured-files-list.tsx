@@ -329,7 +329,8 @@ export function CapturedFilesList({ files, nextCursor = null, folders, members, 
                   setSelected(
                     'failedItemIds' in result ? result.failedItemIds : result.error ? selected : [],
                   );
-                  router.refresh();
+                  // The bulk action revalidates once it runs; resync only after an error.
+                  if (result.error) router.refresh();
                 });
               }}
             >

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS, chatStructured } from '#src/llm/chat.js';
+import { TIMELINE_MODELS } from '#src/llm/models.js';
 import {
   identitiesConflict,
   type IdentityObject,
@@ -55,6 +56,8 @@ export async function resolveSemanticIdentity(
     aliases: row.aliases,
   });
   const result = await (io.chatStructured ?? chatStructured)({
+    stage: 'suggestion.semantic_identity',
+    model: TIMELINE_MODELS.extraction.id,
     schema: verdictSchema,
     // Reasoning shares the completion limit; 2k left no room for DeepSeek thinking.
     maxOutputTokens: DEFAULT_STRUCTURED_MAX_OUTPUT_TOKENS,

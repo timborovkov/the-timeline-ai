@@ -65,7 +65,7 @@ await vi.mock(
         unreadNotificationCount: fakes.unreadNotificationCount,
       },
       billing: {
-        getDashboard: () =>
+        getDashboardSummary: () =>
           Promise.resolve({
             sidebar: null,
             account: { planId: 'free', polarSubscriptionId: null },

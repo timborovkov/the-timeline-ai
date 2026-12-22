@@ -23,6 +23,7 @@ import { SelectionBar } from '@/components/collections/selection-bar';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
 import { EmptyState } from '@/components/empty-state';
+import { ParamLink } from '@/components/navigation-pending';
 import { DiscussionCountBadge } from '@/components/objects/discussion-count-badge';
 import { ObjectBulkFields } from '@/components/objects/object-bulk-fields';
 import { useObjectListScrollElement } from '@/components/objects/object-list-viewport';
@@ -141,7 +142,6 @@ export function ObjectCleanupList({
   const scrollElement = useObjectListScrollElement();
   const getScrollElement = useCallback(() => scrollElement, [scrollElement]);
   const timezone = useWorkspaceTimezone();
-  const router = useRouter();
   const dialog = useAppDialog();
   const paginationKey = filterParamsKey(filterParams);
   const [
@@ -273,7 +273,6 @@ export function ObjectCleanupList({
         });
         return;
       }
-      router.refresh();
     });
   }
 
@@ -541,13 +540,11 @@ function ObjectCollectionItem({
             id: object.id,
             [key]: current instanceof Date ? current.toISOString() : current,
           });
-          if (!result.error) router.refresh();
           return result;
         },
       },
     }).then((result) => {
       if (result.error) setOverlays((existing) => ({ ...existing, [key]: previous }));
-      else router.refresh();
       setSaving(null);
     });
   }
@@ -582,13 +579,14 @@ function ObjectCollectionItem({
           ) : null}
         </CollectionRow.Leading>
         <CollectionRow.Title>
-          <Link
+          <ParamLink
             href={previewHref}
             scroll={false}
+            pendingRegion={false}
             className="whitespace-normal [overflow-wrap:anywhere] hover:underline"
           >
             {displayText(object.canonicalName)}
-          </Link>
+          </ParamLink>
           <DiscussionCountBadge count={object.commentCount} className="ml-2 shrink-0" />
         </CollectionRow.Title>
         <CollectionRow.Metadata>

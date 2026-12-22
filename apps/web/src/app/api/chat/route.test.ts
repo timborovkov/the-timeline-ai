@@ -28,7 +28,6 @@ const fakes = vi.hoisted(() => ({
   fakeBuildSystemPrompt: vi.fn(),
   fakeResolveAgentPresentation: vi.fn(),
   fakeBuildAgentTools: vi.fn(),
-  fakeBuildMcpTools: vi.fn(),
   fakeInstrumentAgentTools: vi.fn(),
   fakeSummarizeAgentToolObservations: vi.fn(),
   fakeWorkspaceTimeContext: vi.fn(),
@@ -41,6 +40,7 @@ const fakes = vi.hoisted(() => ({
   fakeStreamChat: vi.fn(),
   fakePersistChatTurn: vi.fn(),
   fakeChatTurnRevision: vi.fn(),
+  fakeLatestChatMemorySummary: vi.fn(),
   fakeClaimChatApprovals: vi.fn(),
   fakeStartChatApprovalStep: vi.fn(),
   fakeFinishChatApprovalStep: vi.fn(),
@@ -52,7 +52,16 @@ const fakes = vi.hoisted(() => ({
   fakeReportCaughtError: vi.fn(),
   fakeReportHandledEvent: vi.fn(),
   fakeOpenRouterUsdCost: vi.fn((_event: unknown) => 0),
+  fakeReserveAskAi: vi.fn(),
+  fakeSettleAskAi: vi.fn(),
+  fakeReleaseBillingReservation: vi.fn(),
 }));
+
+// The shared agent turn runtime imports its collaborators from their defining
+// modules, so the fakes replace those modules rather than the package barrels.
+function sharedModule(barrel: string, file: string): string {
+  return new URL(`./${file}.ts`, import.meta.resolve(barrel)).href;
+}
 
 await vi.mock(
   import.meta.resolve('@/lib/auth'),
@@ -105,6 +114,7 @@ await vi.mock(
       objects: {
         persistChatTurn: fakes.fakePersistChatTurn,
         chatTurnRevision: fakes.fakeChatTurnRevision,
+        latestChatMemorySummary: fakes.fakeLatestChatMemorySummary,
         claimChatApprovals: fakes.fakeClaimChatApprovals,
         startChatApprovalStep: fakes.fakeStartChatApprovalStep,
         finishChatApprovalStep: fakes.fakeFinishChatApprovalStep,
@@ -126,15 +136,26 @@ await vi.mock(
   () => import('@timeline/shared/team-scope'),
 );
 await vi.mock(
-  import.meta.resolve('@timeline/shared/agent'),
+  sharedModule('@timeline/shared/agent', 'system-prompt'),
   () => ({
     AGENT_PROMPT_VERSION: 'test-prompt-v1',
     buildSystemPrompt: fakes.fakeBuildSystemPrompt,
+  }),
+  () => import(sharedModule('@timeline/shared/agent', 'system-prompt')),
+);
+await vi.mock(
+  sharedModule('@timeline/shared/agent', 'presentation'),
+  async (original) => ({
+    ...(await original<Record<string, unknown>>()),
     resolveAgentPresentation: fakes.fakeResolveAgentPresentation,
+  }),
+  () => import(sharedModule('@timeline/shared/agent', 'presentation')),
+);
+await vi.mock(
+  sharedModule('@timeline/shared/agent', 'tools'),
+  async (original) => ({
+    ...(await original<Record<string, unknown>>()),
     buildAgentTools: fakes.fakeBuildAgentTools,
-    buildMcpTools: fakes.fakeBuildMcpTools,
-    instrumentAgentTools: fakes.fakeInstrumentAgentTools,
-    summarizeAgentToolObservations: fakes.fakeSummarizeAgentToolObservations,
     userApprovalForTools: (tools: Record<string, unknown> = {}) => {
       const approval = Object.fromEntries(
         Object.keys(tools)
@@ -144,7 +165,16 @@ await vi.mock(
       return Object.keys(approval).length > 0 ? approval : undefined;
     },
   }),
-  () => import('@timeline/shared/agent'),
+  () => import(sharedModule('@timeline/shared/agent', 'tools')),
+);
+await vi.mock(
+  sharedModule('@timeline/shared/agent', 'observability'),
+  async (original) => ({
+    ...(await original<Record<string, unknown>>()),
+    instrumentAgentTools: fakes.fakeInstrumentAgentTools,
+    summarizeAgentToolObservations: fakes.fakeSummarizeAgentToolObservations,
+  }),
+  () => import(sharedModule('@timeline/shared/agent', 'observability')),
 );
 await vi.mock(
   import.meta.resolve('@timeline/shared/time'),
@@ -188,23 +218,36 @@ await vi.mock(
   () => import('@timeline/shared/llm'),
 );
 await vi.mock(
-  import.meta.resolve('@timeline/shared/billing'),
-  async () => ({
-    askBillingUserMessage: (await import('@timeline/shared/billing')).askBillingUserMessage,
+  sharedModule('@timeline/shared/llm', 'chat'),
+  async (original) => ({
+    ...(await original<Record<string, unknown>>()),
+    streamChat: fakes.fakeStreamChat,
+  }),
+  () => import(sharedModule('@timeline/shared/llm', 'chat')),
+);
+await vi.mock(
+  sharedModule('@timeline/shared/billing', 'admission'),
+  async (original) => ({
+    ...(await original<Record<string, unknown>>()),
     askOperationId: () => 'ask:web:test',
-    ASK_AI_RESERVE_CUSTOMER_CHARGE_CENTS: 250,
-    mapAskBillingError: (code: string) => code,
+    reserveAskAi: fakes.fakeReserveAskAi,
+    settleAskAiFromOpenRouterUsd: fakes.fakeSettleAskAi,
+    releaseBillingReservation: fakes.fakeReleaseBillingReservation,
+  }),
+  () => import(sharedModule('@timeline/shared/billing', 'admission')),
+);
+await vi.mock(
+  sharedModule('@timeline/shared/billing', 'openrouter-usage'),
+  async (original) => ({
+    ...(await original<Record<string, unknown>>()),
     openRouterUsdCostFromFinishEvent: fakes.fakeOpenRouterUsdCost,
     openRouterUsdForCompletedStream: (input: { stepUsd: number; finishEvent?: unknown }) => {
       const stepUsd = Number.isFinite(input.stepUsd) && input.stepUsd > 0 ? input.stepUsd : 0;
       const finishUsd = input.finishEvent ? fakes.fakeOpenRouterUsdCost(input.finishEvent) : 0;
       return Math.max(stepUsd, finishUsd);
     },
-    releaseBillingReservation: vi.fn().mockResolvedValue(undefined),
-    reserveAskAi: vi.fn().mockResolvedValue({ ok: true }),
-    settleAskAiFromOpenRouterUsd: vi.fn().mockResolvedValue(undefined),
   }),
-  () => import('@timeline/shared/billing'),
+  () => import(sharedModule('@timeline/shared/billing', 'openrouter-usage')),
 );
 await vi.mock(
   import.meta.resolve('@/lib/sentry-report'),
@@ -232,8 +275,8 @@ const { REQUEST_BODY_LIMITS } = await import('@/lib/request-body');
 const { POST } = await import('./route.js');
 const { POST: RETRY } = await import('./save/route.js');
 const { openChatRecovery } = await import('@/lib/chat-turn-save');
-const { releaseBillingReservation, settleAskAiFromOpenRouterUsd } =
-  await import('@timeline/shared/billing');
+const releaseBillingReservation = fakes.fakeReleaseBillingReservation;
+const settleAskAiFromOpenRouterUsd = fakes.fakeSettleAskAi;
 
 const TEAM_ID = '11111111-1111-4111-8111-111111111111';
 const USER_ID = '22222222-2222-4222-8222-222222222222';
@@ -254,6 +297,13 @@ let capturedUiEnd:
       isAborted: boolean;
     }) => Promise<void>)
   | null = null;
+const CHAT_MEMORY_SUMMARY = {
+  summary: 'Earlier the user asked about the launch.',
+  coversThroughMessageId: 'm-earlier',
+  model: 'summarizer',
+  promptVersion: 'chat-memory-v1',
+};
+
 async function finishUi(text = 'Answer', parts: unknown[] = [], isContinuation = false) {
   await capturedUiEnd?.({
     responseMessage: {
@@ -383,7 +433,6 @@ beforeEach(() => {
   fakes.fakeBuildSystemPrompt.mockReturnValue('system prompt');
   fakes.fakeResolveAgentPresentation.mockReturnValue('web_rich');
   fakes.fakeBuildAgentTools.mockReturnValue({ search_timeline: { type: 'native' } });
-  fakes.fakeBuildMcpTools.mockResolvedValue({ external_tool: { type: 'mcp' } });
   fakes.fakeInstrumentAgentTools.mockImplementation((tools: unknown) => tools);
   fakes.fakeSummarizeAgentToolObservations.mockImplementation(
     (input: { observations: unknown[]; selection?: unknown }) => ({
@@ -402,7 +451,7 @@ beforeEach(() => {
   fakes.fakeResolveAgentModelId.mockReturnValue('agent-model');
   fakes.fakeBuildOpenRouterLanguageModel.mockReturnValue({ model: 'summarizer' });
   fakes.fakeCompressMessagesForContext.mockResolvedValue({
-    compressed: false,
+    newSummary: null,
     messages: [{ role: 'user', content: 'What happened?' }],
     openRouterUsd: 0,
   });
@@ -421,8 +470,12 @@ beforeEach(() => {
       return { stream: { kind: 'chat' } };
     },
   );
+  fakes.fakeReserveAskAi.mockResolvedValue({ ok: true });
+  fakes.fakeSettleAskAi.mockResolvedValue(undefined);
+  fakes.fakeReleaseBillingReservation.mockResolvedValue(undefined);
   fakes.fakePersistChatTurn.mockResolvedValue('saved');
   fakes.fakeChatTurnRevision.mockResolvedValue(null);
+  fakes.fakeLatestChatMemorySummary.mockResolvedValue(null);
   fakes.fakeClaimChatApprovals.mockRejectedValue(new Error('Approval no longer available'));
   capturedSaveChunks = [];
   fakes.fakeCreateUIMessageStream.mockImplementation(
@@ -734,8 +787,7 @@ describe('POST /api/chat', () => {
   ] as const)(
     'returns customer guidance without starting inference for %s',
     async (code, message) => {
-      const { reserveAskAi } = await import('@timeline/shared/billing');
-      vi.mocked(reserveAskAi).mockResolvedValueOnce({
+      fakes.fakeReserveAskAi.mockResolvedValueOnce({
         ok: false,
         code,
       });
@@ -813,7 +865,7 @@ describe('POST /api/chat', () => {
         workspaceTime: 'Tallinn time',
       }),
     );
-    expect(fakes.fakeStreamChat).toHaveBeenCalledWith(
+    expect(fakes.fakeStreamChat.mock.calls.at(-1)?.[0]).toEqual(
       matchingObject({
         instructions: 'system prompt',
         messages: [{ role: 'user', content: 'What happened?' }],
@@ -828,7 +880,6 @@ describe('POST /api/chat', () => {
     const streamInput = fakes.fakeStreamChat.mock.calls.at(-1)?.[0] as
       { maxOutputTokens?: number } | undefined;
     expect(streamInput).not.toHaveProperty('maxOutputTokens');
-    expect(fakes.fakeBuildMcpTools).not.toHaveBeenCalled();
   });
 
   it('adds dashboard route context to the model system prompt without trusting it as data', async () => {
@@ -1248,7 +1299,6 @@ describe('POST /api/chat', () => {
     const response = await POST(request(validBody({ messages: [sourceMessage] })));
 
     expect(response.status).toBe(200);
-    expect(fakes.fakeBuildMcpTools).not.toHaveBeenCalled();
     const streamCall = fakes.fakeStreamChat.mock.calls.at(-1) as unknown as
       [{ tools?: Record<string, unknown> }] | undefined;
     expect(streamCall?.[0].tools).toMatchObject({
@@ -1644,6 +1694,9 @@ describe('POST /api/chat', () => {
     expect(openChatRecovery(save.token, { teamId: TEAM_ID, userId: PINNED_ID })).toBeNull();
     expect(openChatRecovery(`x${save.token}`, { teamId: TEAM_ID, userId: USER_ID })).toBeNull();
 
+    fakes.fakeReserveAskAi.mockResolvedValue({ ok: true });
+    fakes.fakeSettleAskAi.mockResolvedValue(undefined);
+    fakes.fakeReleaseBillingReservation.mockResolvedValue(undefined);
     fakes.fakePersistChatTurn.mockResolvedValue('saved');
     const retry = () =>
       RETRY(
@@ -1738,9 +1791,33 @@ describe('POST /api/chat', () => {
     expect(releaseBillingReservation).not.toHaveBeenCalled();
   });
 
+  it('resumes from the session memory summary and saves the one it replaces', async () => {
+    const stored = { ...CHAT_MEMORY_SUMMARY, coversThroughMessageId: 'm-older' };
+    fakes.fakeLatestChatMemorySummary.mockResolvedValueOnce(stored);
+    fakes.fakeCompressMessagesForContext.mockResolvedValueOnce({
+      newSummary: CHAT_MEMORY_SUMMARY,
+      messages: [{ role: 'user', content: 'What happened?' }],
+      openRouterUsd: 0.02,
+    });
+
+    const response = await POST(request(validBody({ sessionId: SESSION_ID })));
+    expect(response.status).toBe(200);
+    expect(fakes.fakeLatestChatMemorySummary).toHaveBeenCalledWith(SESSION_ID);
+    expect(fakes.fakeCompressMessagesForContext).toHaveBeenCalledWith(
+      matchingObject({ storedSummary: stored }),
+    );
+    await finishUi();
+    expect(fakes.fakePersistChatTurn).toHaveBeenCalledWith(
+      SESSION_ID,
+      matchingObject({
+        metadata: matchingObject({ memory_summary: CHAT_MEMORY_SUMMARY }),
+      }),
+    );
+  });
+
   it('settles completed compression usage when the answer stream fails', async () => {
     fakes.fakeCompressMessagesForContext.mockResolvedValueOnce({
-      compressed: true,
+      newSummary: CHAT_MEMORY_SUMMARY,
       messages: [{ role: 'user', content: 'What happened?' }],
       openRouterUsd: 0.02,
     });
@@ -1777,7 +1854,7 @@ describe('POST /api/chat', () => {
 
   it('settles completed tool-round usage when a later model step errors', async () => {
     fakes.fakeCompressMessagesForContext.mockResolvedValueOnce({
-      compressed: true,
+      newSummary: CHAT_MEMORY_SUMMARY,
       messages: [{ role: 'user', content: 'What happened?' }],
       openRouterUsd: 0.02,
     });

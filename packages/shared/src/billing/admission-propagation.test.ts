@@ -12,7 +12,7 @@ import { describe, it } from 'bun:test';
  * is not propagation when another path returns.
  */
 const AI_CALL =
-  /\b(?:chatStructured|chat|generateAndStore[A-Za-z]*|embedMany|embedTextBatch|transcribeAudio|extractTextFromMedia|planReconciliation|classifyTaskCategor[A-Za-z]*|askAgent|streamChat|withAiMetering|withWorkerAiBilling|generateStructuredObject|generateJsonObjectFallback)\s*\(|\bawait\s+structured\s*\(/;
+  /\b(?:chatStructured|chat|generateAndStore[A-Za-z]*|embedMany|embedTextBatch|transcribeAudio|extractTextFromMedia|planReconciliation|classifyTaskCategor[A-Za-z]*|askAgent|streamChat|withAiMetering|withWorkerAiBilling|generateStructuredObject|generateJsonObjectFallback|runStructuredTask)\s*\(|\bawait\s+structured\s*\(/;
 
 const SCAN_ROOTS = ['apps/worker/src', 'apps/web/src', 'packages/shared/src'];
 

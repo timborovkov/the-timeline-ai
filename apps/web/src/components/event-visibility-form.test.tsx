@@ -72,6 +72,36 @@ describe('EventVisibilityForm', () => {
     });
   });
 
+  it('keeps an unsaved choice across re-renders and resets it when the saved value changes', async () => {
+    const user = userEvent.setup();
+    const props = {
+      eventId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      visibilityUserIds: null,
+      members: [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', label: 'Alex' }],
+    };
+    const { rerender } = render(<EventVisibilityForm {...props} visibility="team" />);
+    const select = () => screen.getByLabelText<HTMLSelectElement>('Who can see this evidence?');
+
+    await user.selectOptions(select(), 'specific_users');
+    rerender(<EventVisibilityForm {...props} members={[...props.members]} visibility="team" />);
+    expect(select().value).toBe('specific_users');
+    expect(screen.getByRole('group', { name: 'People with access' })).toBeTruthy();
+
+    rerender(<EventVisibilityForm {...props} visibility="private" />);
+    expect(select().value).toBe('private');
+    expect(screen.queryByRole('group', { name: 'People with access' })).toBeNull();
+
+    await user.selectOptions(select(), 'team');
+    rerender(
+      <EventVisibilityForm
+        {...props}
+        eventId="dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        visibility="private"
+      />,
+    );
+    expect(select().value).toBe('private');
+  });
+
   it('announces a retryable save error', async () => {
     const user = userEvent.setup();
     fakes.setVisibility.mockResolvedValue({ error: 'Could not save visibility' });

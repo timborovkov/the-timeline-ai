@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import { CollectionToolbar } from '@/components/collections/collection-toolbar';
 import { DebouncedFilterForm } from '@/components/debounced-filter-form';
 import { FilterMultiSelect } from '@/components/filter-multi-select';
+import { ParamLink } from '@/components/navigation-pending';
 import { useObjectSearch } from '@/hooks/use-object-search';
 import { formatCollectionCount } from '@/lib/collection-count';
 import { displayText } from '@/lib/display-dates';
@@ -97,13 +98,14 @@ export function WorkFilterBar({
   const activeFilterEntries = workFilterEntries(filters);
   const currentParams = { ...hiddenParams, ...workFilterParams(filters) };
   const clearControl = active ? (
-    <a
+    <ParamLink
       href={clearHref}
+      scroll={false}
       className="inline-flex min-h-9 items-center gap-1.5 rounded-sm px-2 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
     >
       <X className="size-3.5" aria-hidden />
       Clear all
-    </a>
+    </ParamLink>
   ) : null;
 
   return (
@@ -118,13 +120,14 @@ export function WorkFilterBar({
           key,
           label,
           clear: (
-            <a
+            <ParamLink
               href={hrefWithParams(basePath, omitParam(currentParams, key))}
+              scroll={false}
               aria-label={`Remove ${label} filter`}
               className="inline-flex size-6 items-center justify-center rounded-sm hover:bg-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50"
             >
               <X aria-hidden="true" className="size-3" />
-            </a>
+            </ParamLink>
           ),
         }))}
       >

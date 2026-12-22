@@ -637,6 +637,56 @@ describe('askAgent', () => {
     expect(settled.rows[0]?.metadata?.openrouter_usd).toBeCloseTo(0.24);
   });
 
+  it('bills the turn under its stage and itemizes the presentation pass', async () => {
+    let call = 0;
+    const model = new MockLanguageModelV3({
+      doStream: (() => {
+        call += 1;
+        const cost = call === 1 ? 0.2 : 0.05;
+        const text = call === 1 ? `Pinned the launch plan [ev:${EVENT_ID}].` : 'Pinned the plan.';
+        return Promise.resolve({
+          stream: new ReadableStream({
+            start(controller) {
+              controller.enqueue({ type: 'text-start', id: 'answer' });
+              controller.enqueue({ type: 'text-delta', id: 'answer', delta: text });
+              controller.enqueue({ type: 'text-end', id: 'answer' });
+              controller.enqueue({
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: undefined },
+                usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+                providerMetadata: { openrouter: { usage: { cost } } },
+              });
+              controller.close();
+            },
+          }),
+        });
+      }) as never,
+    });
+
+    await expect(
+      askAgent(
+        {
+          db: db as never,
+          teamId: TEAM_ID,
+          userId: USER_ID,
+          deliverySurface: 'telegram',
+          question: 'Pin the launch plan.',
+        },
+        { model },
+      ),
+    ).resolves.toMatchObject({ ok: true, answer: 'Pinned the plan.' });
+
+    const ledger = await pg.query<{ metadata: Record<string, unknown> }>(
+      `SELECT metadata FROM billing_usage_ledger WHERE team_id = '${TEAM_ID}'`,
+    );
+    expect(ledger.rows).toHaveLength(1);
+    expect(ledger.rows[0]?.metadata).toMatchObject({
+      openrouter_usd: 0.25,
+      stage: 'agent.turn',
+      stage_usd: { 'agent.presentation': 0.05 },
+    });
+  });
+
   it('releases an empty answer that recorded no provider cost', async () => {
     await expect(
       askAgent(

@@ -18,7 +18,6 @@ import type * as objects from '@timeline/shared/objects/types';
 import { TASK_CATEGORY_OPTIONS, type TaskCategory } from '@timeline/shared/task-categories/types';
 import { taskDisplayStatus } from '@timeline/shared/task-statuses';
 import { GripVertical, ListTodo } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   useCallback,
@@ -54,6 +53,7 @@ import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
 import { EmptyState } from '@/components/empty-state';
 import { CompactKanbanCardSkeleton } from '@/components/loading-states';
+import { ParamLink } from '@/components/navigation-pending';
 import { DiscussionCountBadge } from '@/components/objects/discussion-count-badge';
 import { ObjectPeekPanel } from '@/components/objects/object-peek-panel';
 import { ObjectRowAge } from '@/components/objects/object-row-age';
@@ -110,7 +110,6 @@ interface Props {
   nextCursor: string | null;
   filterParams?: Record<string, string>;
   categoryFilterRefreshToken?: string | null;
-  taskCategoriesEnabled?: boolean;
 }
 
 type TaskPatch = Partial<
@@ -674,6 +673,7 @@ function useTaskBoardController({
         savingCount: savingCountRef.current,
         savingCardIds: new Set(activeSavingCardIds()),
       });
+      let saved = false;
       try {
         const previousStatus = row.status;
         const result = await notifyAction({
@@ -694,12 +694,11 @@ function useTaskBoardController({
                       { status: previousStatusBaseline },
                     ),
               );
-              const undoResult = await updateObjectAction({ id, status: previousStatus });
-              if (!undoResult.error) router.refresh();
-              return undoResult;
+              return updateObjectAction({ id, status: previousStatus });
             },
           },
         });
+        saved = !result.error;
         if (result.error) {
           setRowPatches((current) =>
             previousStatusPatch === undefined
@@ -731,7 +730,8 @@ function useTaskBoardController({
           savingCount: savingCountRef.current,
           savingCardIds: new Set(activeSavingCardIds()),
         });
-        router.refresh();
+        // A successful update already re-rendered the board in the action response.
+        if (!saved) router.refresh();
       }
     });
   }
@@ -767,17 +767,19 @@ function useTaskBoardController({
           undo: {
             run: async () => {
               rollback();
-              const undoResult = await updateObjectAction({
+              return updateObjectAction({
                 id,
                 ...serializeTaskPatch(previous),
               });
-              if (!undoResult.error) router.refresh();
-              return undoResult;
             },
           },
         });
-    if (result.error) rollback();
-    router.refresh();
+    // updateObjectAction revalidates on success, so its response already re-renders
+    // the board. Resync with the server only after a failure.
+    if (result.error) {
+      rollback();
+      router.refresh();
+    }
     return result;
   }
 
@@ -795,8 +797,10 @@ function useTaskBoardController({
         ? resetTaskCategoryAction({ id })
         : setTaskCategoryAction({ id, category }),
     );
-    router.refresh();
-    return { failed: countFailedBulkActions(results) };
+    const failed = countFailedBulkActions(results);
+    // Successful category actions revalidate, so only a fully failed batch needs a resync.
+    if (failed === ids.length) router.refresh();
+    return { failed };
   }
 
   async function updateTaskProjects(
@@ -907,7 +911,6 @@ function TaskBoardView({
   sensors,
   setSelectedIds,
   filterParams = EMPTY_FILTER_PARAMS,
-  taskCategoriesEnabled = true,
   updateTask,
   updateTasks,
   updateTaskCategories,
@@ -974,7 +977,6 @@ function TaskBoardView({
               members={members}
               projects={projects}
               hydratedPrimaryProjects={hydratedPrimaryProjects}
-              taskCategoriesEnabled={taskCategoriesEnabled}
               updateTask={updateTask}
               updatePrimaryProject={updatePrimaryProject}
               commitPrimaryProject={commitPrimaryProject}
@@ -1003,7 +1005,6 @@ function TaskBoardView({
               onProjectChange={updatePrimaryProject}
               onProjectChangeCommitted={commitPrimaryProject}
               onProjectChangeReverted={revertPrimaryProject}
-              taskCategoriesEnabled={taskCategoriesEnabled}
               filterParams={filterParams}
               pinnedObjectIds={pinnedObjectIdSet}
               canLoadMore={canLoadMore}
@@ -1063,7 +1064,6 @@ function TaskBoardView({
           allColumns={allColumns}
           members={members}
           projects={projects}
-          taskCategoriesEnabled={taskCategoriesEnabled}
           hydratedPrimaryProjects={hydratedPrimaryProjects}
           view={view}
           filterParams={filterParams}
@@ -1088,7 +1088,6 @@ function SelectedTaskDetail({
   allColumns,
   members,
   projects,
-  taskCategoriesEnabled,
   hydratedPrimaryProjects,
   view,
   filterParams,
@@ -1137,7 +1136,6 @@ function SelectedTaskDetail({
   allColumns: string[];
   members: TaskMemberOption[];
   projects: TaskMemberOption[];
-  taskCategoriesEnabled: boolean;
   hydratedPrimaryProjects: objects.TaskPrimaryProjectRow[];
   view: TaskView;
   filterParams: Record<string, string>;
@@ -1163,7 +1161,6 @@ function SelectedTaskDetail({
       columns={allColumns}
       members={members}
       projects={projects}
-      taskCategoriesEnabled={taskCategoriesEnabled}
       primaryProject={
         hydratedPrimaryProjects.find((project) => project.taskId === selectedTask.id) ?? null
       }
@@ -1195,7 +1192,6 @@ function TaskKanbanColumns({
   members,
   projects,
   hydratedPrimaryProjects,
-  taskCategoriesEnabled,
   updateTask,
   updatePrimaryProject,
   commitPrimaryProject,
@@ -1214,7 +1210,6 @@ function TaskKanbanColumns({
   members: TaskMemberOption[];
   projects: TaskMemberOption[];
   hydratedPrimaryProjects: objects.TaskPrimaryProjectRow[];
-  taskCategoriesEnabled: boolean;
   updateTask: (
     id: string,
     patch: TaskPatch,
@@ -1246,7 +1241,6 @@ function TaskKanbanColumns({
           members={members}
           projects={projects}
           primaryProjects={hydratedPrimaryProjects}
-          taskCategoriesEnabled={taskCategoriesEnabled}
           onUpdateTask={updateTask}
           onProjectChange={updatePrimaryProject}
           onProjectChangeCommitted={commitPrimaryProject}
@@ -1278,7 +1272,6 @@ function TaskListView({
   onProjectChange,
   onProjectChangeCommitted,
   onProjectChangeReverted,
-  taskCategoriesEnabled,
   filterParams,
   pinnedObjectIds,
   canLoadMore,
@@ -1307,7 +1300,6 @@ function TaskListView({
   onProjectChange: (taskId: string, project: TaskMemberOption | null) => void;
   onProjectChangeCommitted: (taskId: string) => void;
   onProjectChangeReverted: (taskId: string) => void;
-  taskCategoriesEnabled: boolean;
   filterParams: Record<string, string>;
   pinnedObjectIds: ReadonlySet<string>;
   canLoadMore: boolean;
@@ -1356,7 +1348,6 @@ function TaskListView({
         onUpdateTaskCategories={onUpdateTaskCategories}
         onUpdateTaskProjects={onUpdateTaskProjects}
         projects={projects}
-        taskCategoriesEnabled={taskCategoriesEnabled}
       />
       <div ref={setScrollEl} className="min-h-0 flex-1 overflow-y-auto bg-bg">
         {groupedRows.map((group) => {
@@ -1416,7 +1407,6 @@ function TaskListView({
                     onProjectChange={onProjectChange}
                     onProjectChangeCommitted={onProjectChangeCommitted}
                     onProjectChangeReverted={onProjectChangeReverted}
-                    taskCategoriesEnabled={taskCategoriesEnabled}
                     filterParams={filterParams}
                     pinned={pinnedObjectIds.has(row.id)}
                   />
@@ -1509,7 +1499,6 @@ function TaskListRow({
   onProjectChange,
   onProjectChangeCommitted,
   onProjectChangeReverted,
-  taskCategoriesEnabled,
   filterParams,
   pinned,
 }: {
@@ -1525,7 +1514,6 @@ function TaskListRow({
   onProjectChange: (taskId: string, project: TaskMemberOption | null) => void;
   onProjectChangeCommitted: (taskId: string) => void;
   onProjectChangeReverted: (taskId: string) => void;
-  taskCategoriesEnabled: boolean;
   filterParams: Record<string, string>;
   pinned: boolean;
 }) {
@@ -1561,13 +1549,14 @@ function TaskListRow({
           />
         </CollectionRow.Leading>
         <CollectionRow.Title>
-          <Link
+          <ParamLink
             href={taskViewHref('list', row.id, filterParams)}
             scroll={false}
+            pendingRegion={false}
             className="whitespace-normal [overflow-wrap:anywhere] hover:text-signal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {displayText(title)}
-          </Link>
+          </ParamLink>
           <DiscussionCountBadge count={row.commentCount} className="ml-2 shrink-0" />
         </CollectionRow.Title>
         <CollectionRow.Metadata>
@@ -1580,10 +1569,9 @@ function TaskListRow({
                 save('status', { status });
               }}
             />
-            {taskCategoriesEnabled &&
-            (row.taskCategory ||
-              row.taskCategoryStatus === 'pending' ||
-              row.taskCategoryStatus === 'failed') ? (
+            {row.taskCategory ||
+            row.taskCategoryStatus === 'pending' ||
+            row.taskCategoryStatus === 'failed' ? (
               <EditableMetadata density="compact" label={`Category for ${displayText(title)}`}>
                 <EditableMetadata.Value>
                   <TaskCategoryBadge category={row.taskCategory} status={row.taskCategoryStatus} />
@@ -1735,7 +1723,6 @@ function TaskBulkToolbar({
   onUpdateTasks,
   onUpdateTaskCategories,
   onUpdateTaskProjects,
-  taskCategoriesEnabled,
 }: {
   hasSyncedStatus: boolean;
   columns: string[];
@@ -1752,7 +1739,6 @@ function TaskBulkToolbar({
     ids: string[],
     project: TaskMemberOption | null,
   ) => Promise<{ failed: number }>;
-  taskCategoriesEnabled: boolean;
 }) {
   const [pending, startTransition] = useTransition();
   const dialog = useAppDialog();
@@ -1824,23 +1810,21 @@ function TaskBulkToolbar({
               .map((column) => ({ value: column, label: statusLabel(column) }))}
             onSelect={(status) => void applyBulk({ patch: { status } })}
           />
-          {taskCategoriesEnabled ? (
-            <BulkFieldMenu
-              label="Category"
-              actionLabel="Set category"
-              disabled={pending}
-              options={[
-                { value: 'automatic', label: 'Use automatic category' },
-                ...TASK_CATEGORY_OPTIONS.map((option) => ({
-                  value: option.value,
-                  label: option.label,
-                })),
-              ]}
-              onSelect={(category) =>
-                void applyBulk({ category: category as TaskCategory | 'automatic' })
-              }
-            />
-          ) : null}
+          <BulkFieldMenu
+            label="Category"
+            actionLabel="Set category"
+            disabled={pending}
+            options={[
+              { value: 'automatic', label: 'Use automatic category' },
+              ...TASK_CATEGORY_OPTIONS.map((option) => ({
+                value: option.value,
+                label: option.label,
+              })),
+            ]}
+            onSelect={(category) =>
+              void applyBulk({ category: category as TaskCategory | 'automatic' })
+            }
+          />
           {projects.length > 0 ? (
             <BulkFieldMenu
               label="Project"
@@ -1903,7 +1887,6 @@ function TaskColumn({
   members,
   projects,
   primaryProjects,
-  taskCategoriesEnabled,
   onUpdateTask,
   onProjectChange,
   onProjectChangeCommitted,
@@ -1923,7 +1906,6 @@ function TaskColumn({
   members: TaskMemberOption[];
   projects: TaskMemberOption[];
   primaryProjects: objects.TaskPrimaryProjectRow[];
-  taskCategoriesEnabled: boolean;
   onUpdateTask: (id: string, patch: TaskPatch) => Promise<{ ok?: boolean; error?: string }>;
   onProjectChange: (taskId: string, project: TaskMemberOption | null) => void;
   onProjectChangeCommitted: (taskId: string) => void;
@@ -1969,7 +1951,6 @@ function TaskColumn({
               members={members}
               projects={projects}
               primaryProject={primaryProjects.find((project) => project.taskId === row.id) ?? null}
-              taskCategoriesEnabled={taskCategoriesEnabled}
               onUpdateTask={onUpdateTask}
               onProjectChange={onProjectChange}
               onProjectChangeCommitted={onProjectChangeCommitted}
@@ -2010,7 +1991,6 @@ function TaskCard({
   members,
   projects,
   primaryProject,
-  taskCategoriesEnabled,
   onUpdateTask,
   onProjectChange,
   onProjectChangeCommitted,
@@ -2024,7 +2004,6 @@ function TaskCard({
   members: TaskMemberOption[];
   projects: TaskMemberOption[];
   primaryProject: objects.TaskPrimaryProjectRow | null;
-  taskCategoriesEnabled: boolean;
   onUpdateTask: (id: string, patch: TaskPatch) => Promise<{ ok?: boolean; error?: string }>;
   onProjectChange: (taskId: string, project: TaskMemberOption | null) => void;
   onProjectChangeCommitted: (taskId: string) => void;
@@ -2060,13 +2039,14 @@ function TaskCard({
       )}
     >
       <div className="flex min-w-0 items-start gap-1">
-        <Link
+        <ParamLink
           href={href}
           scroll={false}
+          pendingRegion={false}
           className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere] font-medium leading-snug hover:underline"
         >
           {displayText(title)}
-        </Link>
+        </ParamLink>
         <button
           type="button"
           ref={setActivatorNodeRef}
@@ -2088,22 +2068,20 @@ function TaskCard({
         </ItemActionGroup>
       </div>
       <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs leading-4">
-        {taskCategoriesEnabled ? (
-          <EditableMetadata label={`Category for ${displayText(title)}`} density="compact">
-            <EditableMetadata.Value>
-              <TaskCategoryBadge category={row.taskCategory} status={row.taskCategoryStatus} />
-            </EditableMetadata.Value>
-            <EditableMetadata.Editor>
-              <TaskCategorySelect
-                taskId={row.id}
-                category={row.taskCategory}
-                mode={row.taskCategoryMode}
-                status={row.taskCategoryStatus}
-                updatedAt={row.taskCategoryUpdatedAt}
-              />
-            </EditableMetadata.Editor>
-          </EditableMetadata>
-        ) : null}
+        <EditableMetadata label={`Category for ${displayText(title)}`} density="compact">
+          <EditableMetadata.Value>
+            <TaskCategoryBadge category={row.taskCategory} status={row.taskCategoryStatus} />
+          </EditableMetadata.Value>
+          <EditableMetadata.Editor>
+            <TaskCategorySelect
+              taskId={row.id}
+              category={row.taskCategory}
+              mode={row.taskCategoryMode}
+              status={row.taskCategoryStatus}
+              updatedAt={row.taskCategoryUpdatedAt}
+            />
+          </EditableMetadata.Editor>
+        </EditableMetadata>
         <EditableMetadata label={`Project for ${displayText(title)}`} density="compact">
           <EditableMetadata.Value>
             {primaryProject?.projectName ?? 'No project'}

@@ -15,6 +15,7 @@ import {
   type BillingPlanId,
 } from '#src/billing/catalog.js';
 import type { FreeAllowanceRemaining } from '#src/billing/status.js';
+import type { AiStage } from '#src/llm/stage.js';
 
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type DbOrTx = Db | DbTx;
@@ -194,10 +195,18 @@ export async function settleAskAiFromOpenRouterUsd(
     operationId: string;
     openRouterUsd: number;
     deliverySurface: string;
+    /** Stage of the turn's main model call; it owns the USD not listed in `stageUsd`. */
+    stage: AiStage;
+    /** USD of auxiliary calls (title, context compression, …) folded into this row. */
+    stageUsd?: Partial<Record<AiStage, number>>;
     model?: string;
     providerUsageIncomplete?: boolean;
   },
 ): Promise<void> {
+  const stageUsd = Object.fromEntries(
+    Object.entries(input.stageUsd ?? {}).filter(([, usd]) => usd !== undefined && usd > 0),
+  );
+  const hasStageUsd = Object.keys(stageUsd).length > 0;
   const { providerCostCents, customerChargeExactCents } = customerAiChargeCentsFromOpenRouterUsd(
     Math.max(0, input.openRouterUsd),
   );
@@ -211,6 +220,8 @@ export async function settleAskAiFromOpenRouterUsd(
       : {}),
     pending_openrouter_usd: input.openRouterUsd,
     pending_delivery_surface: input.deliverySurface,
+    pending_stage: input.stage,
+    ...(hasStageUsd ? { pending_stage_usd: stageUsd } : {}),
     ...(input.model ? { pending_model: input.model } : {}),
   });
   await billing.settle({
@@ -226,6 +237,8 @@ export async function settleAskAiFromOpenRouterUsd(
     deliverySurface: input.deliverySurface,
     metadata: {
       openrouter_usd: input.openRouterUsd,
+      stage: input.stage,
+      ...(hasStageUsd ? { stage_usd: stageUsd } : {}),
       ...(input.providerUsageIncomplete ? { provider_usage_incomplete: true } : {}),
     },
   });

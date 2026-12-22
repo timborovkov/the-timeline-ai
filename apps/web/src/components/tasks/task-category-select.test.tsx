@@ -72,7 +72,6 @@ describe('TaskCategorySelect', () => {
 
   afterEach(() => {
     cleanup();
-    delete document.body.dataset.taskCategoriesEnabled;
     vi.useRealTimers();
   });
 
@@ -114,20 +113,6 @@ describe('TaskCategorySelect', () => {
     await act(async () => vi.advanceTimersByTimeAsync(1));
 
     expect(fakes.loadTaskCategoryStatesAction).toHaveBeenCalledWith({ ids: ['task-1'] });
-  });
-
-  it('does not poll while the category UI is disabled', () => {
-    vi.useFakeTimers();
-    document.body.dataset.taskCategoriesEnabled = 'false';
-    render(
-      <TaskCategorySelect taskId="task-1" category={null} mode="automatic" status="pending" />,
-    );
-
-    act(() => {
-      vi.advanceTimersByTime(60_000);
-    });
-
-    expect(fakes.loadTaskCategoryStatesAction).not.toHaveBeenCalled();
   });
 
   it('does not poll when the task is not pending', async () => {
@@ -182,7 +167,8 @@ describe('TaskCategorySelect', () => {
     await waitFor(() => {
       expect((selector as HTMLSelectElement).disabled).toBe(false);
     });
-    expect(fakes.refresh).toHaveBeenCalledOnce();
+    // The revalidating action response already carries the re-render; no second GET.
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 });
 

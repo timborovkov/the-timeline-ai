@@ -1,10 +1,10 @@
-import { fenceExternalContent } from '#src/agent/external-content.js';
 import { artifactRefCitation } from '#src/citation.js';
 import {
   buildEvidencePack,
   EVIDENCE_PACK_POLICIES,
   evidenceSourceContextForPrompt,
 } from '#src/evidence-pack/index.js';
+import { fenceExternalContent } from '#src/llm/external-content.js';
 import type { TeamScope } from '#src/team-scope.js';
 import { buildTimelineMoments, timelineMomentLookupPlan } from '#src/timeline-moments/index.js';
 

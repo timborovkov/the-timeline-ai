@@ -188,13 +188,18 @@ describe('DocumentDetail', () => {
     );
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Documents' }).getAttribute('href')).toBe(
+      '/app/documents',
+    );
+    expect(screen.getByRole('link', { name: 'Acme' }).getAttribute('href')).toBe(
       '/app/documents?folder=folder-1',
     );
     expect(screen.getByRole('heading', { level: 1, name: 'Acme launch packet.txt' })).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByText('Specific users')).toBeTruthy();
-    expect(screen.getByText('Selected version')).toBeTruthy();
-    expect(screen.getByText(/v1 · 4\.0 KB · application\/octet-stream/)).toBeTruthy();
+    expect(screen.getByText(/an earlier version/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Show current version' }).getAttribute('href')).toBe(
+      '/app/documents/doc-1',
+    );
     expect(screen.getByText('Extracted text')).toBeTruthy();
     expect(screen.getAllByText(/Customer asks for launch readiness/).length).toBeGreaterThanOrEqual(
       1,
@@ -202,7 +207,7 @@ describe('DocumentDetail', () => {
     expect(
       screen.getAllByText('Visual summary of the Acme launch packet.').length,
     ).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('email capture')).toBeTruthy();
+    expect(screen.getByText('Email capture')).toBeTruthy();
     expect(screen.getAllByText('Awaiting indexing').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('2 passages')).toBeTruthy();
     expect(screen.getByText('Content excerpts')).toBeTruthy();
@@ -216,13 +221,16 @@ describe('DocumentDetail', () => {
     expect(indexingDetails?.open).toBe(false);
     expect(indexingDetails?.textContent).toContain('chunk-text');
     expect(indexingDetails?.textContent).toContain('source_text');
-    const previewLinks = screen.getAllByRole('link', { name: 'Preview' });
+    const previewLinks = screen.getAllByRole('link', { name: /^Preview v/ });
     expect(previewLinks.map((link) => link.getAttribute('href'))).toEqual([
       '/app/documents/doc-1?version=2',
       '/app/documents/doc-1?version=1',
     ]);
+    expect(screen.getByRole('link', { name: /^Preview v1\b/ }).getAttribute('aria-current')).toBe(
+      'true',
+    );
 
-    await user.click(screen.getByRole('button', { name: 'Event' }));
+    await user.click(screen.getByRole('button', { name: 'Source event' }));
 
     await waitFor(() => {
       expect(fetch).toHaveBeenCalled();
@@ -243,7 +251,7 @@ describe('DocumentDetail', () => {
     const user = userEvent.setup();
     renderDetail();
 
-    await user.click(screen.getAllByRole('button', { name: 'Download' })[0] ?? document.body);
+    await user.click(screen.getByRole('button', { name: 'Download' }));
 
     await waitFor(() => {
       expect(fakes.getDocumentDownloadUrlAction).toHaveBeenCalledWith({
@@ -260,19 +268,20 @@ describe('DocumentDetail', () => {
   it('uses a navigable document hierarchy and keeps bounded context keyboard reachable', () => {
     renderDetail();
 
-    expect(screen.getByRole('heading', { level: 2, name: 'Selected version' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Preview' })).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: 'Document context' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 2, name: 'Version history' })).toBeTruthy();
 
     const modelUnderstanding = screen.getByRole('heading', {
-      level: 3,
+      level: 2,
       name: 'Summary',
     });
     const contentExcerpts = screen.getByRole('heading', {
-      level: 3,
+      level: 2,
       name: 'Content excerpts',
     });
-    expect(screen.getByRole('heading', { level: 3, name: 'Source' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 3, name: 'Search status' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Source' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Search status' })).toBeTruthy();
 
     const modelRegion = screen.getByRole('region', { name: 'Summary' });
     expect(modelRegion.getAttribute('tabindex')).toBe('0');
@@ -306,5 +315,31 @@ describe('DocumentDetail', () => {
       'OCR failed because the provider returned unreadable content.',
     )[0];
     expect(error?.closest('details')?.open).toBe(false);
+    expect(screen.getByText(/can’t cite it until text extraction succeeds/)).toBeTruthy();
+  });
+
+  it('keeps rename and delete in the document actions menu', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+
+    expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Actions for Acme launch packet.txt' }));
+
+    expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeTruthy();
+  });
+
+  it('shows the version summary in the Summary block ahead of chunk descriptions', () => {
+    renderDetail({
+      versions: versions([
+        {},
+        { summary: 'Launch packet the customer forwarded, with terms and readiness asks.' },
+      ]),
+    });
+
+    const summary = screen.getByRole('region', { name: 'Summary' });
+    expect(summary.textContent).toBe(
+      'Launch packet the customer forwarded, with terms and readiness asks.',
+    );
   });
 });

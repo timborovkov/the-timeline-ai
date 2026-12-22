@@ -2,6 +2,7 @@ import { getEnv } from '@timeline/shared/env';
 import { getQdrantClient } from '@timeline/shared/qdrant';
 import { sql } from 'drizzle-orm';
 
+import { slowStatements } from '@/app/api/health/operations/slow-queries';
 import { db } from '@/lib/db';
 import { boundedProbe } from '@/lib/operator-probe';
 import { requireRedisQueue } from '@/lib/queue';
@@ -133,14 +134,17 @@ export async function processingHealth(now = Date.now()) {
     queue.getScheduledUpdatesQueue(),
     ...(env.DOCUMENT_EXTRACT_ENABLED ? [queue.getDocumentExtractQueue()] : []),
   ];
-  const [durable, tick, updatesTick, index, ...queueProbes] = await Promise.allSettled([
+  const [durable, tick, updatesTick, index, statements, ...queueProbes] = await Promise.allSettled([
     boundedProbe(() => durableProgress(now)),
     boundedProbe(() => redis.get(queue.DAILY_DIGEST_TICK_HEARTBEAT)),
     boundedProbe(() => redis.get(queue.UPDATES_TICK_HEARTBEAT)),
     boundedProbe(() => getQdrantClient({ requireExisting: true }).collectionInfo()),
+    // Rejects where pg_stat_statements is not installed; that is not a processing failure.
+    boundedProbe(() => slowStatements(redis, now)),
     ...watched.map((source) => boundedProbe(() => inspectQueue(source, now))),
   ] as const);
   const progress = durable.status === 'fulfilled' ? durable.value : null;
+  const slowQueries = statements.status === 'fulfilled' ? statements.value : [];
   const queues = queueProbes.flatMap((probe) =>
     probe.status === 'fulfilled' ? [probe.value] : [],
   );
@@ -174,6 +178,7 @@ export async function processingHealth(now = Date.now()) {
       queueAlert([names.embed]),
     integration_sync: queueAlert([names.integrationSync]),
     webhook_delivery: queueAlert([names.webhookDelivery]),
+    slow_queries: slowQueries.length > 0,
     processing_probe:
       !progress ||
       tick.status === 'rejected' ||
@@ -193,11 +198,18 @@ export async function processingHealth(now = Date.now()) {
             operation: 'processing_health',
             surface: 'api',
             level: 'error',
-            tags: { signal },
+            // The query id is an opaque hash; statement text never leaves the database.
+            tags: {
+              signal,
+              ...(signal === 'slow_queries' ? { query_id: slowQueries[0]?.queryId } : {}),
+            },
             measurements: {
               ...progress,
               oldest_queue_wait_ms: Math.max(0, ...queues.map((item) => item.oldestWaitingMs)),
               oldest_queue_active_ms: Math.max(0, ...queues.map((item) => item.oldestActiveMs)),
+              slow_query_count: slowQueries.length,
+              slowest_query_mean_ms: slowQueries[0]?.meanMs ?? null,
+              slowest_query_calls: slowQueries[0]?.calls ?? null,
             },
           });
         }
@@ -209,6 +221,7 @@ export async function processingHealth(now = Date.now()) {
     signals,
     progress,
     queues,
+    slowQueries,
     lastDigestTickAt: tick.status === 'fulfilled' && tick.value ? Number(tick.value) : null,
   };
 }

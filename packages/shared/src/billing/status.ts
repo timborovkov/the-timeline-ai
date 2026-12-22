@@ -8,7 +8,7 @@ import {
   usdCentsFromEurCents,
 } from '#src/billing/catalog.js';
 import { type FreeAllowanceRemaining, allFreeAllowancesExhausted } from '#src/billing/policy.js';
-import type { BillingPresentation } from '#src/billing/presentation.js';
+import type { BillingPresentationSummary } from '#src/billing/presentation.js';
 
 export {
   type FreeAllowanceRemaining,
@@ -177,7 +177,7 @@ export function deriveBillingNudge(input: {
 }
 
 export interface SidebarBillingSummary {
-  presentation?: BillingPresentation;
+  presentation?: BillingPresentationSummary;
   secondaryLabel?: string | null;
   reset?: { label: string; at: string };
   resetLabel?: string;
@@ -290,7 +290,7 @@ export function deriveSidebarBillingSummary(input: {
 /** Shared periods and balances drive the compact view too; no invoice estimates. */
 export function applyBillingPresentationToSidebar(
   summary: SidebarBillingSummary,
-  presentation: BillingPresentation,
+  presentation: BillingPresentationSummary,
 ): void {
   summary.presentation = presentation;
   if (presentation.planId !== 'free') summary.atLimit = presentation.cap.reached;

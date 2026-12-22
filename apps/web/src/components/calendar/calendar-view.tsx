@@ -682,7 +682,6 @@ function useCalendarViewModel({
                       ? { visibilityUserIds: originalEvent.visibilityUserIds ?? [] }
                       : {}),
                   });
-                  if (!undoResult.error && undoResult.ok) router.refresh();
                   return undoResult.ok ? undoResult : { error: undoResult.error };
                 },
               }
@@ -710,7 +709,6 @@ function useCalendarViewModel({
         });
       }
       markSettled(true);
-      router.refresh();
     });
   }
 
@@ -748,7 +746,6 @@ function useCalendarViewModel({
       if (result.error) return;
       dispatchEventOverlay({ type: 'remove', id: editing.id });
       dispatchCalendarUi({ open: false });
-      router.refresh();
     });
   }
 

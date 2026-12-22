@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { type AnyColumn, type SQL, sql } from 'drizzle-orm';
 import {
   index,
   jsonb,
@@ -16,6 +16,21 @@ import { teams } from '#src/schema/teams.js';
 import { users } from '#src/schema/users.js';
 
 export const eventSource = pgEnum('event_source', EVENT_SOURCES);
+
+/**
+ * Team-visible captured text that extraction has not finished, failed or given
+ * up on. Job recovery's stuck-extraction reads and the partial index below
+ * share this text: Postgres uses a partial index only when the query restates
+ * its predicate, so keep the values literal.
+ */
+export function rawEventExtractionPending(columns: {
+  visibility: AnyColumn;
+  contentText: AnyColumn;
+  sourceMetadata: AnyColumn;
+}): SQL {
+  const { visibility, contentText, sourceMetadata } = columns;
+  return sql`(${visibility} = 'team' AND ${contentText} IS NOT NULL AND ${sourceMetadata} ->> 'extracted_at' IS NULL AND ${sourceMetadata} ->> 'extraction_model_version' IS NULL AND ${sourceMetadata} ->> 'extraction_failed_at' IS NULL AND ${sourceMetadata} ->> 'reconcile_giveup_extract' IS NULL)`;
+}
 
 export const eventVisibility = pgEnum('event_visibility', EVENT_VISIBILITIES);
 
@@ -135,5 +150,17 @@ export const rawEvents = pgTable(
       table.teamId,
       sql`((${table.sourceMetadata} ->> 'external_event_id'))`,
     ),
+    // The arrived-in-window timeline read and job recovery bound or order by
+    // created_at; without this they read the whole team.
+    index('raw_events_team_created_idx').on(table.teamId, table.createdAt),
+    // Job recovery's stuck-extraction reads restate this predicate.
+    index('raw_events_extraction_pending_idx')
+      .on(table.teamId, table.createdAt)
+      .where(rawEventExtractionPending(table)),
+    // Provider-filtered reads page by occurred_at within one provider. Any
+    // `->> 'provider' = value` filter implies the predicate.
+    index('raw_events_team_provider_occurred_id_idx')
+      .on(table.teamId, sql`((${table.sourceMetadata} ->> 'provider'))`, table.occurredAt, table.id)
+      .where(sql`${table.sourceMetadata} ->> 'provider' IS NOT NULL`),
   ],
 );

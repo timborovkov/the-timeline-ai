@@ -9,6 +9,7 @@ import {
   integrationSyncState,
   jobRecoveryDismissals,
   meetings,
+  rawEventExtractionPending,
   rawEvents,
   type Db,
 } from '@timeline/db';
@@ -800,6 +801,22 @@ function notDismissedExtractionStuck(db: Db, teamId: string) {
   );
 }
 
+/** The source_metadata keys collectRawEventCandidates reads. */
+const RAW_EVENT_CANDIDATE_METADATA_KEYS = [
+  'billing_enrichment_deferred',
+  'transcription_deferred',
+  'transcription_failed_at',
+  'transcription_error',
+  'reconcile_giveup_transcribe',
+  'extraction_failed_at',
+  'extraction_error',
+  'reconcile_giveup_extract',
+  'embedding_failed_at',
+  'embedding_error',
+  'embedded_at',
+  'reconcile_giveup_embed',
+] as const;
+
 async function collectRawEventCandidates(
   db: Db,
   teamId: string,
@@ -808,15 +825,22 @@ async function collectRawEventCandidates(
   opts: { window: JobRecoveryAgeWindow; collectLimit: number; now: Date },
 ): Promise<JobRecoveryItem[]> {
   const createdAtFilter = timestampAgeFilter(rawEvents.createdAt, opts.window, opts.now);
+  // Captured text and metadata can be large (transcripts, provider payloads),
+  // and only their presence and a few status keys decide a candidate.
   const rows = await db
     .select({
       id: rawEvents.id,
       source: rawEvents.source,
-      contentText: rawEvents.contentText,
+      hasContentText: sql<boolean>`(${rawEvents.contentText} IS NOT NULL AND ${rawEvents.contentText} <> '')`,
       contentAudioUrl: rawEvents.contentAudioUrl,
       occurredAt: rawEvents.occurredAt,
       createdAt: rawEvents.createdAt,
-      sourceMetadata: rawEvents.sourceMetadata,
+      sourceMetadata: sql`jsonb_strip_nulls(jsonb_build_object(${sql.join(
+        RAW_EVENT_CANDIDATE_METADATA_KEYS.map(
+          (key) => sql`${key}::text, ${rawEvents.sourceMetadata} -> ${key}::text`,
+        ),
+        sql`, `,
+      )}))`.mapWith(rawEvents.sourceMetadata),
       visibility: rawEvents.visibility,
     })
     .from(rawEvents)
@@ -836,7 +860,7 @@ async function collectRawEventCandidates(
     if (
       !transcriptionDeferred &&
       row.contentAudioUrl &&
-      !row.contentText &&
+      !row.hasContentText &&
       (meta.transcription_failed_at ||
         meta.reconcile_giveup_transcribe ||
         row.createdAt < staleCutoff)
@@ -853,7 +877,7 @@ async function collectRawEventCandidates(
     if (
       !billingDeferred &&
       row.visibility === 'team' &&
-      row.contentText &&
+      row.hasContentText &&
       (meta.extraction_failed_at || meta.reconcile_giveup_extract)
     ) {
       items.push(
@@ -866,7 +890,7 @@ async function collectRawEventCandidates(
     if (
       !billingDeferred &&
       row.visibility === 'team' &&
-      row.contentText &&
+      row.hasContentText &&
       rawEventSourceHasEventEmbed(row.source) &&
       (meta.embedding_failed_at ||
         meta.reconcile_giveup_embed ||
@@ -893,15 +917,10 @@ async function collectRawEventCandidates(
     .where(
       and(
         eq(rawEvents.teamId, teamId),
-        eq(rawEvents.visibility, 'team'),
+        rawEventExtractionPending(rawEvents),
         activeRawEvent(),
-        isNotNull(rawEvents.contentText),
         lt(rawEvents.createdAt, staleCutoff),
         createdAtFilter,
-        sql`${rawEvents.sourceMetadata} ->> 'extracted_at' IS NULL`,
-        sql`${rawEvents.sourceMetadata} ->> 'extraction_model_version' IS NULL`,
-        sql`${rawEvents.sourceMetadata} ->> 'extraction_failed_at' IS NULL`,
-        sql`${rawEvents.sourceMetadata} ->> 'reconcile_giveup_extract' IS NULL`,
         notBillingEnrichmentDeferred(),
         notExists(
           db
@@ -938,15 +957,10 @@ async function countStuckExtraction(
     .where(
       and(
         eq(rawEvents.teamId, teamId),
-        eq(rawEvents.visibility, 'team'),
+        rawEventExtractionPending(rawEvents),
         activeRawEvent(),
-        isNotNull(rawEvents.contentText),
         createdAt.since ? gte(rawEvents.createdAt, createdAt.since) : undefined,
         createdAt.until ? lt(rawEvents.createdAt, createdAt.until) : undefined,
-        sql`${rawEvents.sourceMetadata} ->> 'extracted_at' IS NULL`,
-        sql`${rawEvents.sourceMetadata} ->> 'extraction_model_version' IS NULL`,
-        sql`${rawEvents.sourceMetadata} ->> 'extraction_failed_at' IS NULL`,
-        sql`${rawEvents.sourceMetadata} ->> 'reconcile_giveup_extract' IS NULL`,
         notBillingEnrichmentDeferred(),
         notExists(
           db

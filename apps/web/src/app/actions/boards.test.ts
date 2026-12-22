@@ -296,6 +296,7 @@ describe('updateBoardItemAction', () => {
     await expect(updateBoardItemAction({ id: ITEM_ID, priority: 2 })).resolves.toEqual({
       ok: true,
       id: ITEM_ID,
+      changed: true,
     });
 
     expect(fakes.fakeBoards.updateBoardItem).toHaveBeenCalledWith(
@@ -321,6 +322,7 @@ describe('updateBoardItemAction', () => {
     await expect(updateBoardItemAction({ id: ITEM_ID, priority: 2 })).resolves.toEqual({
       ok: true,
       id: ITEM_ID,
+      changed: false,
     });
 
     expect(fakes.trackProductEventBestEffort).not.toHaveBeenCalled();

@@ -64,8 +64,9 @@ export function BoardActionsMenu({
         },
       });
       if (result.error) return;
+      // deleteBoardAction revalidates, which also drops cached routes, so the push
+      // fetches a fresh board list without a separate refresh.
       router.push('/app/boards');
-      router.refresh();
     });
   }
 
@@ -138,7 +139,6 @@ function BoardSettingsDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [qualification, setQualification] = useState(initialQualification);
   const [fieldError, setFieldError] = useState<'name' | 'stages' | null>(null);
@@ -188,14 +188,12 @@ function BoardSettingsDialog({
                 kind: lane.kind,
               })),
             });
-            if (!restored.error) router.refresh();
             return restored.error ? { error: restored.error } : {};
           },
         },
       });
       if (result.error) return;
       onOpenChange(false);
-      router.refresh();
     });
   }
 

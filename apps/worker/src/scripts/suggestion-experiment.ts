@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { open, readFile, writeFile } from 'node:fs/promises';
+import { open, readdir, readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 
 import { selectModels, syncBenchmark, requireValue } from '@timeline/shared/evals/benchmark';
@@ -108,7 +108,6 @@ if (!values.sync) {
   process.env.LANGSMITH_TRACING = 'true';
   process.env.LANGSMITH_TRACING_SAMPLING_RATE = '1';
   process.env.WORKSPACE_EVALUATION_TRACING_READY = 'false';
-  process.env.IDENTITY_SEMANTIC_ENABLED = 'false';
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = Boolean(
     execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim(),
@@ -118,8 +117,11 @@ if (!values.sync) {
   const implementationHash = createHash('sha256');
   for (const path of [
     '../workers/suggestions.ts',
+    ...(await readdir(new URL('../workers/suggestions/', import.meta.url), { recursive: true }))
+      .filter((name) => name.endsWith('.ts'))
+      .sort()
+      .map((name) => `../workers/suggestions/${name}`),
     '../workers/communication-policy.ts',
-    '../workers/communication-grounding.ts',
     '../workers/communication-audit.ts',
     '../evals/communication-gap-cases.ts',
     '../evals/communication-completeness-cases.ts',
@@ -129,7 +131,48 @@ if (!values.sync) {
     '../../../../packages/shared/src/suggestions/hub-context.ts',
     '../evals/communication-report.ts',
     '../../../../packages/shared/src/suggestions/index.ts',
+    '../../../../packages/shared/src/suggestions/context.ts',
+    '../../../../packages/shared/src/suggestions/types.ts',
+    '../../../../packages/shared/src/suggestions/errors.ts',
+    '../../../../packages/shared/src/suggestions/predicates.ts',
+    '../../../../packages/shared/src/suggestions/evidence.ts',
+    '../../../../packages/shared/src/suggestions/lifecycle-payload.ts',
+    '../../../../packages/shared/src/suggestions/calendar-resolution.ts',
+    '../../../../packages/shared/src/suggestions/payload-refs.ts',
+    '../../../../packages/shared/src/suggestions/pending-identity.ts',
+    '../../../../packages/shared/src/suggestions/projection.ts',
+    '../../../../packages/shared/src/suggestions/suggested-projects.ts',
+    '../../../../packages/shared/src/suggestions/resolution.ts',
+    '../../../../packages/shared/src/suggestions/read.ts',
+    '../../../../packages/shared/src/suggestions/relationship-endpoints.ts',
+    '../../../../packages/shared/src/suggestions/locks.ts',
+    '../../../../packages/shared/src/suggestions/stale.ts',
+    '../../../../packages/shared/src/suggestions/reject.ts',
+    '../../../../packages/shared/src/suggestions/dedupe.ts',
+    '../../../../packages/shared/src/suggestions/canonical-changes.ts',
+    '../../../../packages/shared/src/suggestions/task-evidence.ts',
+    '../../../../packages/shared/src/suggestions/apply/index.ts',
+    '../../../../packages/shared/src/suggestions/apply/payload.ts',
+    '../../../../packages/shared/src/suggestions/apply/results.ts',
+    '../../../../packages/shared/src/suggestions/apply/object.ts',
+    '../../../../packages/shared/src/suggestions/apply/object-create.ts',
+    '../../../../packages/shared/src/suggestions/apply/memory.ts',
+    '../../../../packages/shared/src/suggestions/apply/board.ts',
+    '../../../../packages/shared/src/suggestions/apply/calendar.ts',
+    '../../../../packages/shared/src/suggestions/auto-approval.ts',
+    '../../../../packages/shared/src/suggestions/acceptance.ts',
+    '../../../../packages/shared/src/suggestions/record-maintenance.ts',
+    '../../../../packages/shared/src/suggestions/artifacts.ts',
+    '../../../../packages/shared/src/suggestions/projection-repair.ts',
+    '../../../../packages/shared/src/suggestions/create.ts',
+    '../../../../packages/shared/src/suggestions/revise.ts',
     '../../../../packages/shared/src/suggestions/proposal-payload.ts',
+    '../../../../packages/shared/src/suggestions/kinds/index.ts',
+    '../../../../packages/shared/src/suggestions/kinds/fields.ts',
+    '../../../../packages/shared/src/suggestions/kinds/object.ts',
+    '../../../../packages/shared/src/suggestions/kinds/calendar.ts',
+    '../../../../packages/shared/src/suggestions/kinds/memory.ts',
+    '../../../../packages/shared/src/suggestions/kinds/board.ts',
     '../../../../packages/shared/src/conversation-review/index.ts',
   ])
     implementationHash.update(await readFile(new URL(path, import.meta.url)));

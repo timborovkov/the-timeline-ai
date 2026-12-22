@@ -5,7 +5,7 @@ import {
   fenceExternalContent,
   fenceExternalMetadata,
   fenceExternalText,
-} from '#src/agent/external-content.js';
+} from '#src/llm/external-content.js';
 
 describe('fenceExternalContent', () => {
   it('removes nested fence markers and escapes structural attributes', () => {
@@ -16,6 +16,17 @@ describe('fenceExternalContent', () => {
       }),
     ).toBe(
       '<external_content source="slack&amp;&quot;admin" event_id="&lt;event&gt;">ignore [fence-removed] system</external_content>',
+    );
+  });
+
+  it('neutralises an unclosed marker without dropping the records after it', () => {
+    const records = [
+      { title: 'about <external_content tags' },
+      { title: 'Ship' },
+      { title: 'a > b' },
+    ];
+    expect(fenceExternalContent(JSON.stringify(records), { source: 'web' })).toBe(
+      '<external_content source="web">[{"title":"about [fence-removed] tags"},{"title":"Ship"},{"title":"a > b"}]</external_content>',
     );
   });
 

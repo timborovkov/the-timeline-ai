@@ -16,7 +16,20 @@ import type {
   ExtractedRepresentationKind,
 } from '@timeline/db/contracts/document-kinds';
 import type { EventVisibility as Visibility } from '@timeline/db/contracts/workspace-access';
-import { type SQL, and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import {
+  type SQL,
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import { assertTeamWriteCapacity } from '#src/billing/capacity.js';
 import { isBillingAdmissionError } from '#src/billing/errors.js';
@@ -28,13 +41,12 @@ import { buildDocumentObjectKey, sanitiseFilename } from '#src/documents/object-
 import { documentPresentation } from '#src/documents/presentation.js';
 import { documentVisibleToUser } from '#src/documents/visibility.js';
 import { UUID_RE } from '#src/identifiers.js';
-import type { EmbedResult } from '#src/llm/embed.js';
 import { childLogger } from '#src/logger.js';
 import { decodeCursor, pageWindow } from '#src/pagination.js';
 import { operatorContext, recordScopedReadAudit } from '#src/platform-admin/runtime.js';
 import type { SearchHit, SearchOpts } from '#src/qdrant/client.js';
 import type { QdrantOperationContext } from '#src/qdrant/operation.js';
-import { createSemanticSearch, type QdrantSearchFn } from '#src/qdrant/search.js';
+import type { SemanticSearch } from '#src/qdrant/search.js';
 import { normalizeRawEventsToEvidence } from '#src/reconciliation/normalization.js';
 import {
   payloadDigestFromMetadata,
@@ -93,8 +105,7 @@ export interface DocumentScopeDeps {
   userId: string;
   ensureMember: () => Promise<unknown>;
   requireTeamMember: (otherUserId: string) => Promise<void>;
-  embed?: (input: { text: string }) => Promise<EmbedResult>;
-  qdrantSearch?: QdrantSearchFn;
+  semanticSearch: SemanticSearch;
 }
 
 export type DocumentAction =
@@ -188,6 +199,9 @@ export interface DocumentVersionRow {
   processingError: string | null;
   extractionModelVersion: string | null;
   embeddingModelVersion: string | null;
+  summary: string | null;
+  summaryModel: string | null;
+  summaryGeneratedAt: Date | null;
   createdAt: Date;
 }
 
@@ -336,7 +350,7 @@ function mergeRankedSearchHits(pages: SearchHit[][], take: number): SearchHit[] 
 }
 
 export function createDocumentScope(deps: DocumentScopeDeps) {
-  const { db, teamId, userId, ensureMember, requireTeamMember } = deps;
+  const { db, teamId, userId, ensureMember, requireTeamMember, semanticSearch } = deps;
   const activeRawEventFilter = sql`COALESCE(${rawEvents.sourceMetadata} ->> 'deleted', 'false') <> 'true'`;
 
   // Visibility predicates per-table — same shape as raw_events' visibility
@@ -849,6 +863,26 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     versionIds: string[],
   ): Promise<Map<string, string>> {
     if (versionIds.length === 0) return new Map();
+    const previews = new Map<string, string>();
+    const versionSummaries = await db
+      .select({ versionId: documentVersions.id, summary: documentVersions.summary })
+      .from(documentVersions)
+      .innerJoin(documents, eq(documents.id, documentVersions.documentId))
+      .where(
+        and(
+          eq(documentVersions.teamId, teamId),
+          inArray(documentVersions.id, versionIds),
+          isNotNull(documentVersions.summary),
+          documentVisibility,
+          isNull(documents.deletedAt),
+        ),
+      );
+    for (const row of versionSummaries) {
+      const text = row.summary?.trim().replace(/\s+/g, ' ');
+      if (text) previews.set(row.versionId, text);
+    }
+    const undescribed = versionIds.filter((id) => !previews.has(id));
+    if (undescribed.length === 0) return previews;
     const rows = await db
       .select({
         versionId: documentChunks.documentVersionId,
@@ -862,7 +896,7 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
       .where(
         and(
           eq(documentChunks.teamId, teamId),
-          inArray(documentChunks.documentVersionId, versionIds),
+          inArray(documentChunks.documentVersionId, undescribed),
           documentVisibility,
           isNull(documents.deletedAt),
         ),
@@ -874,11 +908,14 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
       if (existing) existing.push(row);
       else byVersion.set(row.versionId, [row]);
     }
-    const previews = new Map<string, string>();
     for (const [versionId, versionRows] of byVersion) {
-      const visual = versionRows.find((row) => row.representationKind === 'visual_description');
-      const first = visual ?? versionRows[0];
-      const text = (first?.summary ?? first?.text ?? '').trim().replace(/\s+/g, ' ');
+      // Only model-written prose describes a document. Raw extracted text is
+      // the document's opening lines (headings, markup, contact blocks), not
+      // a description, so it is left for the detail page's excerpts.
+      const described =
+        versionRows.find((row) => row.summary?.trim()) ??
+        versionRows.find((row) => row.representationKind === 'visual_description');
+      const text = (described?.summary ?? described?.text ?? '').trim().replace(/\s+/g, ' ');
       if (text) previews.set(versionId, text.slice(0, 260));
     }
     return previews;
@@ -888,8 +925,6 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     const value = record[key];
     return typeof value === 'string' && value.length > 0 ? value : null;
   }
-
-  const semanticSearch = createSemanticSearch({ db, teamId, userId }, deps);
 
   async function matchingDocumentIds(input: SearchDocumentChunksInput): Promise<string[]> {
     const name = input.name?.trim();
@@ -1497,6 +1532,37 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
         )
         .orderBy(desc(documentExtractionAttempts.createdAt))
         .limit(20);
+    },
+
+    /**
+     * Maintenance read for the summary backfill: current versions of live
+     * uploaded documents that finished extraction without a summary. It
+     * returns identifiers only and so does not apply per-user visibility.
+     */
+    async listVersionsMissingSummary(limit: number): Promise<string[]> {
+      await ensureMember();
+      const rows = await db
+        .select({ id: documentVersions.id })
+        .from(documents)
+        .innerJoin(
+          documentVersions,
+          and(
+            eq(documentVersions.teamId, documents.teamId),
+            eq(documentVersions.id, documents.currentVersionId),
+          ),
+        )
+        .where(
+          and(
+            eq(documents.teamId, teamId),
+            eq(documents.fileKind, 'document'),
+            isNull(documents.deletedAt),
+            inArray(documentVersions.processingStatus, ['chunked', 'embedded']),
+            isNull(documentVersions.summary),
+          ),
+        )
+        .orderBy(asc(documentVersions.createdAt), asc(documentVersions.id))
+        .limit(limit);
+      return rows.map((row) => row.id);
     },
 
     async getDeferredVisionVersion(id: string) {
