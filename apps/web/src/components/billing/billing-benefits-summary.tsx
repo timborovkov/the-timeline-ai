@@ -369,9 +369,11 @@ function RecordedChargeAmounts({
 
 export function BillingUsageOverview({
   summary,
+  dailyUsage,
   children,
 }: {
   summary: BillingPresentation;
+  dailyUsage?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -381,6 +383,7 @@ export function BillingUsageOverview({
       {summary.credit.status !== 'not_applicable' && !summary.includedUsage ? (
         <IncludedUsageCredit credit={summary.credit} />
       ) : null}
+      {dailyUsage}
       <section aria-labelledby="usage-meters-heading" className="space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h2 id="usage-meters-heading" className="text-base font-semibold">

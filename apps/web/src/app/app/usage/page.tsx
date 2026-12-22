@@ -14,6 +14,7 @@ import {
 import { BillingRestrictionNotice } from '@/components/billing/billing-restriction-notice';
 import { BillingStateBanner } from '@/components/billing/billing-state-banner';
 import { BillingUsageSummary } from '@/components/billing/billing-usage-summary';
+import { DailyUsageChart } from '@/components/billing/daily-usage-chart';
 import { PageHeader } from '@/components/page-header';
 import { RegionalDate } from '@/components/regional-date';
 import { Button } from '@/components/ui/button';
@@ -38,7 +39,7 @@ function recordedCalendarMeterCharges(
 }
 
 export default async function UsagePage() {
-  const { canManage, planId, dashboard, notice, state, commercial, capacityUsage } =
+  const { canManage, planId, dashboard, notice, state, commercial, capacityUsage, dailyUsage } =
     await loadUsagePage();
 
   if (!canManage) {
@@ -73,6 +74,7 @@ export default async function UsagePage() {
   }
 
   const { presentation } = dashboard;
+  const dailyChart = dailyUsage ? <DailyUsageChart usage={dailyUsage} /> : null;
   const meterCards = (
     <BillingUsageSummary
       layout="cards"
@@ -108,9 +110,14 @@ export default async function UsagePage() {
         <UsageBillingNotice notice={notice} state={state} />
       ) : null}
       {presentation ? (
-        <BillingUsageOverview summary={presentation}>{meterCards}</BillingUsageOverview>
+        <BillingUsageOverview summary={presentation} dailyUsage={dailyChart}>
+          {meterCards}
+        </BillingUsageOverview>
       ) : (
-        meterCards
+        <>
+          {dailyChart}
+          {meterCards}
+        </>
       )}
     </div>
   );
@@ -155,7 +162,19 @@ async function loadUsagePage() {
     usesSeatBilling: Boolean(dashboard.account.teamSeatTerms),
   });
   const notice = state ? BILLING_NOTICE_TITLE[state] : null;
-  const capacityUsage = canManage ? await scope.billing.getCapacityUsage() : [];
+  const [capacityUsage, dailyUsage] = canManage
+    ? await Promise.all([scope.billing.getCapacityUsage(), scope.billing.getDailyUsage()])
+    : [[], null];
 
-  return { canManage, planId, dashboard, notice, state, active, commercial, capacityUsage };
+  return {
+    canManage,
+    planId,
+    dashboard,
+    notice,
+    state,
+    active,
+    commercial,
+    capacityUsage,
+    dailyUsage,
+  };
 }

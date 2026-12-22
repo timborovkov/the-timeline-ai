@@ -659,6 +659,9 @@
   "apps/web/src/components/billing/billing-usage-summary.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/components/billing/daily-usage-chart.test.tsx": {
+    "group": "dom"
+  },
   "apps/web/src/components/boards/board-add-item-form.test.tsx": {
     "group": "dom"
   },
