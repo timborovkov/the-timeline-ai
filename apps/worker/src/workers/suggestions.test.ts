@@ -11711,6 +11711,14 @@ describe('processSuggestionJob', () => {
     expect(prompt).toContain(`row_id=${threadId}`);
     expect(prompt).not.toContain('Unrelated call: legal approved a different thing.');
     expect(prompt).not.toContain('Private call: Acme is cancelling.');
+
+    // Linked calls still steer which workspace records the review considers.
+    const linked = await conversationReview.buildLinkedContextWindow(db as never, {
+      teamId: TEAM_ID,
+      identity: { source: 'email', key: `email:${TEAM_ID}:thread:${threadId}` } as never,
+      evidenceWindow: [{ id: threadId }] as never,
+    });
+    expect(linked.map((event) => event.id)).toEqual([linkedCallId]);
   });
 
   it('presents the full unreviewed email before an acknowledging thread reply', async () => {
