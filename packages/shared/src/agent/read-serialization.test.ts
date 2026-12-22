@@ -1,12 +1,12 @@
 import { expect } from '@timeline/test-support';
 import { describe, it } from 'bun:test';
 
-import { fenceExternalContent, fenceExternalText } from '#src/agent/external-content.js';
 import {
   serializeBoardRow,
   serializeTimelineMomentEvidenceBase,
 } from '#src/agent/read-serialization.js';
 import type * as boards from '#src/boards/index.js';
+import { fenceExternalContent, fenceExternalText } from '#src/llm/external-content.js';
 import type { TimelineMomentEvent } from '#src/timeline-moments/index.js';
 
 const event: TimelineMomentEvent = {

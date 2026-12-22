@@ -1,11 +1,10 @@
-import { getEnv } from '@timeline/shared/env';
 import type { withTeam } from '@timeline/shared/team-scope';
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { z } from 'zod';
 
 import { ApprovalsClient } from '@/components/approvals/approvals-client';
 import { CollectionToolbar } from '@/components/collections/collection-toolbar';
+import { ParamLink, PendingRegion } from '@/components/navigation-pending';
 import { GuidedContinue } from '@/components/onboarding/guided-continue';
 import { RefreshSuggestions } from '@/components/onboarding/refresh-suggestions';
 import { PageHeader } from '@/components/page-header';
@@ -107,7 +106,7 @@ function ApprovalFiltersToolbar({
       <CollectionToolbar.Search>
         <nav className="flex flex-wrap gap-1" aria-label="Approval status filters">
           {APPROVAL_STATUS_FILTERS.map((filter) => (
-            <Link
+            <ParamLink
               key={filter}
               href={`/app/approvals?${new URLSearchParams({ ...filters, status: filter }).toString()}`}
               aria-current={status === filter ? 'page' : undefined}
@@ -121,7 +120,7 @@ function ApprovalFiltersToolbar({
               {showCounts && (filter === 'pending' || filter === 'failed')
                 ? ` ${counts[filter]}`
                 : ''}
-            </Link>
+            </ParamLink>
           ))}
         </nav>
       </CollectionToolbar.Search>
@@ -233,21 +232,22 @@ export default async function ApprovalsPage({ searchParams }: PageProps) {
           counts={approvalCounts}
           showCounts={showCounts}
         />
-        <GuidedApprovalsChrome enabled={guidedApprovals} />
-        <ApprovalsClient
-          layout="inbox"
-          key={`${status}:${params.boardId ?? 'all'}:${projectId ?? 'all'}:${decisionOnly}`}
-          boardId={params.boardId}
-          projectId={projectId}
-          decisionOnly={decisionOnly}
-          suggestions={visibleSuggestions}
-          nextCursor={page.nextCursor}
-          status={status}
-          guided={guidedApprovals}
-          timezone={calendarSettings.defaultTimezone}
-          taskCategoriesEnabled={getEnv().TASK_CATEGORY_UI_ENABLED}
-          emptyState={EMPTY_STATES[status]}
-        />
+        <PendingRegion>
+          <GuidedApprovalsChrome enabled={guidedApprovals} />
+          <ApprovalsClient
+            layout="inbox"
+            key={`${status}:${params.boardId ?? 'all'}:${projectId ?? 'all'}:${decisionOnly}`}
+            boardId={params.boardId}
+            projectId={projectId}
+            decisionOnly={decisionOnly}
+            suggestions={visibleSuggestions}
+            nextCursor={page.nextCursor}
+            status={status}
+            guided={guidedApprovals}
+            timezone={calendarSettings.defaultTimezone}
+            emptyState={EMPTY_STATES[status]}
+          />
+        </PendingRegion>
       </div>
       {guidedApprovals && visibleSuggestions.length === 0 ? <RefreshSuggestions /> : null}
       <GuidedApprovalsContinue enabled={guidedApprovals} />

@@ -1,4 +1,3 @@
-import { getEnv } from '@timeline/shared/env';
 import { UUID_RE } from '@timeline/shared/identifiers';
 import type { SuggestionBundle } from '@timeline/shared/suggestions';
 import type { Metadata } from 'next';
@@ -148,7 +147,6 @@ export default async function ObjectDetailPage({ params, searchParams }: PagePro
         highlightCommentId={firstParam(query.comment) ?? null}
         primaryProject={primaryProjects[0] ?? null}
         primaryCompany={primaryCompanies[0] ?? null}
-        taskCategoriesEnabled={getEnv().TASK_CATEGORY_UI_ENABLED}
         boardContext={boardContext}
       />
     </div>

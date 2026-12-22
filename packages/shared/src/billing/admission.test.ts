@@ -70,6 +70,7 @@ describe('billing admission helpers', () => {
     expect(reserved.ok).toBe(true);
 
     await settleAskAiFromOpenRouterUsd(billing, {
+      stage: 'test.call',
       operationId,
       openRouterUsd: 0.1,
       deliverySurface: 'telegram',
@@ -112,6 +113,7 @@ describe('billing admission helpers', () => {
     ).toBe(true);
     await billing.release('search');
     await settleAskAiFromOpenRouterUsd(billing, {
+      stage: 'test.call',
       operationId,
       deliverySurface: 'web',
       openRouterUsd: 0.01,
@@ -171,6 +173,7 @@ describe('billing admission helpers', () => {
     });
     expect(reserved.ok).toBe(true);
     await settleAskAiFromOpenRouterUsd(billing, {
+      stage: 'test.call',
       operationId,
       openRouterUsd: 0,
       deliverySurface: 'web',
@@ -218,6 +221,7 @@ describe('billing admission helpers', () => {
           settle: () => Promise.reject(new Error('ledger down')),
         },
         {
+          stage: 'test.call',
           operationId,
           openRouterUsd: 0.05,
           deliverySurface: 'web',

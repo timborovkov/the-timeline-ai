@@ -81,6 +81,7 @@ export async function planReconciliation(
 ): Promise<ReconciliationPlannerResult> {
   const chatStructured = deps.chatStructured ?? defaultChatStructured;
   const result = await chatStructured({
+    stage: 'reconciliation.planner',
     schema: reconciliationPlannerResultSchema,
     model: input.model ?? TIMELINE_MODELS.summarization.id,
     instructions:

@@ -3,7 +3,6 @@
 import type * as objects from '@timeline/shared/objects/types';
 import { Archive, BrushCleaning, GitMerge, RefreshCw, X } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useReducer, useState } from 'react';
 
 import { findObjectCleanupSuggestionsAction } from '@/app/actions/objects';
@@ -128,7 +127,6 @@ export function ObjectCleanupSuggestions({
   suggestions,
   mergePreviewsByItemId = EMPTY_MERGE_PREVIEWS,
 }: Props) {
-  const router = useRouter();
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
   const getScrollElement = useCallback(() => scrollElement, [scrollElement]);
   const [state, dispatch] = useReducer(cleanupReviewReducer, undefined, initialCleanupReviewState);
@@ -199,7 +197,6 @@ export function ObjectCleanupSuggestions({
       },
     });
     if (result.error && optimisticItemId) restoreItem(optimisticItemId);
-    if (!result.error) router.refresh();
     if (optimisticItemId) {
       dispatch({ type: 'finish_item_action', itemId: optimisticItemId });
     } else {
@@ -386,7 +383,6 @@ export function ObjectCleanupSuggestions({
               onMerged={() => {
                 resolveItem(reviewingEntry.item.id);
                 notifySuccess('cleanup:merge', 'Objects merged');
-                router.refresh();
               }}
             />
           ) : (

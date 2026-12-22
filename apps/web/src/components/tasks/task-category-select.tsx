@@ -6,7 +6,6 @@ import type {
   TaskCategoryMode,
   TaskCategoryStatus,
 } from '@timeline/shared/task-categories/types';
-import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 
 import {
@@ -36,7 +35,6 @@ export function TaskCategorySelect({
   updatedAt?: Date | string | null;
   quiet?: boolean;
 }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [optimistic, setOptimistic] = useState<string | null>(null);
   const categoryQuery = useTaskCategoryPolling(
@@ -71,13 +69,11 @@ export function TaskCategorySelect({
             if (!changeId) return { error: 'Couldn’t undo' };
             setOptimistic(previous);
             const undoResult = await undoTaskCategoryChangeAction({ id: taskId, changeId });
-            if (!undoResult.error) router.refresh();
             return undoResult;
           },
         },
       });
       if (result.error) setOptimistic(previous);
-      else router.refresh();
     });
   }
 

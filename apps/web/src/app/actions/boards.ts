@@ -272,7 +272,10 @@ export async function quickCreateBoardItemAction(
   });
 }
 
-export async function updateBoardItemAction(input: unknown): Promise<ActionState> {
+/** `changed: false` tells the caller nothing was revalidated, so its own view is the stale one. */
+export async function updateBoardItemAction(
+  input: unknown,
+): Promise<ActionState & { changed?: boolean }> {
   return runSentryServerAction('update_board_item', async () => {
     const parsed = boardItemPatchSchema.safeParse(input);
     if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Invalid input' };
@@ -300,7 +303,7 @@ export async function updateBoardItemAction(input: unknown): Promise<ActionState
           'revalidate_board_surfaces',
         );
       }
-      return { ok: true, id };
+      return { ok: true, id, changed: result.changed };
     } catch (err) {
       return { error: friendlyError(err, 'update_board_item') };
     }

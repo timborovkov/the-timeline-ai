@@ -7,6 +7,7 @@ import { rawEventSourceEmbedded } from '@timeline/shared/embedding/raw-event-sou
 import { childLogger } from '@timeline/shared/logger';
 import { and, eq, isNotNull, isNull, lt, notExists, notInArray, sql } from 'drizzle-orm';
 
+import { forEachWithConcurrency } from '@/lib/bounded-concurrency';
 import { db } from '@/lib/db';
 import { requireRedisQueue } from '@/lib/queue';
 import { reportCaughtError } from '@/lib/sentry-report';
@@ -25,6 +26,11 @@ const BATCH_LIMIT = 200;
  * and skip the row on subsequent runs; admin can clear the marker to retry.
  */
 const MAX_RECONCILE_ATTEMPTS = 3;
+/**
+ * Rows handled at once. The cron runs in the web process and shares its
+ * database pool with requests, so it takes only a few connections.
+ */
+const RECONCILE_CONCURRENCY = 4;
 
 interface ReconcileResult {
   transcribeReenqueued: number;
@@ -124,8 +130,12 @@ export async function reconcileOrphanedJobs(
     for (let pass = 0; pass < 3; pass++) {
       const paused = usage.pausedTeamIds();
       const rows = await read(paused.length > 0 ? notInArray(rawEvents.teamId, paused) : undefined);
-      const kept: T[] = [];
-      for (const row of rows) if (!(await usage.isPaused(row.teamId))) kept.push(row);
+      const pausedTeams = new Set<string>();
+      const teamIds = [...new Set(rows.map((row) => row.teamId))];
+      await forEachWithConcurrency(teamIds, RECONCILE_CONCURRENCY, async (teamId) => {
+        if (await usage.isPaused(teamId)) pausedTeams.add(teamId);
+      });
+      const kept = rows.filter((row) => !pausedTeams.has(row.teamId));
       if (kept.length > 0 || rows.length === 0) return kept;
     }
     return [];
@@ -179,8 +189,11 @@ export async function reconcileOrphanedJobs(
     const queue = await requireRedisQueue();
     const transcribeQueue = queue.getTranscribeQueue();
     const inflight = await collectInflightRawEventIds(transcribeQueue);
-    for (const row of stuck) {
-      if (!row.audioKey || inflight.has(row.id)) continue;
+    const orphans = stuck.flatMap((row) =>
+      row.audioKey && !inflight.has(row.id) ? [{ ...row, audioKey: row.audioKey }] : [],
+    );
+    // Each row is enqueued before its attempt is counted; see bumpAttempts.
+    await forEachWithConcurrency(orphans, RECONCILE_CONCURRENCY, async (row) => {
       await queue.enqueueTranscribeJob({
         rawEventId: row.id,
         teamId: row.teamId,
@@ -188,7 +201,7 @@ export async function reconcileOrphanedJobs(
       });
       await bumpAttempts(row.id, 'transcribe');
       result.transcribeReenqueued += 1;
-    }
+    });
   } catch (err) {
     const msg = (err as Error).message;
     log.error({ err: msg }, 'transcribe_reconcile_failed');
@@ -225,12 +238,12 @@ export async function reconcileOrphanedJobs(
     const queue = await requireRedisQueue();
     const extractQueue = queue.getExtractQueue();
     const inflight = await collectInflightRawEventIds(extractQueue);
-    for (const row of stuck) {
-      if (inflight.has(row.id)) continue;
+    const orphans = stuck.filter((row) => !inflight.has(row.id));
+    await forEachWithConcurrency(orphans, RECONCILE_CONCURRENCY, async (row) => {
       await queue.enqueueExtractJob({ rawEventId: row.id, teamId: row.teamId });
       await bumpAttempts(row.id, 'extract');
       result.extractReenqueued += 1;
-    }
+    });
   } catch (err) {
     const msg = (err as Error).message;
     log.error({ err: msg }, 'extract_reconcile_failed');
@@ -268,12 +281,12 @@ export async function reconcileOrphanedJobs(
     const queue = await requireRedisQueue();
     const embedQueue = queue.getEmbedQueue();
     const inflight = await collectInflightRawEventIds(embedQueue);
-    for (const row of stuck) {
-      if (inflight.has(row.id)) continue;
+    const orphans = stuck.filter((row) => !inflight.has(row.id));
+    await forEachWithConcurrency(orphans, RECONCILE_CONCURRENCY, async (row) => {
       await queue.enqueueEmbedJob({ rawEventId: row.id, teamId: row.teamId });
       await bumpAttempts(row.id, 'embed');
       result.embedReenqueued += 1;
-    }
+    });
   } catch (err) {
     const msg = (err as Error).message;
     log.error({ err: msg }, 'embed_reconcile_failed');

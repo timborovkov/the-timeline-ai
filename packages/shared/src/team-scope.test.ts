@@ -1241,8 +1241,9 @@ describe('withTeam namespaced port', () => {
     await expect(scope.timeline.searchObjectNotes({ query: 'refund routing' })).resolves.toEqual(
       [],
     );
-    await expect(scope.timeline.embedEventQuery('refund routing')).resolves.toEqual([0.2]);
-    await expect(scope.timeline.searchEvents({ query: 'refund routing' })).resolves.toEqual([]);
+    // A scope embeds each query once, so every surface gets its own query here.
+    await expect(scope.timeline.embedEventQuery('refund owner')).resolves.toEqual([0.2]);
+    await expect(scope.timeline.searchEvents({ query: 'refund policy' })).resolves.toEqual([]);
 
     expect(calls).toEqual(['provider', 'provider', 'provider']);
     expect(contexts).toEqual([

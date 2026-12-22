@@ -9,7 +9,7 @@ const fakes = vi.hoisted(() => ({
   buildTimelineMoments: vi.fn(),
   captureVisibility: null as 'private' | 'team' | null,
   getCalendarSettings: vi.fn(),
-  getDashboard: vi.fn(),
+  getDashboardSummary: vi.fn(),
   hasCompletedChatAnswer: vi.fn(),
   getFirstRun: vi.fn(),
   getWorkAttentionSummary: vi.fn(),
@@ -100,7 +100,7 @@ await vi.mock(
       objects: { hasCompletedChatAnswer: fakes.hasCompletedChatAnswer },
       documents: { listDocuments: () => Promise.resolve([]) },
       requireMembership: vi.fn().mockImplementation(() => Promise.resolve(fakes.role)),
-      billing: { getDashboard: fakes.getDashboard },
+      billing: { getDashboardSummary: fakes.getDashboardSummary },
       calendar: { getCalendarSettings: fakes.getCalendarSettings },
       integrations: { listConnectionAttention: fakes.listConnectionAttention },
       jobRecovery: { listRecoverableJobs: fakes.listRecoverableJobs },
@@ -324,7 +324,7 @@ beforeEach(() => {
     active: { teamId: 'team-1', teamName: 'Acme Labs' },
   });
   fakes.getCalendarSettings.mockResolvedValue({ defaultTimezone: 'UTC' });
-  fakes.getDashboard.mockResolvedValue({ nudge: null });
+  fakes.getDashboardSummary.mockResolvedValue({ nudge: null });
   fakes.hasCompletedChatAnswer.mockResolvedValue(false);
   fakes.getWorkAttentionSummary.mockResolvedValue({
     attention: 0,
@@ -507,7 +507,7 @@ describe('HomeDashboardPage', () => {
   });
 
   it('hides billing nudges from members', async () => {
-    fakes.getDashboard.mockResolvedValue({
+    fakes.getDashboardSummary.mockResolvedValue({
       nudge: {
         kind: 'free_near_limit',
         title: 'You are close to the Free allowance',
@@ -521,12 +521,12 @@ describe('HomeDashboardPage', () => {
 
     expect(html).not.toContain('data-billing-nudge');
     expect(html).not.toContain('You are close to the Free allowance');
-    expect(fakes.getDashboard).toHaveBeenCalledWith({ canManageBilling: false });
+    expect(fakes.getDashboardSummary).toHaveBeenCalledWith({ canManageBilling: false });
   });
 
   it('shows admins the billing nudge explanation', async () => {
     fakes.role = 'owner';
-    fakes.getDashboard.mockResolvedValue({
+    fakes.getDashboardSummary.mockResolvedValue({
       nudge: {
         kind: 'free_near_limit',
         title: 'You are close to the Free allowance',
@@ -544,12 +544,12 @@ describe('HomeDashboardPage', () => {
     expect(html).toContain('href="/app/team?section=billing"');
     expect(html).toContain('Add a payment method before the next Ask.');
     expect(html).not.toContain('See pricing');
-    expect(fakes.getDashboard).toHaveBeenCalledWith({ canManageBilling: true });
+    expect(fakes.getDashboardSummary).toHaveBeenCalledWith({ canManageBilling: true });
   });
 
   it('tells an admin of a Free workspace that is out of usage what is paused and how to upgrade', async () => {
     fakes.role = 'owner';
-    fakes.getDashboard.mockResolvedValue({
+    fakes.getDashboardSummary.mockResolvedValue({
       account: { planId: 'free' },
       freeRemaining: { includedUsageCents: 0 },
       costBearingPaused: true,
@@ -573,7 +573,7 @@ describe('HomeDashboardPage', () => {
 
   it('does not claim usage ran out when billing paused a workspace with allowance left', async () => {
     fakes.role = 'owner';
-    fakes.getDashboard.mockResolvedValue({
+    fakes.getDashboardSummary.mockResolvedValue({
       account: { planId: 'free' },
       freeRemaining: { includedUsageCents: 120 },
       costBearingPaused: true,
@@ -588,7 +588,7 @@ describe('HomeDashboardPage', () => {
   });
 
   it('sends a member of a paused workspace to usage, not to billing', async () => {
-    fakes.getDashboard.mockResolvedValue({
+    fakes.getDashboardSummary.mockResolvedValue({
       account: { planId: 'free' },
       freeRemaining: { includedUsageCents: 0 },
       costBearingPaused: true,
@@ -603,7 +603,7 @@ describe('HomeDashboardPage', () => {
   });
 
   it('shows no pause banner while a workspace still has usage left', async () => {
-    fakes.getDashboard.mockResolvedValue({
+    fakes.getDashboardSummary.mockResolvedValue({
       account: { planId: 'free' },
       costBearingPaused: false,
       nudge: null,
@@ -613,7 +613,7 @@ describe('HomeDashboardPage', () => {
   });
 
   it('still renders Home when the billing dashboard fails to load', async () => {
-    fakes.getDashboard.mockRejectedValue(new Error('billing unavailable'));
+    fakes.getDashboardSummary.mockRejectedValue(new Error('billing unavailable'));
 
     const html = await renderHome();
 
@@ -722,7 +722,7 @@ describe('HomeDashboardPage', () => {
 
 it('keeps Home usable when optional Team eligibility cannot be loaded', async () => {
   fakes.role = 'owner';
-  fakes.getDashboard.mockResolvedValue({
+  fakes.getDashboardSummary.mockResolvedValue({
     account: { planId: 'free' },
     nudge: null,
     restrictionReason: null,
@@ -739,7 +739,7 @@ it('keeps Home usable when optional Team eligibility cannot be loaded', async ()
 
 it('shows optional Team followup only for an unrestricted Free admin with an answer', async () => {
   fakes.role = 'owner';
-  fakes.getDashboard.mockResolvedValue({
+  fakes.getDashboardSummary.mockResolvedValue({
     account: { planId: 'free' },
     nudge: null,
     restrictionReason: null,
@@ -751,13 +751,13 @@ it('shows optional Team followup only for an unrestricted Free admin with an ans
   fakes.role = 'member';
   expect(await renderHome()).not.toContain('Optional Team suggestion');
   fakes.role = 'owner';
-  fakes.getDashboard.mockResolvedValue({
+  fakes.getDashboardSummary.mockResolvedValue({
     account: { planId: 'free' },
     nudge: null,
     restrictionReason: 'email_unverified',
   });
   expect(await renderHome()).not.toContain('Optional Team suggestion');
-  fakes.getDashboard.mockResolvedValue({
+  fakes.getDashboardSummary.mockResolvedValue({
     account: { planId: 'team' },
     nudge: null,
     restrictionReason: null,

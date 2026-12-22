@@ -543,8 +543,6 @@ export function ScheduleMeetingBotForm({
     onSuccess?.();
     if ('meetingId' in result && result.meetingId) {
       router.push(`/app/meetings/${result.meetingId}`);
-    } else {
-      router.refresh();
     }
   }
 
@@ -606,7 +604,6 @@ export function ScheduleMeetingBotForm({
 }
 
 export function CancelMeetingButton({ meetingId }: { meetingId: string }) {
-  const router = useRouter();
   const [pending, setPending] = useState(false);
   return (
     <Button
@@ -621,9 +618,8 @@ export function CancelMeetingButton({ meetingId }: { meetingId: string }) {
           success: 'Notetaker cancelled',
           error: 'Couldn’t cancel notetaker',
           run: () => cancelMeetingBotAction(meetingId),
-        }).then((result) => {
+        }).then(() => {
           setPending(false);
-          if (!result.error) router.refresh();
         });
       }}
     >
@@ -659,8 +655,6 @@ export function RecoverMeetingForm({
           if (result.error) return;
           if ('meetingId' in result && result.meetingId && result.meetingId !== meetingId) {
             router.push(`/app/meetings/${result.meetingId}`);
-          } else {
-            router.refresh();
           }
         } finally {
           setPending(false);
@@ -695,7 +689,6 @@ export function SavedMeetingForm({
   members?: { id: string; label: string }[];
   onSuccess?: () => void;
 }) {
-  const router = useRouter();
   const errorRef = useRef<HTMLParagraphElement>(null);
   const errorId = useId();
   const [
@@ -765,7 +758,6 @@ export function SavedMeetingForm({
     });
     dispatch({ type: 'pending', pending: false });
     if (result.error) return;
-    router.refresh();
     formElement.reset();
     dispatch({ type: 'scheduled', scheduled: false });
     dispatch({ type: 'autoJoin', autoJoin: false });
@@ -901,7 +893,6 @@ export function EditSavedMeetingForm({
   timezones: readonly string[];
   members?: { id: string; label: string }[];
 }) {
-  const router = useRouter();
   const errorRef = useRef<HTMLParagraphElement>(null);
   const errorId = useId();
   const schedule = saved.scheduleConfig;
@@ -953,7 +944,7 @@ export function EditSavedMeetingForm({
     }
     dispatch({ type: 'scheduleError', scheduleError: null });
     dispatch({ type: 'pending', pending: true });
-    const result = await notifyAction({
+    await notifyAction({
       id: `meeting:${saved.id}:update`,
       loading: 'Updating meeting…',
       success: 'Meeting updated',
@@ -973,7 +964,6 @@ export function EditSavedMeetingForm({
         }),
     });
     dispatch({ type: 'pending', pending: false });
-    if (!result.error) router.refresh();
   }
 
   return (
@@ -1105,9 +1095,7 @@ export function JoinSavedMeetingButton({ query }: { query: string }) {
           if (result.error) return;
           if ('meetingId' in result && result.meetingId) {
             router.push(`/app/meetings/${result.meetingId}`);
-            return;
           }
-          router.refresh();
         });
       }}
     >
@@ -1117,7 +1105,6 @@ export function JoinSavedMeetingButton({ query }: { query: string }) {
 }
 
 export function ArchiveSavedMeetingButton({ savedMeetingId }: { savedMeetingId: string }) {
-  const router = useRouter();
   const [pending, setPending] = useState(false);
   return (
     <ItemIconButton
@@ -1132,9 +1119,8 @@ export function ArchiveSavedMeetingButton({ savedMeetingId }: { savedMeetingId: 
           success: 'Meeting archived',
           error: 'Couldn’t archive meeting',
           run: () => archiveSavedMeetingAction(savedMeetingId),
-        }).then((result) => {
+        }).then(() => {
           setPending(false);
-          if (!result.error) router.refresh();
         });
       }}
     >
@@ -1144,7 +1130,6 @@ export function ArchiveSavedMeetingButton({ savedMeetingId }: { savedMeetingId: 
 }
 
 export function SkipScheduledMeetingButton({ meetingId }: { meetingId: string }) {
-  const router = useRouter();
   const [pending, setPending] = useState(false);
   return (
     <ItemIconButton
@@ -1158,9 +1143,8 @@ export function SkipScheduledMeetingButton({ meetingId }: { meetingId: string })
           success: 'Occurrence skipped',
           error: 'Couldn’t skip occurrence',
           run: () => skipScheduledMeetingAction(meetingId),
-        }).then((result) => {
+        }).then(() => {
           setPending(false);
-          if (!result.error) router.refresh();
         });
       }}
     >

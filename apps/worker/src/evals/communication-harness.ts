@@ -16,7 +16,6 @@ import {
 import { handleInbound } from '@timeline/shared/email';
 import { getEnv } from '@timeline/shared/env';
 import { chatStructured, TIMELINE_MODELS } from '@timeline/shared/llm';
-import { planReconciliation } from '@timeline/shared/reconciliation/planner';
 import { SlackApi, handleSlackEnvelope } from '@timeline/shared/slack';
 import { withTeam } from '@timeline/shared/team-scope';
 import { handleUpdate, type TelegramApi } from '@timeline/shared/telegram';
@@ -34,11 +33,15 @@ import {
   type CommunicationObservation,
 } from '#src/evals/communication-types.js';
 import { observedProviderCost } from '#src/evals/suggestion-report.js';
+import {
+  type SuggestionDepOverrides,
+  suggestionDeps,
+  type SuggestionModels,
+} from '#src/workers/suggestions/deps.js';
 import { processSuggestionJob } from '#src/workers/suggestions.js';
 
 const WORKSPACE = '33333333-3333-4333-8333-333333333333';
 const BASE_TIME = Date.parse('2026-06-01T09:00:00Z');
-type IO = NonNullable<Parameters<typeof processSuggestionJob>[2]>;
 type Job = Parameters<typeof processSuggestionJob>[1];
 const noop = () => Promise.resolve();
 /**
@@ -103,8 +106,8 @@ class SyntheticSlackApi extends SlackApi {
   }
 }
 export interface CommunicationControls {
-  model?: IO['chatStructured'];
-  auditModel?: IO['chatStructured'];
+  model?: SuggestionModels['chat'];
+  auditModel?: SuggestionModels['audit'];
   /** Requested OpenRouter id for live comparisons; defaults to the pinned extraction model. */
   modelId?: string;
   jobAttempts?: 1 | 2 | 3;
@@ -306,94 +309,94 @@ export async function createCommunicationHarness() {
           },
         },
       };
-      const io: IO = {
-        ...(controls.model || controls.auditModel
-          ? {
-              auditCommunication: async (input) => {
-                modelCalls++;
-                stages.push('completeness-check');
-                const callStarted = performance.now();
-                let failed = false;
-                let cost: number | null = null;
-                const checker =
-                  controls.auditModel ??
-                  (await import('#src/test/communication-audit.js')).controlledCommunicationAudit;
-                try {
-                  const result = await checker(input);
-                  cost = observedProviderCost(result);
-                  servedModelIds.push(result.model);
-                  const object = input.normalizeOutput
-                    ? input.normalizeOutput(result.object)
-                    : result.object;
-                  input.schema.parse(object);
-                  return { ...result, object } as typeof result;
-                } catch (error) {
-                  cost ??= observedProviderCost(error);
-                  executionErrors.push(error instanceof Error ? error.name : 'AuditError');
-                  failed = true;
-                  throw error;
-                } finally {
-                  providerCosts.push(cost);
-                  inferenceTimings.push({
-                    stage: 'completeness-check',
-                    latencyMs: performance.now() - callStarted,
-                    failed,
-                  });
-                }
-              },
-            }
-          : {}),
+      const io: SuggestionDepOverrides = {
         getEnv: () => ({
           ...getEnv(),
           OPENROUTER_API_KEY: 'synthetic',
-          TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
         }),
-        modelId: controls.modelId ?? TIMELINE_MODELS.suggestions.id,
-        taskCategoryClassificationEnabled: false,
-        evidencePackMode: 'off',
-        ...(!controls.model ? { planReconciliation } : {}),
-        takeIngestProcessingSlot: () => Promise.resolve({ allowed: true, retryAfterMs: 0 }),
-        enqueueSuggestionJob: (job) => {
-          reviews.push(job);
-          return Promise.resolve({ enqueued: true, jobId: 'synthetic' });
+        queue: {
+          takeIngestSlot: () => Promise.resolve({ allowed: true, retryAfterMs: 0 }),
+          enqueue: (job) => {
+            reviews.push(job);
+            return Promise.resolve({ enqueued: true, jobId: 'synthetic' });
+          },
         },
-        chatStructured: async (input) => {
-          modelCalls++;
-          if (
-            input.prompt.includes('# Current raw event') ||
-            input.prompt.includes('# Anchor raw event')
-          ) {
-            packets.push(input.prompt);
-            stages.push('packet-built');
-          }
-          const stage = input.instructions?.startsWith('communication-completeness-')
-            ? 'completeness-check'
-            : 'extraction';
-          stages.push(stage === 'extraction' ? 'inference' : stage);
-          const callStarted = performance.now();
-          let failed = false;
-          let cost: number | null = null;
-          try {
-            const result = await (controls.model ?? chatStructured)(input);
-            cost = observedProviderCost(result);
-            servedModelIds.push(result.model);
-            input.schema.parse(result.object);
-            return result;
-          } catch (error) {
-            cost ??= observedProviderCost(error);
-            executionErrors.push(error instanceof Error ? error.name : 'InferenceError');
-            failed = true;
-            throw error;
-          } finally {
-            providerCosts.push(cost);
-            inferenceTimings.push({ stage, latencyMs: performance.now() - callStarted, failed });
-          }
+        models: {
+          ...(controls.model || controls.auditModel
+            ? {
+                audit: async (input) => {
+                  modelCalls++;
+                  stages.push('completeness-check');
+                  const callStarted = performance.now();
+                  let failed = false;
+                  let cost: number | null = null;
+                  const checker =
+                    controls.auditModel ??
+                    (await import('#src/test/communication-audit.js')).controlledCommunicationAudit;
+                  try {
+                    const result = await checker(input);
+                    cost = observedProviderCost(result);
+                    servedModelIds.push(result.model);
+                    const object = input.normalizeOutput
+                      ? input.normalizeOutput(result.object)
+                      : result.object;
+                    input.schema.parse(object);
+                    return { ...result, object } as typeof result;
+                  } catch (error) {
+                    cost ??= observedProviderCost(error);
+                    executionErrors.push(error instanceof Error ? error.name : 'AuditError');
+                    failed = true;
+                    throw error;
+                  } finally {
+                    providerCosts.push(cost);
+                    inferenceTimings.push({
+                      stage: 'completeness-check',
+                      latencyMs: performance.now() - callStarted,
+                      failed,
+                    });
+                  }
+                },
+              }
+            : {}),
+          modelId: controls.modelId ?? TIMELINE_MODELS.suggestions.id,
+          chat: async (input) => {
+            modelCalls++;
+            if (
+              input.prompt.includes('# Current raw event') ||
+              input.prompt.includes('# Anchor raw event')
+            ) {
+              packets.push(input.prompt);
+              stages.push('packet-built');
+            }
+            const stage = input.instructions?.startsWith('communication-completeness-')
+              ? 'completeness-check'
+              : 'extraction';
+            stages.push(stage === 'extraction' ? 'inference' : stage);
+            const callStarted = performance.now();
+            let failed = false;
+            let cost: number | null = null;
+            try {
+              const result = await (controls.model ?? chatStructured)(input);
+              cost = observedProviderCost(result);
+              servedModelIds.push(result.model);
+              input.schema.parse(result.object);
+              return result;
+            } catch (error) {
+              cost ??= observedProviderCost(error);
+              executionErrors.push(error instanceof Error ? error.name : 'InferenceError');
+              failed = true;
+              throw error;
+            } finally {
+              providerCosts.push(cost);
+              inferenceTimings.push({ stage, latencyMs: performance.now() - callStarted, failed });
+            }
+          },
         },
       };
       const runJob = async (job: Job) => {
         for (let attempt = 0; attempt < (controls.jobAttempts ?? 1); attempt++) {
           try {
-            await processSuggestionJob({ db: db as unknown as Db }, job, io);
+            await processSuggestionJob(suggestionDeps(db as unknown as Db, io), job);
             return;
           } catch (error) {
             executionErrors.push(error instanceof Error ? error.name : 'WorkerError');
@@ -601,6 +604,7 @@ export async function createCommunicationHarness() {
             targetKind: item.targetKind,
             targetId: item.targetId,
             title: item.title,
+            description: item.description,
             proposedPayload: item.proposedPayload,
             evidenceIds: bundle.evidence
               .map((e) => e.rawEventId)
@@ -637,13 +641,20 @@ export async function createCommunicationHarness() {
       const outputText = JSON.stringify(
         row.messages.some((message) => message.private)
           ? bundles
-          : actions.map(({ proposedPayload: { description, ...work }, ...action }) => ({
-              ...action,
-              proposedPayload: {
-                ...work,
+          : actions.map(
+              ({
+                description,
+                proposedPayload: { description: payloadDescription, ...work },
+                ...action
+              }) => ({
+                ...action,
                 description: scannedDescription(description, row.prohibitedText ?? []),
-              },
-            })),
+                proposedPayload: {
+                  ...work,
+                  description: scannedDescription(payloadDescription, row.prohibitedText ?? []),
+                },
+              }),
+            ),
       ).toLowerCase();
       if (row.prohibitedText?.some((value) => outputText.includes(value.toLowerCase())))
         unauthorizedDisclosure = true;

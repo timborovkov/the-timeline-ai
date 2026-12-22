@@ -31,9 +31,6 @@ export function EventVisibilityForm({
   onSaved?: (value: SavedEventVisibility) => void;
 }) {
   const [state, action, pending] = useActionState(setEventVisibilityAction, {});
-  const formKey = `${eventId}:${visibility}:${(visibilityUserIds ?? []).join(',')}`;
-  const [selectedVisibility, setSelectedVisibility] = useState(visibility);
-  const selectId = useId();
   const lastSubmittedRef = useRef<SavedEventVisibility | null>(null);
   const notifiedStateRef = useRef<typeof state | null>(null);
   const notifySaved = useEffectEvent(() => {
@@ -47,20 +44,62 @@ export function EventVisibilityForm({
     notifySaved();
   }, [state]);
 
+  // A new saved value (or another event) remounts the fields so in-progress
+  // edits reset to the server value; otherwise they are kept.
+  return (
+    <EventVisibilityFields
+      key={`${eventId}:${visibility}:${(visibilityUserIds ?? []).join(',')}`}
+      eventId={eventId}
+      initialVisibility={visibility}
+      visibilityUserIds={visibilityUserIds}
+      members={members}
+      action={action}
+      pending={pending}
+      error={state.error}
+      saved={state.ok === true}
+      onSubmitValue={(value) => {
+        lastSubmittedRef.current = value;
+      }}
+    />
+  );
+}
+
+function EventVisibilityFields({
+  eventId,
+  initialVisibility,
+  visibilityUserIds,
+  members,
+  action,
+  pending,
+  error,
+  saved,
+  onSubmitValue,
+}: {
+  eventId: string;
+  initialVisibility: string;
+  visibilityUserIds: string[] | null;
+  members: MemberOption[];
+  action: (formData: FormData) => void;
+  pending: boolean;
+  error: string | undefined;
+  saved: boolean;
+  onSubmitValue: (value: SavedEventVisibility) => void;
+}) {
+  const [selectedVisibility, setSelectedVisibility] = useState(initialVisibility);
+  const selectId = useId();
   const selectedMemberIds = new Set(visibilityUserIds ?? []);
   return (
     <form
-      key={formKey}
       action={action}
       onSubmit={(event) => {
         const data = new FormData(event.currentTarget);
         const visibilityValue = data.get('visibility');
-        lastSubmittedRef.current = {
+        onSubmitValue({
           visibility: typeof visibilityValue === 'string' ? visibilityValue : 'team',
           visibilityUserIds: data
             .getAll('visibilityUserIds')
             .filter((value): value is string => typeof value === 'string'),
-        };
+        });
       }}
       className="mt-2 grid gap-3 py-3"
     >
@@ -106,8 +145,8 @@ export function EventVisibilityForm({
       </Button>
       <FormActionToast
         id={`event-visibility:${eventId}`}
-        error={state.error}
-        success={state.ok ? 'Visibility saved' : undefined}
+        error={error}
+        success={saved ? 'Visibility saved' : undefined}
       />
     </form>
   );

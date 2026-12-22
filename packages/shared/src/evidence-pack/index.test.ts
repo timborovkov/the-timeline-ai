@@ -103,6 +103,51 @@ describe('buildEvidencePack', () => {
     expect(first.fingerprint).toBe(second.fingerprint);
   });
 
+  it('cites a document chunk as its own row carried by the lifecycle event', async () => {
+    const db = drizzle(pg);
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const chunk = {
+      rawEventId: ANCHOR_ID,
+      documentId: '00000000-0000-0000-0000-000000000301',
+      documentVersionId: '00000000-0000-0000-0000-000000000302',
+      chunkId: '00000000-0000-0000-0000-000000000303',
+      text: 'Client list: Acme Corp, contact Mara Linden.',
+    };
+
+    const pack = await buildEvidencePack(scope, {
+      purpose: 'proposal',
+      anchorRawEventIds: [ANCHOR_ID],
+      documentChunks: [chunk],
+    });
+    const plain = await buildEvidencePack(scope, {
+      purpose: 'proposal',
+      anchorRawEventIds: [ANCHOR_ID],
+    });
+
+    expect(pack.items).toHaveLength(1);
+    expect(pack.items[0]).toMatchObject({
+      id: chunk.chunkId,
+      rawEventId: ANCHOR_ID,
+      document: {
+        documentId: chunk.documentId,
+        documentVersionId: chunk.documentVersionId,
+        chunkId: chunk.chunkId,
+      },
+      role: 'core',
+      contentText: chunk.text,
+      visibility: { visibility: 'team' },
+    });
+    expect(plain.items[0]).toMatchObject({ id: ANCHOR_ID, contentText: 'Acme launch webhook' });
+    expect(pack.fingerprint).not.toBe(plain.fingerprint);
+    await expect(
+      buildEvidencePack(scope, {
+        purpose: 'proposal',
+        anchorRawEventIds: [ANCHOR_ID],
+        documentChunks: [{ ...chunk, rawEventId: SUPPORT_ID }],
+      }),
+    ).rejects.toMatchObject({ code: 'missing_anchor' });
+  });
+
   it('keys webhook diversity by immutable id while retaining current display names', async () => {
     const db = drizzle(pg);
     const renamedWebhookEventId = '00000000-0000-0000-0000-000000000110';

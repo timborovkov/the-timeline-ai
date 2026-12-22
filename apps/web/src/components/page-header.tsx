@@ -1,6 +1,6 @@
-import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { IntentLink } from '@/components/navigation-pending';
 import { RegionalNumber } from '@/components/regional-number';
 import { cn } from '@/lib/utils';
 
@@ -210,7 +210,7 @@ function HeaderMetadata({
         )}
       >
         {seg.href ? (
-          <Link
+          <IntentLink
             href={seg.href}
             aria-label={seg.ariaLabel}
             className={cn(
@@ -219,7 +219,7 @@ function HeaderMetadata({
             )}
           >
             {value}
-          </Link>
+          </IntentLink>
         ) : (
           value
         )}

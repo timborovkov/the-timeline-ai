@@ -570,6 +570,8 @@ describe('timeline moment AI presentation', () => {
 
     const structured = await chatStructured(
       {
+        stage: 'moment.presentation',
+        model: TIMELINE_MODELS.summarization.id,
         schema: timelineMomentPresentationSuggestionSchema,
         normalizeOutput: normalizeTimelineMomentPresentationOutput,
         prompt: 'Write a timeline moment presentation.',
@@ -665,6 +667,8 @@ describe('timeline moment AI presentation', () => {
 
     const result = await chatStructured(
       {
+        stage: 'moment.presentation',
+        model: TIMELINE_MODELS.summarization.id,
         schema: timelineMomentPresentationSuggestionSchema,
         normalizeOutput: normalizeTimelineMomentPresentationOutput,
         prompt: 'Write a timeline moment presentation.',

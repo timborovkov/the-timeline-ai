@@ -3,7 +3,6 @@
 import type * as boards from '@timeline/shared/boards';
 import type * as objects from '@timeline/shared/objects/types';
 import type { WorkFilterState } from '@timeline/shared/work-filters';
-import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 
 import { updateBoardItemAction } from '@/app/actions/boards';
@@ -128,7 +127,6 @@ export function BoardDetailClient({
   filterParams = EMPTY_FILTER_PARAMS,
   typeLabels = EMPTY_TYPE_LABELS,
 }: Props) {
-  const router = useRouter();
   const [localItems, setLocalItems] = useState<boards.BoardItemRow[]>([]);
   const [localCandidates, setLocalCandidates] = useState<objects.ObjectRow[]>([]);
   const [itemPatches, setItemPatches] = useState<Record<string, BoardItemPatchOverlay>>({});
@@ -191,7 +189,6 @@ export function BoardDetailClient({
         ? current
         : [...current, item.object],
     );
-    router.refresh();
   }
 
   function rollbackAddedItem(item: boards.BoardItemRow): void {
@@ -246,10 +243,9 @@ export function BoardDetailClient({
         });
         return result;
       }
-      router.refresh();
       return result;
     },
-    [items, router, serverItemsById],
+    [items, serverItemsById],
   );
 
   const description = visibleBoardDescription(purpose);

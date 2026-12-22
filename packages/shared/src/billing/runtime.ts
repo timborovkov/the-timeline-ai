@@ -72,6 +72,7 @@ import {
 import { createBillingScope, flushPendingPolarUsageIngest } from '#src/billing/scope.js';
 import { shadowBillingFromChargesEnabled } from '#src/billing/shadow.js';
 import { VISION_BUDGET_ESTIMATE_CENTS } from '#src/billing/vision-budget.js';
+import type { AiStage } from '#src/llm/stage.js';
 import { childLogger } from '#src/logger.js';
 import { BILLING_ENRICHMENT_DEFERRED } from '#src/raw-events/billing-deferral.js';
 
@@ -653,6 +654,7 @@ async function commitStoredFailedAttempts(input: {
   const metadata = reservationMetadataRecord(row.metadata);
   if (metadata.pending_failed_attempt_settlement !== true) return;
   const { attempts, observedIds } = storedFailedAttempts(metadata);
+  const stage = metadataString(metadata, 'stage');
   for (const attempt of attempts) {
     const { providerCostCents, customerChargeExactCents } = customerAiChargeCentsFromOpenRouterUsd(
       attempt.openRouterUsd,
@@ -671,9 +673,7 @@ async function commitStoredFailedAttempts(input: {
       ...(attempt.deliverySurface ? { deliverySurface: attempt.deliverySurface } : {}),
       billable: attempt.billable,
       usageAt: new Date(attempt.usageAt),
-      metadata: {
-        openrouter_usd: attempt.openRouterUsd,
-      },
+      metadata: aiLedgerMetadata({ usd: attempt.openRouterUsd, stage }),
     });
   }
   // Remove only the observed attempts. Another provider call can append
@@ -713,7 +713,7 @@ function aiMeteringOperationId(
   input: {
     operationClass: string;
     operationId?: string;
-    stage?: string;
+    operationKey?: string;
     callMaterial?: readonly string[];
   },
 ): string {
@@ -727,7 +727,7 @@ function aiMeteringOperationId(
   }
   return scopedAiOperationId({
     parentOperationId: ctx.operationId,
-    stage: input.stage ?? input.operationClass,
+    stage: input.operationKey ?? input.operationClass,
     material,
   });
 }
@@ -743,8 +743,14 @@ export async function withAiMetering<T>(
      * example). Omit it to derive job id + stage + callMaterial.
      */
     operationId?: string;
-    /** Short name of this step inside the job. Defaults to operationClass. */
-    stage?: string;
+    /**
+     * Fixed segment of the derived operation id. Defaults to operationClass.
+     * Changing it gives in-flight reservations new ids, so a retry after
+     * deploy would pay the provider again instead of replaying.
+     */
+    operationKey?: string;
+    /** Feature stage recorded on the ledger row for spend attribution. */
+    stage: AiStage;
     /**
      * Stable inputs for this call: model, prompt, schema, and payload.
      * Required when the billing context has a job operation id and this call
@@ -752,7 +758,10 @@ export async function withAiMetering<T>(
      */
     callMaterial?: readonly string[];
   },
-  fn: (visionBudgetEnforced: boolean) => Promise<{ value: T; finish?: OpenRouterFinishEvent }>,
+  /** `model` names the model that answered when it can differ from the requested one. */
+  fn: (
+    visionBudgetEnforced: boolean,
+  ) => Promise<{ value: T; finish?: OpenRouterFinishEvent; model?: string }>,
 ): Promise<T> {
   const ctx = getBillingContext();
   if (!ctx || ctx.skipMeters?.has('ai')) {
@@ -762,7 +771,7 @@ export async function withAiMetering<T>(
   const operationId = aiMeteringOperationId(ctx, {
     operationClass,
     ...(input.operationId ? { operationId: input.operationId } : {}),
-    ...(input.stage ? { stage: input.stage } : {}),
+    ...(input.operationKey ? { operationKey: input.operationKey } : {}),
     ...(input.callMaterial ? { callMaterial: input.callMaterial } : {}),
   });
   const reservedChargeCents =
@@ -782,6 +791,7 @@ export async function withAiMetering<T>(
     fitAiToFreeAllowance: input.reservedChargeCents === undefined,
     metadata: {
       operation_class: operationClass,
+      stage: input.stage,
       ...(operationClass === 'vision' ? { vision_budget_cents: VISION_BUDGET_ESTIMATE_CENTS } : {}),
       source: ctx.source ?? 'worker',
     },
@@ -792,7 +802,7 @@ export async function withAiMetering<T>(
     reserved.alreadySettled === true ||
     (reserved.reused && existingMeta.provider_completed === true);
 
-  const settleUsd = async (settleOperationId: string, usd: number) => {
+  const settleUsd = async (settleOperationId: string, usd: number, responseModel?: string) => {
     const { providerCostCents, customerChargeExactCents } =
       customerAiChargeCentsFromOpenRouterUsd(usd);
     await billing.settle({
@@ -807,24 +817,29 @@ export async function withAiMetering<T>(
       ...(ctx.source ? { source: ctx.source } : {}),
       ...(ctx.deliverySurface ? { deliverySurface: ctx.deliverySurface } : {}),
       billable: ctx.billable !== false,
-      metadata: {
-        openrouter_usd: usd,
-      },
+      metadata: aiLedgerMetadata({ usd, stage: input.stage, responseModel }),
     });
   };
 
   if (skipProvider) {
     if (!reserved.alreadySettled) {
       const usd = typeof existingMeta.openrouter_usd === 'number' ? existingMeta.openrouter_usd : 0;
-      await settleUsd(operationId, usd);
+      const responseModel =
+        typeof existingMeta.response_model === 'string' ? existingMeta.response_model : undefined;
+      await settleUsd(operationId, usd, responseModel);
     }
     return existingMeta.provider_value as T;
   }
 
   let value: T;
   let finish: OpenRouterFinishEvent | undefined;
+  let responseModel: string | undefined;
   try {
-    ({ value, finish } = await fn(existingMeta.vision_budget_enforced === true));
+    ({
+      value,
+      finish,
+      model: responseModel,
+    } = await fn(existingMeta.vision_budget_enforced === true));
   } catch (err) {
     const failedFinish = openRouterFinishFromCaughtError(err);
     const failedUsd = failedFinish ? openRouterUsdCostFromFinishEvent(failedFinish) : 0;
@@ -861,7 +876,9 @@ export async function withAiMetering<T>(
     worker_settlement_pending: true,
     openrouter_usd: usd,
     operation_class: operationClass,
+    stage: input.stage,
     ...(input.model ? { model: input.model } : {}),
+    ...(responseModel ? { response_model: responseModel } : {}),
     ...(ctx.source ? { source: ctx.source } : {}),
     ...(ctx.deliverySurface ? { delivery_surface: ctx.deliverySurface } : {}),
     ...(ctx.billable === false ? { billable: false } : {}),
@@ -870,7 +887,7 @@ export async function withAiMetering<T>(
   // Keep the reservation if settle fails after OpenRouter work succeeded.
   // Releasing here would let a worker retry mint a new `ai:` operation id
   // and pay the provider a second time while the first call stays uncharged.
-  await settleUsd(operationId, usd);
+  await settleUsd(operationId, usd, responseModel);
   return value;
 }
 
@@ -1422,7 +1439,11 @@ async function settleCompletedWorkerAiReservation(
     source,
     ...(deliverySurface ? { deliverySurface } : {}),
     billable: metadata.billable !== false,
-    metadata: { openrouter_usd: usd },
+    metadata: aiLedgerMetadata({
+      usd,
+      stage: metadataString(metadata, 'stage'),
+      responseModel: metadataString(metadata, 'response_model'),
+    }),
   });
 }
 
@@ -1543,11 +1564,14 @@ export async function settlePendingBillingReservations(db: Db, teamId?: string):
         ? metadata.pending_delivery_surface
         : 'ask';
     const model = typeof metadata.pending_model === 'string' ? metadata.pending_model : undefined;
+    const stageUsd = metadata.pending_stage_usd;
     try {
       await settleAskAiFromOpenRouterUsd(billing, {
         operationId: row.operationId,
         openRouterUsd,
         deliverySurface,
+        stage: (metadataString(metadata, 'pending_stage') ?? 'agent.turn') as AiStage,
+        ...(stageUsd && typeof stageUsd === 'object' ? { stageUsd } : {}),
         ...(metadata.provider_usage_incomplete === true ? { providerUsageIncomplete: true } : {}),
         ...(model ? { model } : {}),
       });
@@ -1560,6 +1584,27 @@ export async function settlePendingBillingReservations(db: Db, teamId?: string):
     }
   }
   return settled;
+}
+
+function metadataString(metadata: Record<string, unknown>, key: string): string | undefined {
+  const value = metadata[key];
+  return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * Ledger metadata for one OpenRouter settlement. `stage` names the feature;
+ * `response_model` differs from the row's requested `model` on fallback.
+ */
+function aiLedgerMetadata(input: {
+  usd: number;
+  stage: string | undefined;
+  responseModel?: string | undefined;
+}): Record<string, unknown> {
+  return {
+    openrouter_usd: input.usd,
+    ...(input.stage ? { stage: input.stage } : {}),
+    ...(input.responseModel ? { response_model: input.responseModel } : {}),
+  };
 }
 
 function metadataNumber(metadata: Record<string, unknown>, key: string): number | undefined {

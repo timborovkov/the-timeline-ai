@@ -1,10 +1,13 @@
-import { cacheKey, cachedJson } from '@timeline/shared/cache';
+import { cacheKey, cachedJson, deleteCacheKey } from '@timeline/shared/cache';
 import {
   orderChecklistItems,
   type FirstRunPath,
   type OnboardingChecklistState,
   type OnboardingStep,
 } from '@timeline/shared/onboarding';
+import { type TeamScope } from '@timeline/shared/team-scope';
+
+import { safeMarkOnboardingStep } from '@/lib/onboarding';
 
 export const ONBOARDING_CHECKLIST_CACHE_TTL_SECONDS = 30;
 
@@ -32,6 +35,21 @@ export interface OnboardingChecklistView {
 
 export function onboardingChecklistCacheKey(teamId: string, userId: string): string {
   return cacheKey(['onboarding', teamId, userId]);
+}
+
+/**
+ * Marks a step, then drops the cached checklist. The delete waits for the
+ * write: dropping it first would let a concurrent read cache the old state.
+ */
+export async function markOnboardingStepAndRefreshChecklist(input: {
+  scope: Pick<TeamScope, 'onboarding'>;
+  step: OnboardingStep;
+  teamId: string;
+  userId: string;
+}): Promise<boolean> {
+  const completed = await safeMarkOnboardingStep(input.scope, input.step);
+  await deleteCacheKey(onboardingChecklistCacheKey(input.teamId, input.userId));
+  return completed;
 }
 
 export function toOnboardingChecklistView(

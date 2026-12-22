@@ -159,6 +159,39 @@ describe('ConnectedIntegrations', () => {
     expect(screen.getByRole('button', { name: 'Save default' }).className).toContain('h-8');
   });
 
+  it('keeps an unsaved visibility choice across refreshes and resets it when the saved default changes', async () => {
+    const user = userEvent.setup();
+    const members = [{ id: 'member-1', label: 'Avery Chen' }];
+    const { rerender } = render(
+      <ConnectedIntegrations
+        connected={[connectedRow({ provider: 'github' })]}
+        members={members}
+      />,
+    );
+    const visibility = () =>
+      screen.getByRole<HTMLSelectElement>('combobox', { name: 'Default visibility for GitHub' });
+
+    await user.selectOptions(visibility(), 'specific_users');
+    rerender(
+      <ConnectedIntegrations
+        connected={[connectedRow({ provider: 'github' })]}
+        members={members}
+      />,
+    );
+    expect(visibility().value).toBe('specific_users');
+
+    rerender(
+      <ConnectedIntegrations
+        connected={[connectedRow({ provider: 'github', visibilityDefault: 'private' })]}
+        members={members}
+      />,
+    );
+    expect(visibility().value).toBe('private');
+    expect(
+      screen.queryByRole('group', { name: 'People who can view new captured events' }),
+    ).toBeNull();
+  });
+
   it('shows provider budget cooldowns without offering retry sync', () => {
     render(
       <ConnectedIntegrations

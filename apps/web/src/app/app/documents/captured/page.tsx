@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { CapturedFilesList } from '@/components/captured-files/captured-files-list';
+import { DocumentsViewNav } from '@/components/documents/documents-view-nav';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { requirePageScope } from '@/lib/action-scope';
@@ -16,12 +17,6 @@ export const metadata: Metadata = {
   title: 'Captured files',
   description: 'Review captured source files before promotion.',
 };
-
-const documentsAction = (
-  <Button asChild variant="outline">
-    <Link href="/app/documents">Documents</Link>
-  </Button>
-);
 
 export default async function CapturedFilesPage({
   searchParams,
@@ -57,22 +52,20 @@ export default async function CapturedFilesPage({
   const ownerMap = new Map(ownerRows.map((owner) => [owner.id, owner] as const));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         variant="collection"
         title="Captured files"
         subtitle="Review source attachments, then promote the files your team should keep in Documents."
         trailing={
-          <div className="flex flex-wrap gap-2">
-            {role === 'owner' ? (
-              <Button variant="outline" asChild>
-                <Link href="/app/team/ocr">OCR budget</Link>
-              </Button>
-            ) : null}
-            {documentsAction}
-          </div>
+          role === 'owner' ? (
+            <Button variant="outline" asChild>
+              <Link href="/app/team/ocr">OCR budget</Link>
+            </Button>
+          ) : null
         }
       />
+      <DocumentsViewNav active="captured" />
       <CapturedFilesList
         key={JSON.stringify(filters)}
         filters={filters}

@@ -36,9 +36,7 @@ export function useTaskCategoryPolling(
     setPollWindow({ key, startedAt: Date.now() });
   }
 
-  const enabled =
-    uniqueIds.length > 0 &&
-    (typeof document === 'undefined' || document.body.dataset.taskCategoriesEnabled !== 'false');
+  const enabled = uniqueIds.length > 0;
 
   const chunks = Array.from(
     { length: Math.ceil(uniqueIds.length / TASK_CATEGORY_POLL_CHUNK_SIZE) },

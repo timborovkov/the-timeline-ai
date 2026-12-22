@@ -1,31 +1,11 @@
 import { eventSource } from '@timeline/db';
 import { expect, vi } from '@timeline/test-support';
-import { afterEach, beforeEach, describe, it } from 'bun:test';
+import { describe, it } from 'bun:test';
 
 import { instrumentAgentTools } from '#src/agent/observability.js';
 import { buildAgentTools, userApprovalForTools } from '#src/agent/tools.js';
-import { resetEnvForTests } from '#src/env.js';
 import type { TaskCategoryBatchItem } from '#src/task-categories/classifier.js';
 import { type TeamScope } from '#src/team-scope.js';
-
-const ORIGINAL_TASK_CATEGORY_CLASSIFICATION_ENABLED =
-  process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED;
-
-beforeEach(() => {
-  delete process.env.TASK_CATEGORY_DISABLED;
-  process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED = 'false';
-  resetEnvForTests();
-});
-
-afterEach(() => {
-  if (ORIGINAL_TASK_CATEGORY_CLASSIFICATION_ENABLED === undefined) {
-    delete process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED;
-  } else {
-    process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED =
-      ORIGINAL_TASK_CATEGORY_CLASSIFICATION_ENABLED;
-  }
-  resetEnvForTests();
-});
 
 /**
  * Team-isolation tests for the agent tools. These verify by construction
@@ -513,6 +493,11 @@ describe('buildAgentTools — team isolation', () => {
     scope.suggestions.createOrMergeSuggestionBundle.mockResolvedValue({ id: 'suggestion-1' });
     const tools = buildAgentTools(scope as unknown as TeamScope, {
       toolMode: 'proposal_only',
+      classifyTaskCategory: vi.fn().mockResolvedValue({
+        category: 'operations',
+        confidence: 0.9,
+        model: 'task-category-test',
+      }),
       proposalOrigin: {
         surface: 'mcp',
         actorKind: 'team_agent',
@@ -2799,7 +2784,17 @@ describe('buildAgentTools — team isolation', () => {
   it('suggest_object_memory preserves task priority and stage fields', async () => {
     const scope = makeFakeScope();
     scope.suggestions.createOrMergeSuggestionBundle.mockResolvedValue({ id: 'suggestion-1' });
-    const tools = buildAgentTools(scope as unknown as TeamScope);
+    const tools = buildAgentTools(scope as unknown as TeamScope, {
+      classifyTaskCategories: (items: readonly TaskCategoryBatchItem[]) =>
+        Promise.resolve(
+          items.map((item) => ({
+            key: item.key,
+            category: 'sales' as const,
+            confidence: 0.9,
+            model: 'task-category-batch-test',
+          })),
+        ),
+    });
     const exec = tools.suggest_object_memory?.execute as (
       input: unknown,
       opts: unknown,
@@ -2875,7 +2870,6 @@ describe('buildAgentTools — team isolation', () => {
     );
     const tools = buildAgentTools(scope as unknown as TeamScope, {
       classifyTaskCategories,
-      taskCategoryClassificationEnabled: true,
     });
     const exec = tools.suggest_object_memory?.execute as (
       input: unknown,
@@ -2923,7 +2917,6 @@ describe('buildAgentTools — team isolation', () => {
     });
     const tools = buildAgentTools(scope as unknown as TeamScope, {
       classifyTaskCategory,
-      taskCategoryClassificationEnabled: true,
     });
     const exec = tools.suggest_task?.execute as (input: unknown, opts: unknown) => Promise<unknown>;
 
@@ -2983,7 +2976,6 @@ describe('buildAgentTools — team isolation', () => {
     });
     const tools = buildAgentTools(scope as unknown as TeamScope, {
       classifyTaskCategory,
-      taskCategoryClassificationEnabled: true,
     });
     const exec = tools.suggest_task?.execute as (input: unknown, opts: unknown) => Promise<unknown>;
 
@@ -3019,7 +3011,6 @@ describe('buildAgentTools — team isolation', () => {
     });
     const tools = buildAgentTools(scope as unknown as TeamScope, {
       classifyTaskCategory,
-      taskCategoryClassificationEnabled: true,
     });
     const exec = tools.suggest_task?.execute as (input: unknown, opts: unknown) => Promise<unknown>;
 
@@ -3058,7 +3049,6 @@ describe('buildAgentTools — team isolation', () => {
         confidence: 0.91,
         model: 'task-category-test',
       }),
-      taskCategoryClassificationEnabled: true,
     });
     const exec = tools.suggest_task?.execute as (input: unknown, opts: unknown) => Promise<unknown>;
 

@@ -102,6 +102,27 @@ export function createChatTurnScope(db: Db, scope: TeamScopeCore) {
         return revision(await latest(tx, sessionId));
       });
     },
+    /** The newest chat-memory summary saved on one of the caller's own session turns, unvalidated. */
+    async latestChatMemorySummary(sessionId: string): Promise<unknown> {
+      await scope.requireMembership();
+      const [row] = await db
+        .select({ summary: sql<unknown>`${chatMessages.content}->'memory_summary'` })
+        .from(chatMessages)
+        .innerJoin(chatSessions, eq(chatSessions.id, chatMessages.sessionId))
+        .where(
+          and(
+            eq(chatMessages.sessionId, sessionId),
+            eq(chatMessages.teamId, scope.teamId),
+            eq(chatSessions.teamId, scope.teamId),
+            eq(chatSessions.createdBy, scope.userId),
+            isNull(chatSessions.archivedAt),
+            sql`${chatMessages.content} ? 'memory_summary'`,
+          ),
+        )
+        .orderBy(desc(chatMessages.sequence))
+        .limit(1);
+      return row?.summary ?? null;
+    },
     async persistChatTurn(sessionId: string, input: ChatTurnInput): Promise<'saved' | 'conflict'> {
       await scope.requireMembership();
       return db.transaction(async (tx) => {

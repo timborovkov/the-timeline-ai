@@ -110,7 +110,7 @@ interface BoardResult {
 }
 const reason = 'User explicitly requested this change.';
 function toolsFor(scope: TeamScope) {
-  return buildAgentTools(scope, { taskCategoryClassificationEnabled: false });
+  return buildAgentTools(scope);
 }
 
 // Real scoped SQL workflows: tools must create usable workspace state and reject stale/foreign edits.

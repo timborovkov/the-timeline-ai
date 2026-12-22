@@ -67,6 +67,21 @@ describe('job recovery scope', () => {
     expect(items[0]?.label).not.toContain('transcribe');
   });
 
+  it('treats empty captured text as untranscribed audio', async () => {
+    await seedRawEventFailure(pg, RAW_ID, TEAM_ID, ADMIN_ID, 'team');
+    await seedRawEventFailure(pg, ZERO_FACT_RAW_ID, TEAM_ID, ADMIN_ID, 'team');
+    await pg.exec(`
+      UPDATE raw_events SET content_text = '' WHERE id = '${RAW_ID}';
+      UPDATE raw_events SET content_text = 'transcribed words' WHERE id = '${ZERO_FACT_RAW_ID}';
+    `);
+
+    const items = await scopeFor(ADMIN_ID, 'admin').listRecoverableJobs();
+
+    expect(
+      items.filter((item) => item.kind === 'transcription').map((item) => item.artifactId),
+    ).toEqual([RAW_ID]);
+  });
+
   it('hides jobs older than 7 days from the default attention list', async () => {
     await seedRawEventFailure(pg, RAW_ID, TEAM_ID, ADMIN_ID, 'team');
     await seedOldStuckExtraction(pg, ZERO_FACT_RAW_ID);

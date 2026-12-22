@@ -34,6 +34,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 
 import { applyDbMigrations } from '#src/test/pglite.js';
 import { processExtractJob } from '#src/workers/extract.js';
+import { suggestionDeps } from '#src/workers/suggestions/deps.js';
 import { processSuggestionJob } from '#src/workers/suggestions.js';
 
 if (process.env.WEBSITE_SCAN_LIVE_ENV_FILE) loadEnvFile(process.env.WEBSITE_SCAN_LIVE_ENV_FILE);
@@ -164,7 +165,7 @@ live('real website scan E2E', () => {
               enqueueObjectSummaryRefresh: () => Promise.resolve(),
               enqueueSuggestionJob: async (job) => {
                 await runWorkerBilling(db, teamId, 'suggestions', () =>
-                  processSuggestionJob({ db }, job, { getEnv }),
+                  processSuggestionJob(suggestionDeps(db, { getEnv }), job),
                 );
                 return { enqueued: true, jobId: null };
               },

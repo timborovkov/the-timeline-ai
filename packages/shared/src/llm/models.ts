@@ -126,9 +126,15 @@ export function timelineModelEntries(): readonly [TimelineModelRole, TimelineMod
   return Object.entries(TIMELINE_MODELS) as [TimelineModelRole, TimelineModelConfig][];
 }
 
+/**
+ * Chat history budgets are absolute token counts, not fractions of the agent model's context
+ * window. Every turn resends the history, so cost grows with it, and a long unfocused transcript
+ * degrades answers well before a large window fills. Past `triggerTokens` the older turns are
+ * summarized and the most recent `keepRecentTokens` stay verbatim.
+ */
 export const DEFAULT_CHAT_MEMORY = {
-  triggerFraction: 0.8,
-  keepFraction: 0.3,
+  triggerTokens: 60_000,
+  keepRecentTokens: 20_000,
   maxRequestMessages: 500,
   summaryMaxOutputTokens: 1200,
 } as const;
@@ -158,6 +164,14 @@ export function inputTokenBudgetFor(
 
 export function truncateTextToTokenBudget(text: string, maxTokens: number): string {
   if (estimateTextTokens(text) <= maxTokens) return text;
-  const maxChars = Math.max(1, maxTokens * 4);
+  return cutText(text, Math.max(1, maxTokens * 4));
+}
+
+/** Caps prompt text at `maxChars`, marking a cut with an ellipsis. */
+export function truncateText(text: string, maxChars: number): string {
+  return text.length <= maxChars ? text : cutText(text, maxChars);
+}
+
+function cutText(text: string, maxChars: number): string {
   return `${text.slice(0, Math.max(1, maxChars - 1))}…`;
 }

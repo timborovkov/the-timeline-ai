@@ -85,7 +85,7 @@ it('rejects duplicate input IDs before inference and duplicate/missing output ID
   expect(called).toBe(false);
   await expect(
     classifyTaskCategories(items, { chatStructured: duplicate as never }),
-  ).rejects.toThrow('duplicate');
+  ).rejects.toThrow('omitted 1 of 2');
   await expect(
     classifyTaskCategories(items, {
       chatStructured: (() =>

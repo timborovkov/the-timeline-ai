@@ -182,6 +182,11 @@ export const documentVersions = pgTable(
     processingError: text('processing_error'),
     extractionModelVersion: text('extraction_model_version'),
     embeddingModelVersion: text('embedding_model_version'),
+    // Model-written description of this version's extracted text. Derived, so it
+    // is replaced when the version is re-extracted; never a source of evidence.
+    summary: text('summary'),
+    summaryModel: text('summary_model'),
+    summaryGeneratedAt: timestamp('summary_generated_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

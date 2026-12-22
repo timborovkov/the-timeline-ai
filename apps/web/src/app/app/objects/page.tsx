@@ -1,5 +1,4 @@
 import { users } from '@timeline/db';
-import { getEnv } from '@timeline/shared/env';
 import { inArray } from 'drizzle-orm';
 import { Plus, Shapes } from 'lucide-react';
 import type { Metadata } from 'next';
@@ -7,6 +6,7 @@ import Link from 'next/link';
 import { z } from 'zod';
 
 import { EmptyState } from '@/components/empty-state';
+import { PendingRegion } from '@/components/navigation-pending';
 import { ObjectCleanupList } from '@/components/objects/object-cleanup-list';
 import { ObjectCleanupSuggestions } from '@/components/objects/object-cleanup-suggestions';
 import { ObjectIndexPeek } from '@/components/objects/object-index-peek';
@@ -130,7 +130,7 @@ export default async function ObjectsIndexPage({
       ) : null}
 
       <ObjectListViewport>
-        <div className="min-w-0">
+        <PendingRegion className="min-w-0">
           <div className="min-w-0">
             {rows.length === 0 ? (
               <ObjectsEmptyState activeFilters={activeFilters} />
@@ -155,7 +155,6 @@ export default async function ObjectsIndexPage({
                 detail={selectedObjectDetail}
                 pinned={selectedObjectPinned}
                 userId={userId}
-                taskCategoriesEnabled={getEnv().TASK_CATEGORY_UI_ENABLED}
                 members={memberOptions}
                 projects={projects.map((project) => ({
                   id: project.id,
@@ -167,7 +166,7 @@ export default async function ObjectsIndexPage({
               />
             </div>
           ) : null}
-        </div>
+        </PendingRegion>
       </ObjectListViewport>
     </div>
   );
@@ -213,9 +212,7 @@ async function loadObjectsIndexPage({
   const calendarSettings = await scope.calendar.getCalendarSettings();
   const filterTime = { now, timezone: calendarSettings.defaultTimezone };
   const params = await searchParams;
-  const filters = parseWorkFilters(params, {
-    taskCategoriesEnabled: getEnv().TASK_CATEGORY_UI_ENABLED,
-  });
+  const filters = parseWorkFilters(params);
   const categoryKeys = taskCategoryFilterKeys(filters);
   const categoryFilterBaseline =
     categoryKeys.length > 0

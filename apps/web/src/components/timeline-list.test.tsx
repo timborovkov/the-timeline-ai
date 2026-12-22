@@ -917,7 +917,7 @@ describe('TimelineList evidence-owned actions', () => {
   });
 
   it.each(['moments', 'events'] as const)(
-    'confirms removal, retains retryable failures, then closes and refreshes in %s mode',
+    'confirms removal, retains retryable failures, then closes in %s mode',
     async (mode) => {
       const user = userEvent.setup();
       const event = timelineEvent({
@@ -979,7 +979,7 @@ describe('TimelineList evidence-owned actions', () => {
       await user.click(screen.getByRole('button', { name: 'Remove evidence' }));
       await waitFor(() => {
         expect(fakes.hideInspector).toHaveBeenCalledTimes(1);
-        expect(fakes.refresh).toHaveBeenCalledTimes(1);
+        expect(fakes.refresh).not.toHaveBeenCalled();
         expect(fakes.notifyAction).toHaveBeenCalledWith(
           expect.objectContaining({
             success: 'Evidence removed',

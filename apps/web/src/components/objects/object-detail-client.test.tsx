@@ -184,7 +184,7 @@ await vi.mock(
 );
 
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
-const { cleanup, render, screen, waitFor } = await import('@testing-library/react');
+const { act, cleanup, render, screen, waitFor } = await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
 const { createElement } = await import('react');
 const { renderToStaticMarkup } = await import('react-dom/server');
@@ -487,20 +487,6 @@ describe('ObjectDetailClient', () => {
     expect(html).toContain('Design');
     expect(html).toContain('Engineering');
     expect(html).not.toContain('updated details');
-  });
-
-  it('does not render the task category field while the category UI is disabled', () => {
-    render(
-      objectDetailElement({
-        detail,
-        userId: 'user-1',
-        suggestions: [],
-        taskCategoriesEnabled: false,
-      }),
-    );
-
-    expect(screen.queryByText('Category')).toBeNull();
-    expect(screen.queryByRole('combobox', { name: 'Task category' })).toBeNull();
   });
 
   it('does not render project or category controls for an archived task', () => {
@@ -1314,7 +1300,6 @@ describe('ObjectDetailClient', () => {
         entityId: detail.id,
       });
     });
-    expect(fakes.refresh).toHaveBeenCalled();
   });
 
   it('edits the object name and aliases from the fields panel', async () => {
@@ -1355,7 +1340,6 @@ describe('ObjectDetailClient', () => {
     await waitFor(() => {
       expect(objectActions.repairObjectMemoryAction).toHaveBeenCalledWith({ id: detail.id });
     });
-    expect(fakes.refresh).toHaveBeenCalled();
   });
 
   it('disables memory repair for archived objects', async () => {
@@ -1841,6 +1825,97 @@ describe('ObjectDetailClient', () => {
 
     expect(screen.getAllByText('Clover website redesign').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Unlink' })).toBeNull();
+  });
+
+  it('shows a status change immediately and rolls it back when the save fails', async () => {
+    const user = userEvent.setup();
+    let resolveUpdate: (value: { error: string }) => void = () => undefined;
+    vi.mocked(objectActions.updateObjectAction).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveUpdate = resolve;
+      }),
+    );
+    render(objectDetailElement({ detail, userId: 'user-1', suggestions: [] }));
+
+    const statusControl = screen.getByRole('button', { name: 'Status for Send proposal' });
+    expect(statusControl.textContent).toContain('To do');
+    await user.click(statusControl);
+    await user.selectOptions(screen.getByLabelText('Status'), 'doing');
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Status for Send proposal' }).textContent,
+      ).toContain('In progress');
+    });
+    expect(objectActions.updateObjectAction).toHaveBeenCalledWith({
+      id: detail.id,
+      status: 'doing',
+    });
+
+    act(() => {
+      resolveUpdate({ error: 'Status is locked' });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'Status for Send proposal' }).textContent,
+      ).toContain('To do');
+    });
+  });
+
+  it('keeps a saved status without asking the router for a second render', async () => {
+    const user = userEvent.setup();
+    render(objectDetailElement({ detail, userId: 'user-1', suggestions: [] }));
+
+    await user.click(screen.getByRole('button', { name: 'Status for Send proposal' }));
+    await user.selectOptions(screen.getByLabelText('Status'), 'doing');
+
+    await waitFor(() => {
+      expect(objectActions.updateObjectAction).toHaveBeenCalledWith({
+        id: detail.id,
+        status: 'doing',
+      });
+    });
+    expect(screen.getByRole('button', { name: 'Status for Send proposal' }).textContent).toContain(
+      'In progress',
+    );
+    // updateObjectAction revalidates, so its response already carries the re-render.
+    expect(fakes.refresh).not.toHaveBeenCalled();
+  });
+
+  it('shows a new comment immediately and restores the draft when posting fails', async () => {
+    const user = userEvent.setup();
+    let resolveCreate: (value: { error: string }) => void = () => undefined;
+    vi.mocked(objectActions.createNoteAction).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveCreate = resolve;
+      }),
+    );
+    render(objectDetailElement({ detail, userId: 'user-1', suggestions: [] }));
+
+    const composer = screen.getByLabelText('New comment');
+    await user.type(composer, 'Customer asked for a revised quote');
+    await user.click(screen.getByRole('button', { name: 'Comment' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Customer asked for a revised quote')).toBeTruthy();
+    });
+    expect(screen.getByLabelText<HTMLTextAreaElement>('New comment').value).toBe('');
+
+    act(() => {
+      resolveCreate({ error: 'Comment could not be saved' });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText<HTMLTextAreaElement>('New comment').value).toBe(
+        'Customer asked for a revised quote',
+      );
+    });
+    expect(
+      screen
+        .queryAllByText('Customer asked for a revised quote')
+        .filter((element) => element.tagName !== 'TEXTAREA'),
+    ).toHaveLength(0);
   });
 
   it('applies refreshed server detail props without requiring updatedAt to change', async () => {

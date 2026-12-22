@@ -195,7 +195,7 @@ first-party URLs and retain the original destinations of external citations. Run
 from the deployed revision once the web release is healthy.
 
 Request-time values that can differ from the Docker build (`SUPPORT_EMAIL`,
-`TURNSTILE_SITE_KEY`, `TASK_CATEGORY_UI_ENABLED`, production Turnstile gating)
+`TURNSTILE_SITE_KEY`, production Turnstile gating)
 are not read during prerender. Public pages load them from
 `GET /api/public/runtime`. A failed client fetch is not cached; the store
 retries on window focus, pageshow, and client navigation. JSON-LD Organization

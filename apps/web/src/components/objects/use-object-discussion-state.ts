@@ -1,7 +1,6 @@
 'use client';
 
 import type * as objects from '@timeline/shared/objects/types';
-import { useRouter } from 'next/navigation';
 import { useReducer, useTransition } from 'react';
 
 import { createNoteAction, deleteNoteAction, updateNoteAction } from '@/app/actions/objects';
@@ -27,7 +26,6 @@ export function useObjectDiscussionState(input: {
   entityId: string;
   notes: objects.ObjectDetail['notes'];
 }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [ui, dispatchUi] = useReducer(discussionUiReducer, {
     noteBody: '',
@@ -48,7 +46,6 @@ export function useObjectDiscussionState(input: {
       });
       if (!result.error) {
         dispatchUi({ noteBody: '' });
-        router.refresh();
       }
     });
   }
@@ -68,21 +65,19 @@ export function useObjectDiscussionState(input: {
       });
       if (!result.error) {
         dispatchUi({ editingNoteId: null, editingBody: '' });
-        router.refresh();
       }
     });
   }
 
   function deleteNote(noteId: string): void {
     startTransition(async () => {
-      const result = await notifyAction({
+      await notifyAction({
         id: `object:${input.entityId}:note:${noteId}:delete`,
         loading: 'Deleting comment…',
         success: 'Comment deleted',
         error: 'Couldn’t delete comment',
         run: () => deleteNoteAction({ noteId, entityId: input.entityId }),
       });
-      if (!result.error) router.refresh();
     });
   }
 

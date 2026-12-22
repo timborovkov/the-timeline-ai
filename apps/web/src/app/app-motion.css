@@ -180,3 +180,34 @@
     animation: none;
   }
 }
+
+/*
+ * Same-route navigations (query-string tabs, filters, sort, pagination) keep
+ * the old screen until the server responds. The clicked link confirms at once;
+ * results dim only when the response is slow enough to notice.
+ */
+.param-link:has(> [data-link-pending]) {
+  color: var(--color-fg);
+  cursor: progress;
+  animation: link-pending 900ms ease-in-out 150ms infinite alternate;
+}
+@keyframes link-pending {
+  to {
+    opacity: 0.55;
+  }
+}
+.navigation-pending-region {
+  transition: opacity var(--motion-feedback) ease-out;
+}
+.navigation-pending-region[data-navigation-pending] {
+  opacity: 0.6;
+  transition-delay: 150ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .param-link:has(> [data-link-pending]) {
+    animation: none;
+  }
+  .navigation-pending-region {
+    transition-duration: 0ms;
+  }
+}

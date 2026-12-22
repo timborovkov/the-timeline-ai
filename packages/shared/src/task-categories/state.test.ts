@@ -32,12 +32,8 @@ const {
 } = await import('@timeline/db');
 const { and, asc, eq } = await import('drizzle-orm');
 const { drizzle } = await import('drizzle-orm/pglite');
-const { resetEnvForTests } = await import('#src/env.js');
 const { TIMELINE_MODELS } = await import('#src/llm/models.js');
 const queue = await import('#src/queue/queues.js');
-const { buildTaskCategoryPacket, taskCategoryInputHash } =
-  await import('#src/task-categories/classifier.js');
-const { TASK_CATEGORY_TAXONOMY_VERSION } = await import('#src/task-categories/types.js');
 const { withTeam } = await import('#src/team-scope.js');
 
 const { createResettablePGliteTestDb } = await import('#src/test/pglite.js');
@@ -46,7 +42,6 @@ const TEAM_A = '11111111-1111-1111-1111-111111111111';
 const TEAM_B = '22222222-2222-4222-8222-222222222222';
 const USER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const USER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-const ORIGINAL_ENV = { ...process.env };
 
 let testDb: ResettablePGliteTestDb;
 let db: Db;
@@ -70,17 +65,10 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED = 'true';
-  process.env.TASK_CATEGORY_AUTO_ENQUEUE_ENABLED = 'true';
-  process.env.TASK_CATEGORY_BACKFILL_ENABLED = 'true';
-  process.env.TASK_CATEGORY_WORKER_ENABLED = 'true';
-  resetEnvForTests();
   await testDb.reset();
 });
 
 afterAll(async () => {
-  process.env = { ...ORIGINAL_ENV };
-  resetEnvForTests();
   await testDb.close();
 });
 
@@ -134,65 +122,6 @@ describe('task category and primary project state', () => {
       itemFilter: { object: { taskCategoryNull: true } },
     });
     expect(filteredBoard?.items.map((item) => item.entityId)).toEqual([task.id]);
-  });
-
-  it('leaves tasks created while automatic enqueue is disabled eligible for guarded backfill', async () => {
-    process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED = 'false';
-    process.env.TASK_CATEGORY_AUTO_ENQUEUE_ENABLED = 'false';
-    resetEnvForTests();
-    vi.mocked(queue.enqueueTaskCategoryJob).mockClear();
-    const scope = withTeam(db, TEAM_A, USER_A).objects;
-
-    const task = await scope.createObject({
-      type: 'task',
-      canonicalName: 'Categorize after rollout approval',
-      actor: { kind: 'user', userId: USER_A },
-    });
-
-    expect(task).toMatchObject({
-      taskCategoryMode: 'automatic',
-      taskCategoryStatus: null,
-      taskCategoryUpdatedAt: null,
-    });
-    await expect(
-      scope.listObjects({ type: 'task', taskCategoryBackfillEligible: true }),
-    ).resolves.toEqual([expect.objectContaining({ id: task.id })]);
-    expect(queue.enqueueTaskCategoryJob).not.toHaveBeenCalled();
-  });
-
-  it('does not apply a proposal-time classification while the classification kill switch is off', async () => {
-    process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED = 'false';
-    resetEnvForTests();
-    const title = 'Prepare homepage wireframes';
-    const packet = buildTaskCategoryPacket({ title });
-    const scope = withTeam(db, TEAM_A, USER_A).objects;
-
-    const task = await scope.createObject({
-      type: 'task',
-      canonicalName: title,
-      precomputedTaskCategory: {
-        category: 'design',
-        confidence: 0.98,
-        model: TIMELINE_MODELS.taskCategorization.id,
-        inputHash: taskCategoryInputHash(packet, TIMELINE_MODELS.taskCategorization.id),
-        taxonomyVersion: TASK_CATEGORY_TAXONOMY_VERSION,
-      },
-      actor: { kind: 'agent', userId: null },
-    });
-
-    expect(task).toMatchObject({
-      taskCategory: null,
-      taskCategoryMode: 'automatic',
-      taskCategorySource: null,
-      taskCategoryStatus: null,
-    });
-    await expect(
-      db
-        .select()
-        .from(taskCategoryAssignments)
-        .where(eq(taskCategoryAssignments.entityId, task.id)),
-    ).resolves.toHaveLength(0);
-    expect(queue.enqueueTaskCategoryJob).not.toHaveBeenCalled();
   });
 
   it('reports pending and changed category state across filtered object and board result sets', async () => {
@@ -617,29 +546,6 @@ describe('task category and primary project state', () => {
     ]);
   });
 
-  it('preserves a manual category when automatic classification is unavailable', async () => {
-    const scope = withTeam(db, TEAM_A, USER_A).objects;
-    const task = await scope.createObject({
-      type: 'task',
-      canonicalName: 'Keep the manual category',
-      actor: { kind: 'user', userId: USER_A },
-    });
-    await scope.setTaskCategory(task.id, 'design', { kind: 'user', userId: USER_A });
-    process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED = 'false';
-    resetEnvForTests();
-
-    await expect(
-      scope.resetTaskCategoryToAutomatic(task.id, { kind: 'user', userId: USER_A }),
-    ).rejects.toThrow('Automatic task categorization is unavailable');
-    await expect(scope.listObjects({ id: task.id })).resolves.toEqual([
-      expect.objectContaining({
-        taskCategory: 'design',
-        taskCategoryMode: 'manual',
-        taskCategoryStatus: 'ready',
-      }),
-    ]);
-  });
-
   it('undoes a manual correction by restoring the prior value and authority without deleting history', async () => {
     const scope = withTeam(db, TEAM_A, USER_A).objects;
     const task = await scope.createObject({
@@ -764,35 +670,6 @@ describe('task category and primary project state', () => {
       inputHash: classification?.inputHash,
       trigger: 'retry',
     });
-  });
-
-  it('preserves a manual category when undo cannot restore pending automation', async () => {
-    const scope = withTeam(db, TEAM_A, USER_A).objects;
-    const task = await scope.createObject({
-      type: 'task',
-      canonicalName: 'Classify this when automation returns',
-      actor: { kind: 'user', userId: USER_A },
-    });
-    const correction = await scope.setTaskCategory(task.id, 'product', {
-      kind: 'user',
-      userId: USER_A,
-    });
-    process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED = 'false';
-    resetEnvForTests();
-
-    await expect(
-      scope.undoTaskCategoryChange(task.id, correction.changeId, {
-        kind: 'user',
-        userId: USER_A,
-      }),
-    ).rejects.toThrow('Automatic task categorization is unavailable');
-    await expect(scope.listObjects({ id: task.id })).resolves.toEqual([
-      expect.objectContaining({
-        taskCategory: 'product',
-        taskCategoryMode: 'manual',
-        taskCategoryStatus: 'ready',
-      }),
-    ]);
   });
 
   it('restores failed automatic state when an explicit retry cannot reach the queue', async () => {
@@ -1398,38 +1275,6 @@ describe('task category and primary project state', () => {
       taskCategoryMode: null,
       taskCategoryStatus: null,
     });
-  });
-
-  it('leaves a task promoted while automatic categorization is disabled eligible for backfill', async () => {
-    process.env.TASK_CATEGORY_CLASSIFICATION_ENABLED = 'false';
-    process.env.TASK_CATEGORY_AUTO_ENQUEUE_ENABLED = 'false';
-    resetEnvForTests();
-    const scope = withTeam(db, TEAM_A, USER_A).objects;
-    const object = await scope.createObject({
-      type: 'other',
-      canonicalName: 'Promote after category rollout',
-      actor: { kind: 'user', userId: USER_A },
-    });
-    vi.mocked(queue.enqueueTaskCategoryJob).mockClear();
-
-    const promoted = await scope.updateObject(
-      object.id,
-      { type: 'task' },
-      { kind: 'user', userId: USER_A },
-    );
-
-    expect(promoted.object).toMatchObject({
-      taskCategory: null,
-      taskCategoryMode: 'automatic',
-      taskCategoryStatus: null,
-      taskCategoryUpdatedAt: null,
-    });
-    const [persisted] = await db.select().from(entities).where(eq(entities.id, object.id));
-    expect(persisted?.taskCategoryRequestedInputHash).toBeNull();
-    await expect(
-      scope.listObjects({ type: 'task', taskCategoryBackfillEligible: true }),
-    ).resolves.toEqual([expect.objectContaining({ id: object.id })]);
-    expect(queue.enqueueTaskCategoryJob).not.toHaveBeenCalled();
   });
 
   it('restores a backfill candidate when the queue handoff fails', async () => {

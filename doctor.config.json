@@ -17,59 +17,8 @@
         ]
       },
       {
-        "files": [
-          "src/app/actions/auth.ts",
-          "src/app/actions/documents.ts",
-          "src/app/actions/events.ts",
-          "src/app/actions/invites.ts",
-          "src/app/actions/slack.ts",
-          "src/app/actions/teams.ts",
-          "src/app/api/slack/user-link/callback/route.ts"
-        ],
-        "rules": ["react-doctor/async-parallel", "react-doctor/server-sequential-independent-await"]
-      },
-      {
-        "files": ["src/app/actions/teams.ts", "src/app/api/cron/reconcile/reconcile-jobs.ts"],
-        "rules": ["react-doctor/async-await-in-loop"]
-      },
-      {
-        "files": [
-          "src/components/audio-recorder.tsx",
-          "src/components/boards/kanban-board.tsx",
-          "src/components/calendar/calendar-view.tsx",
-          "src/components/collections/infinite-scroll.tsx",
-          "src/components/objects/object-detail-client.tsx",
-          "src/components/turnstile-widget.tsx"
-        ],
-        "rules": ["react-doctor/exhaustive-deps"]
-      },
-      {
-        "files": ["src/components/search-bar.tsx"],
-        "rules": ["react-doctor/async-defer-await"]
-      },
-      {
         "files": ["src/hooks/use-paginated-queries.ts"],
         "rules": ["react-doctor/query-no-usequery-for-mutation"]
-      },
-      {
-        "files": [
-          "src/components/event-visibility-form.tsx",
-          "src/components/integrations/connected.tsx",
-          "src/components/visibility-default-settings.tsx"
-        ],
-        "rules": ["react-doctor/no-derived-useState"]
-      },
-      {
-        "files": ["src/components/inbox/notification-row.tsx"],
-        "rules": [
-          "react-doctor/no-derived-useState",
-          "react-doctor/no-derived-state",
-          "react-doctor/no-event-handler"
-        ]
-      },
-      {
-        "files": ["src/components/mobile-nav.tsx"],
-        "rules": ["react-doctor/no-derived-state-effect"]
       },
       {
         "files": ["src/components/theme-toggle.tsx"],
@@ -96,53 +45,12 @@
         "rules": ["react-doctor/url-prefilled-privileged-action"]
       },
       {
-        "files": [
-          "src/app/app/boards/page.tsx",
-          "src/app/app/meetings/page.tsx",
-          "src/app/app/objects/page.tsx",
-          "src/app/app/timeline/page.tsx",
-          "src/app/app/work/page.tsx",
-          "src/app/app/team/reconciliation/clusters/[id]/page.tsx",
-          "src/app/app/team/reconciliation/page.tsx",
-          "src/components/approvals/approvals-client.tsx",
-          "src/components/boards/curated-board-views.tsx",
-          "src/components/boards/curated-kanban-board.tsx",
-          "src/components/calendar/calendar-view.tsx",
-          "src/components/captured-files/captured-files-list.tsx",
-          "src/components/chat/session-sidebar.tsx",
-          "src/components/collections/virtual-list.tsx",
-          "src/components/documents/document-drive.tsx",
-          "src/components/documents/document-search.tsx",
-          "src/components/global-search-page.tsx",
-          "src/components/inbox/inbox-list.tsx",
-          "src/components/job-recovery/job-recovery-list.tsx",
-          "src/components/reconciliation/advanced-tools.tsx",
-          "src/components/meetings/meeting-captures-list.tsx",
-          "src/components/objects/object-cleanup-list.tsx",
-          "src/components/objects/object-cleanup-suggestions.tsx",
-          "src/components/objects/object-section-feed.tsx",
-          "src/components/reconciliation/cluster-output-row.tsx",
-          "src/components/pins/pinned-item-row.tsx",
-          "src/components/pins/pinned-workspace-manager.tsx",
-          "src/components/tasks/task-board.tsx",
-          "src/components/timeline-feed.tsx",
-          "src/components/timeline-list.tsx",
-          "src/components/work-filter-bar.tsx",
-          "src/components/work/work-queue-row.tsx"
-        ],
-        "rules": ["react-doctor/jsx-no-jsx-as-prop"]
-      },
-      {
         "files": ["src/components/job-recovery/job-recovery-list.tsx"],
         "rules": ["react-doctor/no-giant-component"]
       },
       {
         "files": ["src/components/meetings/meeting-captures-list.tsx"],
         "rules": ["react-doctor/only-export-components"]
-      },
-      {
-        "files": ["src/components/approvals/approvals-client.tsx"],
-        "rules": ["react-doctor/prefer-useReducer"]
       }
     ]
   }

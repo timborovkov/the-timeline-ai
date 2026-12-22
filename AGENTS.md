@@ -68,6 +68,20 @@ Track active maintainer work in its GitHub issue. External proposals use the con
 - Production vector copies, schema upgrades, deletion and snapshot cleanup follow their runbooks; never delete a volume or bypass a deployment inventory to repair startup.
 - Use `@/` for web source imports, `#src/` inside worker/shared/db packages, and exported `@timeline/*` subpaths across packages.
 
+## Performance
+
+Navigation inside the app should feel immediate. No check measures this, so each change has to hold the line itself.
+
+- The app shell renders on every navigation. Anything the layout or the auth proxy loads is paid on every click: keep it to small, indexed reads, load detail only on the page that shows it, and share a lookup within a request through React `cache()` instead of repeating it.
+- A query that reads rows in proportion to a workspace's history does not belong on the shell, Home or any list's first render. Aggregate or filter in SQL, and add the index in the same change.
+- A server action that revalidates already returns the re-rendered page. Do not follow it with `router.refresh()`; refresh only after a failure or after a route-handler fetch.
+- Show the result of a mutation at once with optimistic state and roll it back on failure. A control must not wait for the server to show what the person just chose.
+- Links that change only the query string, and rows in long lists, follow the prefetch and pending rules in [navigation-pending.tsx](apps/web/src/components/navigation-pending.tsx) and [design.md](design.md). A plain `Link` there prefetches the same dynamic route once per row.
+- Independent awaits run together. Sequential awaits need a reason the code states, such as ordering or a bounded load on a shared service.
+- A React Doctor override needs a reason that is still true. Remove an override when its finding is gone, and fix the finding rather than add one to reach 100.
+
+When a change touches the shell, the proxy, a list query or a mutation path, say in the pull request what it adds per request and how you checked it.
+
 ## Skills
 
 Repository workflows live in [.agents/skills](.agents/skills/README.md); the consumer plugin under `plugins/timeline` is separate. Read a skill and relevant references before using it. A skill listing is not proof that its tools, credentials or external services exist.

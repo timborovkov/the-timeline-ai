@@ -1,3 +1,6 @@
+import { fenceExternalText } from '#src/llm/external-content.js';
+import { truncateText } from '#src/llm/models.js';
+
 export interface PromptContextEvent {
   /** ISO timestamp of when the event occurred. */
   occurredAt: string;
@@ -41,24 +44,6 @@ Rules:
 const MAX_CONTEXT_CHARS = 4000;
 const MAX_PER_EVENT_CHARS = 800;
 
-function truncate(s: string, max: number): string {
-  if (s.length <= max) return s;
-  return `${s.slice(0, max - 1)}…`;
-}
-
-function fenceAttr(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-function fenceExternalContent(text: string, source: string, eventId: string): string {
-  const sanitized = text.replace(/<\/?external_content[^>]*>/gi, '[fence-removed]');
-  return `<external_content source="${fenceAttr(source)}" event_id="${fenceAttr(eventId)}">${sanitized}</external_content>`;
-}
-
 export function buildExtractionPrompt(input: BuildPromptInput): string {
   const lines: string[] = [];
   if (input.recent.length > 0) {
@@ -67,11 +52,10 @@ export function buildExtractionPrompt(input: BuildPromptInput): string {
     let budget = MAX_CONTEXT_CHARS;
     const entries: string[] = [];
     for (const ev of [...input.recent].reverse()) {
-      const text = fenceExternalContent(
-        truncate(ev.text, MAX_PER_EVENT_CHARS),
-        'raw-event-context',
-        ev.occurredAt,
-      );
+      const text = fenceExternalText(truncateText(ev.text, MAX_PER_EVENT_CHARS), {
+        source: 'raw-event-context',
+        eventId: ev.occurredAt,
+      });
       const entry = `- [${ev.occurredAt}] ${text}`;
       if (entry.length > budget) break;
       entries.push(entry);
@@ -82,11 +66,10 @@ export function buildExtractionPrompt(input: BuildPromptInput): string {
   }
   lines.push('# Current event (extract facts FROM this)');
   lines.push(
-    `[${input.current.occurredAt}] ${fenceExternalContent(
-      input.current.text,
-      'raw-event-current',
-      input.current.occurredAt,
-    )}`,
+    `[${input.current.occurredAt}] ${fenceExternalText(input.current.text, {
+      source: 'raw-event-current',
+      eventId: input.current.occurredAt,
+    })}`,
   );
   return lines.join('\n');
 }

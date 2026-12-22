@@ -361,7 +361,8 @@ export async function embed(input: EmbedInput, deps: EmbedDeps = {}): Promise<Em
       {
         operationClass: 'embedding',
         model: modelId,
-        stage: 'embed',
+        operationKey: 'embed',
+        stage: 'embedding.embed',
         reservedChargeCents: embeddingReservationCents([text], deps.maxRetries ?? 2),
         callMaterial: [modelId, text],
       },
@@ -405,7 +406,8 @@ export async function embedMany(
       {
         operationClass: 'embedding',
         model: modelId,
-        stage: 'embed_many',
+        operationKey: 'embed_many',
+        stage: 'embedding.embed',
         reservedChargeCents: embeddingReservationCents(texts, deps.maxRetries ?? 2),
         callMaterial: [modelId, String(texts.length), ...texts],
       },

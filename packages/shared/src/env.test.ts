@@ -477,46 +477,6 @@ describe('getEnv', () => {
     });
   });
 
-  it('enables task categories by default and keeps historical backfill off', () => {
-    setBaseEnv({
-      TASK_CATEGORY_DISABLED: undefined,
-      TASK_CATEGORY_CLASSIFICATION_ENABLED: undefined,
-      TASK_CATEGORY_AUTO_ENQUEUE_ENABLED: undefined,
-      TASK_CATEGORY_WORKER_ENABLED: undefined,
-      TASK_CATEGORY_BACKFILL_ENABLED: undefined,
-      TASK_CATEGORY_UI_ENABLED: undefined,
-    });
-
-    expect(getEnv()).toMatchObject({
-      TASK_CATEGORY_DISABLED: false,
-      TASK_CATEGORY_CLASSIFICATION_ENABLED: true,
-      TASK_CATEGORY_AUTO_ENQUEUE_ENABLED: true,
-      TASK_CATEGORY_WORKER_ENABLED: true,
-      TASK_CATEGORY_BACKFILL_ENABLED: false,
-      TASK_CATEGORY_UI_ENABLED: true,
-    });
-  });
-
-  it('forces every task category control off when the kill switch is set', () => {
-    setBaseEnv({
-      TASK_CATEGORY_DISABLED: 'true',
-      TASK_CATEGORY_CLASSIFICATION_ENABLED: 'true',
-      TASK_CATEGORY_AUTO_ENQUEUE_ENABLED: 'true',
-      TASK_CATEGORY_WORKER_ENABLED: 'true',
-      TASK_CATEGORY_BACKFILL_ENABLED: 'true',
-      TASK_CATEGORY_UI_ENABLED: 'true',
-    });
-
-    expect(getEnv()).toMatchObject({
-      TASK_CATEGORY_DISABLED: true,
-      TASK_CATEGORY_CLASSIFICATION_ENABLED: false,
-      TASK_CATEGORY_AUTO_ENQUEUE_ENABLED: false,
-      TASK_CATEGORY_WORKER_ENABLED: false,
-      TASK_CATEGORY_BACKFILL_ENABLED: false,
-      TASK_CATEGORY_UI_ENABLED: false,
-    });
-  });
-
   it('defaults Qdrant quantization to scalar int8 with search rescore', () => {
     setBaseEnv({
       QDRANT_COLLECTION: undefined,
@@ -557,22 +517,6 @@ describe('getEnv', () => {
   it('rejects Qdrant oversampling below 1', () => {
     setBaseEnv({ QDRANT_QUANTIZATION_OVERSAMPLING: '0.5' });
     expect(() => getEnv()).toThrow(/QDRANT_QUANTIZATION_OVERSAMPLING/);
-  });
-
-  it('keeps cross-source evidence disabled until an operator selects a rollout mode', () => {
-    setBaseEnv({ CROSS_SOURCE_EVIDENCE_MODE: undefined });
-    expect(getEnv().CROSS_SOURCE_EVIDENCE_MODE).toBe('off');
-
-    setBaseEnv({ CROSS_SOURCE_EVIDENCE_MODE: 'shadow' });
-    expect(getEnv().CROSS_SOURCE_EVIDENCE_MODE).toBe('shadow');
-
-    setBaseEnv({ CROSS_SOURCE_EVIDENCE_MODE: 'enforced' });
-    expect(getEnv().CROSS_SOURCE_EVIDENCE_MODE).toBe('enforced');
-  });
-
-  it('rejects unknown cross-source evidence rollout modes', () => {
-    setBaseEnv({ CROSS_SOURCE_EVIDENCE_MODE: 'enabled' });
-    expect(() => getEnv()).toThrow(/CROSS_SOURCE_EVIDENCE_MODE/);
   });
 
   it('requires a LangSmith API key when tracing is enabled', () => {
@@ -700,9 +644,6 @@ describe('getEnv', () => {
   it('rejects credential-thick secrets on production document-extract mode via process.env allowlist', () => {
     setExtractProductionEnv({ SECRETS_ENCRYPTION_KEY: 'not-for-extract' });
     expect(() => getEnv()).toThrow(/SECRETS_ENCRYPTION_KEY must not be set/);
-
-    setExtractProductionEnv({ TASK_CATEGORY_DISABLED: 'true' });
-    expect(() => getEnv()).toThrow(/TASK_CATEGORY_DISABLED must not be set/);
 
     setExtractProductionEnv({ CRON_SECRET: 'cron' });
     expect(() => getEnv()).toThrow(/CRON_SECRET must not be set/);
