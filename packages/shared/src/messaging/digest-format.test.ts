@@ -251,12 +251,6 @@ describe('formatDigestChatText', () => {
         payload,
         digestUrl: 'https://timeline.test/app',
       }),
-    ).toContain('Covering');
-    expect(
-      formatDigestChatText({
-        payload,
-        digestUrl: 'https://timeline.test/app',
-      }),
     ).toContain('• Pilot invites shipped.');
     expect(
       formatDigestChatText({
@@ -264,6 +258,20 @@ describe('formatDigestChatText', () => {
         digestUrl: 'https://timeline.test/app',
       }),
     ).toContain('Open digest: https://timeline.test/app');
+  });
+
+  it('caps the lists under the briefing', () => {
+    const [task] = payload.tasks;
+    if (!task) throw new Error('missing task fixture');
+    const text = formatDigestChatText({
+      payload: {
+        ...payload,
+        tasks: Array.from({ length: 8 }, (_, index) => ({ ...task, title: `Task ${index + 1}` })),
+      },
+      digestUrl: 'https://timeline.test/app',
+    });
+    expect(text).toContain('Task 3');
+    expect(text).not.toContain('Task 4');
   });
 
   it('truncates long chat digests before the dashboard link', () => {

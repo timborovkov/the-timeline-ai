@@ -95,17 +95,11 @@ function makeDb(selectMocks: unknown[]) {
   };
 }
 
-function makeDigestResult(
-  summary: string,
-  sections: { title: string; body?: string; items?: string[] }[] = [],
-) {
+function makeDigestResult(summary: string, sections: { title: string; items: string[] }[] = []) {
   return {
     object: {
       summary,
-      sections: sections.map((section) => ({
-        title: section.title,
-        body: section.body ?? section.items?.join(' ') ?? '',
-      })),
+      sections,
     },
     model: 'test-model',
   };
@@ -147,10 +141,53 @@ describe('digest map-reduce summarization', () => {
     expect(firstCall.instructions).toContain('banned');
     expect(firstCall.instructions).toContain('Status');
     expect(firstCall.instructions).not.toContain('Product status');
-    expect(firstCall.instructions).toContain('4-7 sentences');
     expect(result.payload.summary).toBe('Single batch summary.');
     expect(result.payload.eventCount).toBe(10);
     expect(result.payload.momentCount).toBe(10);
+  });
+
+  it('keeps the digest short when the model overshoots, without losing decisions, risks or follow-ups', async () => {
+    fakes.withTeam.mockReturnValue(makeScope([makeEventBrief(0)]));
+    fakes.chatStructured.mockResolvedValue(
+      makeDigestResult('The team shipped another part of the runtime. '.repeat(20), [
+        {
+          title: 'Highlights',
+          items: Array.from({ length: 10 }, (_, i) => `Highlight ${i} ${'detail '.repeat(60)}`),
+        },
+        { title: 'Status', items: ['The pilot is live.'] },
+        { title: 'Completed', items: ['The invite flow shipped.'] },
+        { title: 'In progress', items: ['The import is being tested.'] },
+        { title: 'Decisions', items: ['Launch moves to Monday.'] },
+        { title: 'Risks', items: ['Billing is still blocked.'] },
+        { title: 'Follow-ups', items: ['Someone must reply to the customer.'] },
+      ]),
+    );
+    const db = makeDb([
+      chainResult([{ dailyDigestEnabled: true, dailyDigestHour: 12, timezone: 'UTC' }]),
+      chainResult([]),
+      chainResult([{ name: 'Taylor', email: 'taylor@example.test' }]),
+      chainResult([]),
+    ]);
+
+    const { payload } = await generateDailyDigest({
+      db: db as never,
+      teamId: 'team-1',
+      userId: 'user-1',
+      windowStart: new Date('2026-06-13T11:00:00Z'),
+      windowEnd: new Date('2026-06-14T12:00:00Z'),
+      now: new Date('2026-06-14T12:05:00Z'),
+    });
+
+    const items = (payload.sections ?? []).flatMap((section) => section.items);
+    expect(items).toHaveLength(6);
+    expect(items).toEqual(
+      expect.arrayContaining([
+        'Launch moves to Monday.',
+        'Billing is still blocked.',
+        'Someone must reply to the customer.',
+      ]),
+    );
+    expect([payload.summary, ...items].join('\n').length).toBeLessThan(1500);
   });
 
   it('summarizes bundled moments instead of raw event rows', async () => {
@@ -241,7 +278,7 @@ describe('digest map-reduce summarization', () => {
     expect(result.payload.eventCount).toBe(120);
     expect(result.payload.sections).toHaveLength(2);
     expect(result.payload.sections?.[0]?.title).toBe('Highlights');
-    expect(result.payload.sections?.[0]?.body).toBe('A B');
+    expect(result.payload.sections?.[0]?.items).toEqual(['A', 'B']);
   });
 
   it('falls back to merged batch summaries when reduce fails', async () => {
@@ -277,7 +314,7 @@ describe('digest map-reduce summarization', () => {
     expect(result.payload.summary).toContain('Batch 1 summary.');
     expect(result.payload.summary).toContain('Batch 2 summary.');
     expect(result.payload.sections?.[0]?.title).toBe('Highlights');
-    expect(result.payload.sections?.[0]?.body).toBe('A B');
+    expect(result.payload.sections?.[0]?.items).toEqual(['A', 'B']);
   });
 
   it('returns fallback when all batches fail', async () => {
@@ -463,7 +500,7 @@ describe('digest map-reduce summarization', () => {
 
     expect(fakes.chatStructured).toHaveBeenCalledTimes(3);
     expect(result.payload.summary).toBe('Only batch 2 succeeded.');
-    expect(result.payload.sections?.[0]?.body).toBe('B');
+    expect(result.payload.sections?.[0]?.items).toEqual(['B']);
   });
 
   it('bypasses map-reduce when summarize injection is provided, even with many events', async () => {
@@ -530,13 +567,9 @@ describe('digest map-reduce summarization', () => {
     });
 
     expect(result.payload.sections).toEqual([
-      {
-        title: 'Highlights',
-        body: 'Shared highlight Shared highlight Unique highlight',
-        items: [],
-      },
-      { title: 'Completed', body: 'Done thing', items: [] },
-      { title: 'Risks', body: 'Risk A Risk B', items: [] },
+      { title: 'Highlights', items: ['Shared highlight', 'Unique highlight'] },
+      { title: 'Completed', items: ['Done thing'] },
+      { title: 'Risks', items: ['Risk A', 'Risk B'] },
     ]);
   });
 
@@ -619,7 +652,7 @@ describe('digest map-reduce summarization', () => {
       .mockResolvedValueOnce(makeDigestResult('Merged #412, #413, and #414.'))
       .mockResolvedValueOnce(
         makeDigestResult('The login timeout fix shipped after review.', [
-          { title: 'Highlights', body: 'The timeout bug is gone from the invite flow.' },
+          { title: 'Highlights', items: ['The timeout bug is gone from the invite flow.'] },
         ]),
       );
 
