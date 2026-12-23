@@ -190,6 +190,16 @@ const SUMMARIZE_BATCH_SIZE = 50;
 const DIGEST_MAX_ITEMS = 6;
 const DIGEST_MAX_SUMMARY_CHARS = 320;
 const DIGEST_MAX_ITEM_CHARS = 180;
+// Which sections keep their items first when the model returns too many.
+const DIGEST_KEEP_ORDER: DailyDigestSection['title'][] = [
+  'Risks',
+  'Decisions',
+  'Follow-ups',
+  'Highlights',
+  'Completed',
+  'Status',
+  'In progress',
+];
 const DIGEST_LENGTH_RULE = `The summary is one or two short sentences, at most 40 words, with the most important change first. Sections hold bullet items: one plain sentence each, at most 20 words, and at most ${DIGEST_MAX_ITEMS} items across all sections together.`;
 
 const SUMMARIZE_SYSTEM_PROMPT = [
@@ -205,7 +215,7 @@ const SUMMARIZE_SYSTEM_PROMPT = [
   'Use section titles only from: Highlights, Status, Completed, In progress, Decisions, Risks, Follow-ups.',
   'Use Status for where work currently stands across clients, workstreams, or teams — never call it product status.',
   'Use Completed for things finished in the digest window, and In progress for active work that is not done yet.',
-  'Task changes, new objects, and calendar context are supporting facts: summarize newly created or completed work, and treat repeating calendar series as one commitment.',
+  'Task changes, new objects, and calendar context are supporting facts: mention one only when it is among the most important points, and treat a repeating calendar series as one commitment.',
   'Omit sections that have no evidence. Do not invent facts. Never return an empty section.',
   'Return JSON.',
 ].join(' ');
@@ -237,7 +247,7 @@ function buildDigestPrompt(
         purpose:
           'Pick the few things a busy teammate must know about what happened since the previous digest.',
         include:
-          'only the most important of: outcomes, decisions, risks, follow-ups, work in flight. Tasks, objects and calendar events are already listed next to the digest, so mention one only when it matters to the story',
+          'only the most important of: outcomes, decisions, risks, follow-ups, work in flight. Mention a task, object or calendar event only when it is one of those',
         style:
           'plain English, short sentences, no cheerleading, no vague filler, no unsupported claims, no PR numbers, commit hashes, CI run IDs, ticket keys, or object UUIDs',
         structure: `${DIGEST_LENGTH_RULE} Use only the section titles Highlights, Status, Completed, In progress, Decisions, Risks, Follow-ups. Omit empty sections.`,
@@ -524,21 +534,24 @@ function cutAtWord(text: string, maxChars: number): string {
 /** Takes items one per section in turn, so a long Highlights list cannot push out Risks. */
 function limitDigestLength(text: DigestText): DigestText {
   const sections = digestContentSections(text);
-  const kept = sections.map(() => 0);
-  let remaining = DIGEST_MAX_ITEMS;
-  for (let row = 0; remaining > 0 && sections.some((s) => row < s.items.length); row += 1) {
-    for (const [index, section] of sections.entries()) {
-      if (remaining === 0) break;
-      if (row >= section.items.length) continue;
-      kept[index] = row + 1;
-      remaining -= 1;
-    }
-  }
+  const byPriority = [...sections].sort(
+    (a, b) => DIGEST_KEEP_ORDER.indexOf(a.title) - DIGEST_KEEP_ORDER.indexOf(b.title),
+  );
+  const longest = Math.max(0, ...sections.map((section) => section.items.length));
+  const kept = new Set(
+    Array.from({ length: longest }, (_, row) =>
+      byPriority.flatMap((section) =>
+        row < section.items.length ? [`${section.title}:${row}`] : [],
+      ),
+    )
+      .flat()
+      .slice(0, DIGEST_MAX_ITEMS),
+  );
   return {
     summary: cutAtWord(text.summary.replace(/\s+/g, ' ').trim(), DIGEST_MAX_SUMMARY_CHARS),
-    sections: sections.flatMap((section, index) => {
+    sections: sections.flatMap((section) => {
       const items = section.items
-        .slice(0, kept[index])
+        .filter((_, row) => kept.has(`${section.title}:${row}`))
         .map((item) => cutAtWord(item, DIGEST_MAX_ITEM_CHARS));
       return items.length > 0 ? [{ title: section.title, items }] : [];
     }),

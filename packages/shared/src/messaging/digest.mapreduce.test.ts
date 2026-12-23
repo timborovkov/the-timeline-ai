@@ -146,7 +146,7 @@ describe('digest map-reduce summarization', () => {
     expect(result.payload.momentCount).toBe(10);
   });
 
-  it('keeps the digest short when the model overshoots, without losing later sections', async () => {
+  it('keeps the digest short when the model overshoots, without losing decisions, risks or follow-ups', async () => {
     fakes.withTeam.mockReturnValue(makeScope([makeEventBrief(0)]));
     fakes.chatStructured.mockResolvedValue(
       makeDigestResult('The team shipped another part of the runtime. '.repeat(20), [
@@ -154,7 +154,12 @@ describe('digest map-reduce summarization', () => {
           title: 'Highlights',
           items: Array.from({ length: 10 }, (_, i) => `Highlight ${i} ${'detail '.repeat(60)}`),
         },
+        { title: 'Status', items: ['The pilot is live.'] },
+        { title: 'Completed', items: ['The invite flow shipped.'] },
+        { title: 'In progress', items: ['The import is being tested.'] },
+        { title: 'Decisions', items: ['Launch moves to Monday.'] },
         { title: 'Risks', items: ['Billing is still blocked.'] },
+        { title: 'Follow-ups', items: ['Someone must reply to the customer.'] },
       ]),
     );
     const db = makeDb([
@@ -175,7 +180,13 @@ describe('digest map-reduce summarization', () => {
 
     const items = (payload.sections ?? []).flatMap((section) => section.items);
     expect(items).toHaveLength(6);
-    expect(items).toContain('Billing is still blocked.');
+    expect(items).toEqual(
+      expect.arrayContaining([
+        'Launch moves to Monday.',
+        'Billing is still blocked.',
+        'Someone must reply to the customer.',
+      ]),
+    );
     expect([payload.summary, ...items].join('\n').length).toBeLessThan(1500);
   });
 
