@@ -382,6 +382,7 @@ function isoTimestamp(value: Date | string): string {
 }
 
 const CHAT_DIGEST_MAX_LENGTH = 3900;
+const CHAT_DIGEST_LIST_LIMIT = 3;
 
 export function formatDigestChatText(input: {
   payload: DailyDigestPayload;
@@ -391,13 +392,10 @@ export function formatDigestChatText(input: {
   const payload = input.payload;
   const timezone = payload.timezone;
   const date = formatDigestDate(payload.windowEnd, timezone);
-  const range = formatDigestWindowRange(payload.windowStart, payload.windowEnd, timezone);
   const sections = digestContentSections(payload);
   const summaryParagraphs = digestSummaryParagraphs(payload.summary);
-  const tasks = payload.tasks.slice(0, 5);
-  const objects = (payload.newObjects ?? []).slice(0, 5);
-  const windowCalendar = (payload.windowCalendar ?? []).slice(0, 3);
-  const calendar = payload.upcomingCalendar.slice(0, 3);
+  const tasks = payload.tasks.slice(0, CHAT_DIGEST_LIST_LIMIT);
+  const calendar = payload.upcomingCalendar.slice(0, CHAT_DIGEST_LIST_LIMIT);
   const activity = formatDigestActivityLines(digestActivityStats(payload));
   const lines = [
     payload.updateRevision ? 'Timeline update' : `Daily digest · ${payload.teamName}`,
@@ -419,20 +417,6 @@ export function formatDigestChatText(input: {
           ),
         ]
       : []),
-    ...(objects.length
-      ? [
-          '',
-          'New objects',
-          ...objects.map((object) => `• ${object.title} (${formatDigestObjectType(object.type)})`),
-        ]
-      : []),
-    ...(windowCalendar.length
-      ? [
-          '',
-          'Calendar this window',
-          ...windowCalendar.map((event) => `• ${formatDigestCalendarEvent(event, timezone)}`),
-        ]
-      : []),
     ...(calendar.length
       ? [
           '',
@@ -441,7 +425,6 @@ export function formatDigestChatText(input: {
         ]
       : []),
     '',
-    `Covering ${range}`,
     `Open digest: ${input.digestUrl}`,
   ];
   const text = lines
