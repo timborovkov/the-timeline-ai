@@ -49,7 +49,7 @@
     "@sentry/node": "^11.9.0",
     "@timeline/db": "workspace:*",
     "@timeline/shared": "workspace:*",
-    "bullmq": "6.7.15",
+    "bullmq": "6.9.0",
     "drizzle-orm": "^0.45.4",
     "ffmpeg-static": "^5.3.0",
     "zod": "^4.6.7"
@@ -61,7 +61,7 @@
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "@timeline/test-support": "workspace:*",
     "@types/bun": "1.5.0",
-    "@aws-sdk/client-s3": "^3.1193.0",
+    "@aws-sdk/client-s3": "^3.1194.0",
     "langsmith": "^0.16.1",
     "mammoth": "^1.13.1"
   }
