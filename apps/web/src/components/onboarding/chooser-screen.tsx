@@ -1,9 +1,11 @@
 'use client';
 
 import {
+  initialChooserSource,
   orderChooserSources,
   type ChooserSourceId,
   type OnboardingSourceIntent,
+  type TeamWorkStyle,
   type WebsiteSubject,
 } from '@timeline/shared/onboarding/first-run';
 import { FileUp, Globe, Mail, MessageSquare, Send, ArrowRight } from 'lucide-react';
@@ -33,6 +35,7 @@ export function ChooserScreen({
   inboundEmail,
   connectors = EMPTY_CONNECTORS,
   preferredSource = null,
+  workStyle = null,
   telegramBotUsername = null,
   onWebsite,
   onDocument,
@@ -44,6 +47,7 @@ export function ChooserScreen({
   inboundEmail: string | null;
   connectors?: readonly OnboardingSourceIntent[];
   preferredSource?: OnboardingSourceIntent | null;
+  workStyle?: TeamWorkStyle | null;
   telegramBotUsername?: string | null;
   onWebsite: (url: string, subject: WebsiteSubject, permissionConfirmed: boolean) => Promise<void>;
   onDocument: (file: File) => Promise<void>;
@@ -53,10 +57,14 @@ export function ChooserScreen({
   onSkip: () => Promise<void>;
 }) {
   const tabs = orderChooserSources({ connectors, preferred: preferredSource });
-  // Keep Document selected without marketing intent; connectors still lead the tab order.
-  const initialSource: ChooserSourceId =
-    preferredSource && connectors.includes(preferredSource) ? preferredSource : 'document';
-  const [source, setSource] = useState<ChooserSourceId>(initialSource);
+  const [source, setSource] = useState<ChooserSourceId>(() =>
+    initialChooserSource({
+      connectors,
+      preferred: preferredSource,
+      workStyle,
+      emailAvailable: Boolean(inboundEmail),
+    }),
+  );
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const selectionSeq = useRef(0);

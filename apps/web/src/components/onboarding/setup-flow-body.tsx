@@ -127,6 +127,7 @@ export function SetupFlowBody({
         inboundEmail={status.inboundEmail}
         connectors={connectors}
         preferredSource={preferredSource}
+        workStyle={firstRun?.workStyle ?? null}
         telegramBotUsername={telegramBotUsername}
         onWebsite={onWebsite}
         onDocument={onDocument}

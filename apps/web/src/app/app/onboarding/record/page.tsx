@@ -85,6 +85,7 @@ export default async function FirstRecordPage({
 
   return (
     <FirstRecordScreen
+      path={firstRun?.starterPath ?? null}
       captureStatus={captureStatus}
       readOnly={Boolean(capture) && firstRun?.phase !== 'record'}
       {...recordContent(record)}

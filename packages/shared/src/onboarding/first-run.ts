@@ -66,6 +66,24 @@ export function orderChooserSources(input: {
     : [...rest, ...CHOOSER_BASE_SOURCES];
 }
 
+/**
+ * Source form to open first. Explicit marketing intent wins, then how the team
+ * says it works; Document needs no setup, so it covers everything else.
+ */
+export function initialChooserSource(input: {
+  connectors: readonly OnboardingSourceIntent[];
+  preferred?: OnboardingSourceIntent | null;
+  workStyle?: TeamWorkStyle | null;
+  emailAvailable: boolean;
+}): ChooserSourceId {
+  if (input.preferred && input.connectors.includes(input.preferred)) return input.preferred;
+  if (input.workStyle === 'chat') {
+    return ONBOARDING_SOURCE_INTENTS.find((id) => input.connectors.includes(id)) ?? 'document';
+  }
+  if (input.workStyle === 'email' && input.emailAvailable) return 'email';
+  return 'document';
+}
+
 export function isConnectorStarterPath(
   path: FirstRunPath | null | undefined,
 ): path is OnboardingSourceIntent {
@@ -299,6 +317,24 @@ export function prefilledAskQuestion(input: {
   return input.recordTitle
     ? `What should I know from ${input.recordTitle}?`
     : 'What should happen next?';
+}
+
+/** Before/after line for a first record whose content is ready to ask about. */
+export function firstRecordPayoff(path: FirstRunPath | null): string | null {
+  switch (path) {
+    case 'document':
+      return 'Until now, finding an answer meant opening this document and reading through it. Now you can just ask, and see the source.';
+    case 'email':
+      return 'Until now, finding an answer meant digging through an inbox. Now you can just ask, and see the source.';
+    case 'slack':
+      return 'Until now, finding an answer meant scrolling back through Slack. Now you can just ask, and see the source.';
+    case 'telegram':
+      return 'Until now, finding an answer meant scrolling back through Telegram. Now you can just ask, and see the source.';
+    case 'website':
+      return 'Until now, finding an answer meant clicking through this site. Now you can just ask, and see the source.';
+    default:
+      return null;
+  }
 }
 
 export function guidedAskEmptyHint(path: FirstRunPath | null): string {
