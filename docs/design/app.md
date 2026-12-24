@@ -46,8 +46,10 @@ The source chooser presents configured connectors ahead of Document, Email, and
 Website as mutually exclusive choices with one active form. Slack appears when
 OAuth credentials are complete; Telegram appears only when both
 `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` are set (the webhook route
-rejects traffic without the secret). Document remains the initial choice when no
-marketing source intent is present. A `/sign-up?source=`
+rejects traffic without the secret). Without marketing source intent, a
+chat-first team first opens on its first available connector and an email-first
+team on Email. Document is the initial choice for everyone else and for anyone
+returning to choose another source. A `/sign-up?source=`
 intent is stashed by the auth proxy as a signed cookie (RSC cannot set cookies),
 carried on the signup callback URL, and for an available connector leads with that
 tab and continues straight into its connect/waiting flow. Returning via Choose
@@ -68,7 +70,8 @@ guided Approvals views offer Check for suggestions so asynchronously generated
 proposals can be discovered without reloading the page. Home never shows that strip.
 Skipping lands on an empty Home with the same checklist and next-step copy, not a
 sample workspace. Website scan is an available source choice backed by Firecrawl. Work-style chips describe how the team works, never
-headcount, and only reorder suggestions plus the recommended Go live channel.
+headcount, and only set the source that opens first, the order of suggestions and
+the recommended Go live channel.
 
 Website scan asks “Who is this website about?” with “Our team or company” selected
 by default and “A client, partner or another company” as the alternative. Both use

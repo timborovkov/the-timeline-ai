@@ -5,6 +5,7 @@ import {
   guidedAskEmptyHint,
   websiteProcessingSteps,
   type FirstRunPhase,
+  type TeamWorkStyle,
 } from '@timeline/shared/onboarding/first-run';
 import type { ReactNode } from 'react';
 
@@ -92,12 +93,19 @@ function WelcomePreview({ inboundEmail }: { inboundEmail: string }) {
   );
 }
 
-function ChooserPreview({ inboundEmail }: { inboundEmail: string }) {
+function ChooserPreview({
+  inboundEmail,
+  workStyle = null,
+}: {
+  inboundEmail: string;
+  workStyle?: TeamWorkStyle | null;
+}) {
   return (
     <SetupShell progress="Setup · 2 of 2">
       <ChooserScreen
         inboundEmail={inboundEmail}
         connectors={['slack', 'telegram']}
+        workStyle={workStyle}
         onWebsite={noop}
         onDocument={noop}
         onEmail={noop}
@@ -180,6 +188,7 @@ function FirstRecordWebsitePreview() {
   return (
     <AppPreview phase="record">
       <FirstRecordScreen
+        path="website"
         title="Starter context from studio.example"
         meta="Website · 2 pages read"
         summary="Studio designs product sprints for B2B software teams. The about page names Dana Reyes as founder and lists Northwind and Globex as clients."
@@ -198,6 +207,7 @@ function FirstRecordPreview() {
   return (
     <AppPreview phase="record">
       <FirstRecordScreen
+        path="document"
         title="Acme Studio seed deck.pdf"
         meta="Document · uploaded just now"
         summary="The deck pitches Acme Studio's design sprints to B2B software teams and asks for a seed round to hire two designers. It names Northwind and Globex as pilot clients and lists Dana Reyes as founder."
@@ -304,6 +314,8 @@ const SCREEN_NAMES = [
   'welcome',
   'chooser',
   'chooser-enabled',
+  'chooser-chat',
+  'chooser-email',
   'processing-document',
   'processing-email',
   'processing-website',
@@ -321,6 +333,10 @@ const SCREENS: Record<string, (inboundEmail: string) => ReactNode> = {
   welcome: (inboundEmail) => <WelcomePreview inboundEmail={inboundEmail} />,
   chooser: (inboundEmail) => <ChooserPreview inboundEmail={inboundEmail} />,
   'chooser-enabled': (inboundEmail) => <ChooserPreview inboundEmail={inboundEmail} />,
+  'chooser-chat': (inboundEmail) => <ChooserPreview inboundEmail={inboundEmail} workStyle="chat" />,
+  'chooser-email': (inboundEmail) => (
+    <ChooserPreview inboundEmail={inboundEmail} workStyle="email" />
+  ),
   'processing-document': (inboundEmail) => (
     <ProcessingDocumentPreview inboundEmail={inboundEmail} />
   ),

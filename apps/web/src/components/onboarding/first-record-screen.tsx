@@ -1,9 +1,11 @@
 'use client';
 
-import type {
-  FirstRunSource,
-  FirstRunSuggestion,
-  NamedProcessingStep,
+import {
+  firstRecordPayoff,
+  type FirstRunPath,
+  type FirstRunSource,
+  type FirstRunSuggestion,
+  type NamedProcessingStep,
 } from '@timeline/shared/onboarding/first-run';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -19,6 +21,7 @@ import { SuggestionStatusPill } from '@/components/onboarding/suggestion-status-
 import { Button } from '@/components/ui/button';
 
 export function FirstRecordScreen({
+  path = null,
   title,
   meta,
   summary,
@@ -28,6 +31,7 @@ export function FirstRecordScreen({
   captureStatus,
   readOnly = false,
 }: {
+  path?: FirstRunPath | null;
   title: string;
   meta: string;
   summary: string | null;
@@ -40,6 +44,8 @@ export function FirstRecordScreen({
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  // Nothing can be asked until the capture has readable content.
+  const payoff = summary ? firstRecordPayoff(path) : null;
 
   function go(href: string, phase: 'ask' | 'approve') {
     setError(null);
@@ -69,6 +75,7 @@ export function FirstRecordScreen({
       {meta ? <p className="mt-1 font-mono text-xs text-fg-dim">{meta}</p> : null}
       {captureStatus?.startedAt ? <CaptureStartedTime value={captureStatus.startedAt} /> : null}
       {captureStatus ? <CaptureProcessingSteps steps={captureStatus.steps} /> : null}
+      {payoff ? <p className="mt-4 text-base leading-7 text-fg">{payoff}</p> : null}
       {summary ? (
         <div className="mt-4 rounded-md border border-border bg-surface p-4">
           <p className="text-sm leading-6 text-fg">{summary}</p>

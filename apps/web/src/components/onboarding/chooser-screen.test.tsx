@@ -82,6 +82,50 @@ describe('ChooserScreen', () => {
     expect(screen.getByRole('heading', { name: 'Upload a document' })).toBeTruthy();
   });
 
+  it.each([
+    { name: 'chat-first', workStyle: 'chat', connectors: ['slack', 'telegram'], opens: 'Slack' },
+    {
+      name: 'chat-first on Telegram only',
+      workStyle: 'chat',
+      connectors: ['telegram'],
+      opens: 'Telegram',
+    },
+    { name: 'chat-first with no connector', workStyle: 'chat', connectors: [], opens: 'Document' },
+    { name: 'email-first', workStyle: 'email', connectors: ['slack'], opens: 'Email' },
+    { name: 'delivery', workStyle: 'delivery', connectors: ['slack'], opens: 'Document' },
+  ] as const)('opens $opens for a $name team', ({ workStyle, connectors, opens }) => {
+    render(
+      <ChooserScreen
+        inboundEmail="northwind-studio@inbound.test"
+        connectors={connectors}
+        workStyle={workStyle}
+        onWebsite={() => Promise.resolve()}
+        onDocument={() => Promise.resolve()}
+        onEmail={() => Promise.resolve()}
+        onSkip={() => Promise.resolve()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: opens }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('lets marketing intent win over the work style', () => {
+    render(
+      <ChooserScreen
+        inboundEmail="northwind-studio@inbound.test"
+        connectors={['slack', 'telegram']}
+        preferredSource="telegram"
+        workStyle="email"
+        onWebsite={() => Promise.resolve()}
+        onDocument={() => Promise.resolve()}
+        onEmail={() => Promise.resolve()}
+        onSkip={() => Promise.resolve()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Telegram' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+  });
+
   it('starts Slack from the Continue with Slack action', async () => {
     const onSlack = mock(() => Promise.resolve());
     render(

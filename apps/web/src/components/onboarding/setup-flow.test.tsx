@@ -104,3 +104,43 @@ describe('SetupFlow connector auto-start', () => {
     expect(fakes.selectStarterPathAction).toHaveBeenCalledWith({ path: 'slack' });
   });
 });
+
+describe('SetupFlow starting source', () => {
+  it.each([
+    { visit: 'the first visit', starterPath: null, opens: 'Slack' },
+    { visit: 'a return from Slack', starterPath: 'slack', opens: 'Document' },
+    { visit: 'a return from a failed scan', starterPath: 'website', opens: 'Document' },
+  ] as const)('opens a chat-first team on $opens for $visit', ({ starterPath, opens }) => {
+    render(
+      <SetupFlow
+        initialStatus={{
+          firstRun: {
+            teamId: '11111111-1111-4111-8111-111111111111',
+            startedByUserId: '22222222-2222-4222-8222-222222222222',
+            phase: 'choose',
+            starterPath,
+            workStyle: 'chat',
+            websiteUrl: null,
+            websiteHost: null,
+            websiteSubject: 'own_team',
+            websiteScanId: null,
+            scanFailureReason: null,
+            captureDocumentId: null,
+            captureEventId: null,
+            firstCaptureLandedAt: null,
+            guideHiddenAt: null,
+            starterSelectedAt: null,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+          },
+          inboundEmail: 'northwind@inbound.test',
+          teamName: 'Northwind',
+          teamId: '11111111-1111-4111-8111-111111111111',
+          record: null,
+        }}
+        connectors={['slack', 'telegram']}
+      />,
+    );
+    expect(screen.getByRole('button', { name: opens }).getAttribute('aria-pressed')).toBe('true');
+  });
+});

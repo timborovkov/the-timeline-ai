@@ -97,6 +97,16 @@ describe('FirstRecordScreen', () => {
   });
 });
 
+it('promises answers only once the capture has readable content', () => {
+  const props = { path: 'document', title: 'deck.pdf', meta: '', note: '' } as const;
+  const { rerender } = render(
+    <FirstRecordScreen {...props} summary={null} sources={[]} suggestions={[]} />,
+  );
+  expect(screen.queryByText(/now you can just ask/i)).toBeNull();
+  rerender(<FirstRecordScreen {...props} summary="A pilot" sources={[]} suggestions={[]} />);
+  expect(screen.getByText(/now you can just ask/i)).toBeTruthy();
+});
+
 it('lets users check for suggestions after the starter record arrives', () => {
   render(
     <FirstRecordScreen
