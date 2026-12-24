@@ -46,9 +46,10 @@ The source chooser presents configured connectors ahead of Document, Email, and
 Website as mutually exclusive choices with one active form. Slack appears when
 OAuth credentials are complete; Telegram appears only when both
 `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` are set (the webhook route
-rejects traffic without the secret). Without marketing
-source intent, a chat-first team opens on its first available connector and an
-email-first team on Email. Document is the initial choice for everyone else. A `/sign-up?source=`
+rejects traffic without the secret). Without marketing source intent, a
+chat-first team first opens on its first available connector and an email-first
+team on Email. Document is the initial choice for everyone else and for anyone
+returning to choose another source. A `/sign-up?source=`
 intent is stashed by the auth proxy as a signed cookie (RSC cannot set cookies),
 carried on the signup callback URL, and for an available connector leads with that
 tab and continues straight into its connect/waiting flow. Returning via Choose

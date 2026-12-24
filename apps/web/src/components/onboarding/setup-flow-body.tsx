@@ -127,7 +127,8 @@ export function SetupFlowBody({
         inboundEmail={status.inboundEmail}
         connectors={connectors}
         preferredSource={preferredSource}
-        workStyle={firstRun?.workStyle ?? null}
+        // Coming back means the last source did not work out, so do not steer to it again.
+        workStyle={firstRun?.starterPath ? null : (firstRun?.workStyle ?? null)}
         telegramBotUsername={telegramBotUsername}
         onWebsite={onWebsite}
         onDocument={onDocument}
