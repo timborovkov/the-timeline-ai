@@ -111,7 +111,7 @@
     "@aws-sdk/client-s3": "3.1197.0",
     "@happy-dom/global-registrator": "21.0.4",
     "@playwright/test": "^1.66.1",
-    "@sentry/cli": "3.8.2",
+    "@sentry/cli": "4.9.0",
     "@testing-library/react": "^16.3.3",
     "@timeline/db": "workspace:*",
     "@timeline/shared": "workspace:*",
