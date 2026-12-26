@@ -125,7 +125,7 @@
     "react-doctor": "^0.9.23",
     "turbo": "^2.11.17",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "typescript-eslint": "^8.76.0"
+    "typescript-eslint": "^8.77.0"
   },
   "engines": {
     "bun": ">=1.5.0"
