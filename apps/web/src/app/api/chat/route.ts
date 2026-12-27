@@ -21,7 +21,6 @@ import {
   createUIMessageStreamResponse,
   safeValidateUIMessages,
   toUIMessageStream,
-  type ModelMessage,
   type ToolSet,
   type UIMessage,
 } from 'ai';
@@ -170,27 +169,6 @@ function dashboardContextPrompt(
     'For how-to, setup, connections, or "where do I…" questions, use search_app_guide and get_app_route, then link the matching dashboard or /help page.',
     ...lines,
   ].join('\n');
-}
-
-/**
- * Puts the current view on the latest user message, not in the system prompt: it changes as
- * the user navigates, and anything after a changed byte misses the provider's prompt cache.
- */
-function withDashboardContext(messages: ModelMessage[], contextPrompt: string): ModelMessage[] {
-  const text = `<dashboard_context>\n${contextPrompt}\n</dashboard_context>`;
-  const index = messages.map((message) => message.role).lastIndexOf('user');
-  const latest = messages[index];
-  // Compression can fold the only user message into the summary.
-  if (latest?.role !== 'user') return [{ role: 'user', content: text }, ...messages];
-  const content =
-    typeof latest.content === 'string'
-      ? [{ type: 'text' as const, text: latest.content }]
-      : latest.content;
-  return [
-    ...messages.slice(0, index),
-    { ...latest, content: [{ type: 'text', text }, ...content] },
-    ...messages.slice(index + 1),
-  ];
 }
 
 function tokenUsage(usage: unknown): {
@@ -448,6 +426,11 @@ export async function POST(req: Request): Promise<Response> {
     await scope.objects.mergeChatSessionContextTrail(sessionId, contextTrail);
   }
   const contextPrompt = dashboardContextPrompt(parsed.data.dashboardContext, contextTrail);
+  // Kept out of the user message: history is resent without it, so the last turn's tool results
+  // would miss the prompt cache on every follow-up, and the model looks the page up needlessly.
+  const instructions = contextPrompt
+    ? `${turn.instructions}\n\n${contextPrompt}`
+    : turn.instructions;
   const selectedNativeToolCount = Object.keys(turn.tools).length;
   const omittedNativeToolCount = Math.max(
     0,
@@ -549,10 +532,8 @@ export async function POST(req: Request): Promise<Response> {
   let completionMetadata: Record<string, unknown> = {};
   const result = billing.stream({
     stage: 'agent.turn',
-    instructions: turn.instructions,
-    messages: contextPrompt
-      ? withDashboardContext(memory.messages, contextPrompt)
-      : memory.messages,
+    instructions,
+    messages: memory.messages,
     tools: checkpointedTools,
     ...(turn.toolApproval ? { toolApproval: turn.toolApproval } : {}),
     model: modelId,

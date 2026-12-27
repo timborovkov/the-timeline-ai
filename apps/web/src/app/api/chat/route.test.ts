@@ -882,7 +882,7 @@ describe('POST /api/chat', () => {
     expect(streamInput).not.toHaveProperty('maxOutputTokens');
   });
 
-  it('adds dashboard route context to the latest user message and keeps the system prompt stable', async () => {
+  it('adds dashboard route context to the model system prompt without trusting it as data', async () => {
     const response = await POST(
       request(
         validBody({
@@ -899,46 +899,11 @@ describe('POST /api/chat', () => {
     expect(response.status).toBe(200);
     expect(fakes.fakeStreamChat).toHaveBeenCalled();
     const streamCall = fakes.fakeStreamChat.mock.calls.at(-1) as unknown as
-      [{ instructions?: string; messages?: unknown }] | undefined;
-    expect(streamCall?.[0].instructions).toBe('system prompt');
-    const contextText = JSON.stringify(streamCall?.[0].messages);
-    expect(contextText).toEqual(matchingString('DASHBOARD CONTEXT:'));
-    expect(contextText).toEqual(matchingString('/app/objects/'));
-    expect(contextText).toEqual(matchingString('object_id'));
-    expect(contextText).toEqual(matchingString('use tools before making claims'));
-  });
-
-  it('leaves earlier turns untouched when the dashboard view changes', async () => {
-    const history = [
-      { role: 'user', content: 'What happened?' },
-      { role: 'assistant', content: 'The launch moved.' },
-    ];
-    const contextBody = () =>
-      request(validBody({ dashboardContext: { pathname: '/app/tasks', routeKind: 'tasks' } }));
-    const sentMessages = () =>
-      (fakes.fakeStreamChat.mock.calls.at(-1)?.[0] as { messages: unknown[] }).messages;
-
-    fakes.fakeCompressMessagesForContext.mockResolvedValueOnce({
-      newSummary: null,
-      messages: [...history, { role: 'user', content: 'Why?' }],
-      openRouterUsd: 0,
-    });
-    expect((await POST(contextBody())).status).toBe(200);
-    expect(sentMessages().slice(0, 2)).toEqual(history);
-    expect(sentMessages()[2]).toMatchObject({
-      role: 'user',
-      content: [{ text: matchingString('/app/tasks') }, { type: 'text', text: 'Why?' }],
-    });
-
-    const summaryOnly = [{ role: 'assistant', content: 'Compressed earlier conversation.' }];
-    fakes.fakeCompressMessagesForContext.mockResolvedValueOnce({
-      newSummary: null,
-      messages: summaryOnly,
-      openRouterUsd: 0,
-    });
-    expect((await POST(contextBody())).status).toBe(200);
-    expect(JSON.stringify(sentMessages()[0])).toContain('/app/tasks');
-    expect(sentMessages().slice(1)).toEqual(summaryOnly);
+      [{ instructions?: string }] | undefined;
+    expect(streamCall?.[0].instructions).toEqual(matchingString('DASHBOARD CONTEXT:'));
+    expect(streamCall?.[0].instructions).toEqual(matchingString('/app/objects/'));
+    expect(streamCall?.[0].instructions).toEqual(matchingString('object_id'));
+    expect(streamCall?.[0].instructions).toEqual(matchingString('use tools before making claims'));
   });
 
   it('prioritizes the current view in a persisted context trail', async () => {
@@ -973,15 +938,13 @@ describe('POST /api/chat', () => {
     expect(response.status).toBe(200);
     expect(fakes.fakeMergeChatSessionContextTrail).toHaveBeenCalled();
     const streamCall = fakes.fakeStreamChat.mock.calls.at(-1) as unknown as
-      [{ instructions?: string; messages?: unknown }] | undefined;
-    expect(streamCall?.[0].instructions).toBe('system prompt');
-    const contextText = JSON.stringify(streamCall?.[0].messages);
-    expect(contextText).toEqual(matchingString('CURRENT VIEW (priority)'));
-    expect(contextText).toEqual(matchingString('Q3 contract'));
-    expect(contextText).toEqual(matchingString('EARLIER VIEWS (background)'));
-    expect(contextText).toEqual(matchingString('Launch plan'));
-    expect(contextText).toEqual(matchingString('query_params'));
-    expect(contextText).toEqual(matchingString('notes'));
+      [{ instructions?: string }] | undefined;
+    expect(streamCall?.[0].instructions).toEqual(matchingString('CURRENT VIEW (priority)'));
+    expect(streamCall?.[0].instructions).toEqual(matchingString('Q3 contract'));
+    expect(streamCall?.[0].instructions).toEqual(matchingString('EARLIER VIEWS (background)'));
+    expect(streamCall?.[0].instructions).toEqual(matchingString('Launch plan'));
+    expect(streamCall?.[0].instructions).toEqual(matchingString('query_params'));
+    expect(streamCall?.[0].instructions).toEqual(matchingString('notes'));
   });
 
   it('adds object tools when dashboard context points at an object', async () => {
@@ -1217,8 +1180,8 @@ describe('POST /api/chat', () => {
 
     expect(response.status).toBe(200);
     const streamCall = fakes.fakeStreamChat.mock.calls.at(-1) as unknown as
-      [{ messages?: unknown; tools?: Record<string, unknown> }] | undefined;
-    expect(JSON.stringify(streamCall?.[0].messages)).toEqual(matchingString('DASHBOARD CONTEXT:'));
+      [{ instructions?: string; tools?: Record<string, unknown> }] | undefined;
+    expect(streamCall?.[0].instructions).toEqual(matchingString('DASHBOARD CONTEXT:'));
     expect(streamCall?.[0].tools).toMatchObject({
       get_object: { type: 'native' },
       execute_object_update: { type: 'native' },
