@@ -9,7 +9,7 @@ import {
   reconciliationOutputs,
 } from '@timeline/db';
 import { extract, getEnv, integrations, queue, suggestions, withTeam } from '@timeline/shared';
-import { isBillingAdmissionError } from '@timeline/shared/billing';
+import { isBillingAdmissionError, setModelCallEventSource } from '@timeline/shared/billing';
 import {
   activeWorkspaceCondition,
   isInactiveWorkspaceError,
@@ -139,6 +139,8 @@ export async function processObjectCleanupJob(
   data: queue.SuggestionObjectCleanupJobData,
   state: SuggestionJobState,
 ): Promise<void> {
+  // No event causes these calls; the label keeps them apart from per-event work.
+  setModelCallEventSource({ source: 'object_cleanup' });
   const teamIds = queue.isGlobalTickId(data.teamId)
     ? (
         await deps.db

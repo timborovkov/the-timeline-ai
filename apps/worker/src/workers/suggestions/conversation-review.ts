@@ -1,6 +1,7 @@
 import { conversationReviews, type Db, rawEvents } from '@timeline/db';
 import type { queue } from '@timeline/shared';
 import { conversationReview } from '@timeline/shared';
+import { setModelCallEventSource } from '@timeline/shared/billing';
 import { UnrecoverableError } from 'bullmq';
 import { and, eq, sql } from 'drizzle-orm';
 
@@ -143,6 +144,7 @@ export async function processConversationReviewJob(
   if (review.teamId !== data.teamId) {
     throw new UnrecoverableError(`conversation review ${data.conversationReviewId} team mismatch`);
   }
+  setModelCallEventSource({ source: review.source });
   if (review.status !== 'pending') return;
   if (review.source === AGENT_REPORT_SOURCE) {
     await processAgentReportReview(deps, review, state, modelId);

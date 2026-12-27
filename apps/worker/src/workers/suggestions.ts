@@ -1,5 +1,6 @@
 import { type Db, rawEvents } from '@timeline/db';
 import { conversationReview, getEnv, integrations, queue, withTeam } from '@timeline/shared';
+import { setModelCallEventSource } from '@timeline/shared/billing';
 import { UnrecoverableError, type Worker } from 'bullmq';
 import { eq } from 'drizzle-orm';
 
@@ -135,6 +136,7 @@ async function processRawEventJob(
   const row = rows[0];
   if (!row) throw new UnrecoverableError(`raw event ${rawEventId} not found`);
   if (row.teamId !== teamId) throw new UnrecoverableError(`raw event ${rawEventId} team mismatch`);
+  setModelCallEventSource(row);
   // Skip paths that never call the LLM before requiring OPENROUTER_API_KEY so
   // integration / visibility / ingest-disabled jobs can settle without credentials.
   if (row.source === 'document') {

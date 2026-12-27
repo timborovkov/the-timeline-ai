@@ -76,6 +76,7 @@ import { shadowBillingFromChargesEnabled } from '#src/billing/shadow.js';
 import { VISION_BUDGET_ESTIMATE_CENTS } from '#src/billing/vision-budget.js';
 import type { AiStage } from '#src/llm/stage.js';
 import { childLogger } from '#src/logger.js';
+import { reportModelCall } from '#src/monitoring/model-call.js';
 import { BILLING_ENRICHMENT_DEFERRED } from '#src/raw-events/billing-deferral.js';
 
 const log = childLogger('billing:runtime');
@@ -761,7 +762,7 @@ export async function withAiMetering<T>(
     callMaterial?: readonly string[];
   },
   /** `model` names the model that answered when it can differ from the requested one. */
-  fn: (visionBudgetEnforced: boolean) => Promise<{
+  call: (visionBudgetEnforced: boolean) => Promise<{
     value: T;
     finish?: OpenRouterFinishEvent;
     model?: string;
@@ -770,6 +771,33 @@ export async function withAiMetering<T>(
   }>,
 ): Promise<T> {
   const ctx = getBillingContext();
+  const fn: typeof call = async (visionBudgetEnforced) => {
+    const report = { stage: input.stage, eventSource: ctx?.eventSource, startedAt: Date.now() };
+    try {
+      const result = await call(visionBudgetEnforced);
+      reportModelCall({
+        ...report,
+        model: result.model ?? input.model,
+        endedAt: Date.now(),
+        ok: true,
+        tokens:
+          result.tokens ?? (result.finish ? aiTokenUsageFromFinishEvent(result.finish) : undefined),
+        costUsd: result.finish ? openRouterUsdCostFromFinishEvent(result.finish) : 0,
+      });
+      return result;
+    } catch (err) {
+      const finish = openRouterFinishFromCaughtError(err);
+      reportModelCall({
+        ...report,
+        model: input.model,
+        endedAt: Date.now(),
+        ok: false,
+        tokens: finish ? aiTokenUsageFromFinishEvent(finish) : undefined,
+        costUsd: finish ? openRouterUsdCostFromFinishEvent(finish) : 0,
+      });
+      throw err;
+    }
+  };
   if (!ctx || ctx.skipMeters?.has('ai')) {
     return (await fn(false)).value;
   }

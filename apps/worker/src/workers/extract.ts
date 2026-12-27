@@ -10,6 +10,7 @@ import {
   llm,
   queue,
 } from '@timeline/shared';
+import { setModelCallEventSource } from '@timeline/shared/billing';
 import { reconcileLinkArtifactsForRawEvent } from '@timeline/shared/conversational/link-artifacts';
 import {
   currentExtractionModelVersions,
@@ -174,6 +175,7 @@ export async function processExtractJob(
       `raw event ${rawEventId} team mismatch (job=${teamId}, row=${row.teamId})`,
     );
   }
+  setModelCallEventSource(row);
   const text = embedding.renderRawEventForAi({
     source: row.source,
     contentText: row.contentText,
