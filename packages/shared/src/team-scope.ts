@@ -143,6 +143,7 @@ import type { LifecycleIntegrationCleanup } from '#src/team-lifecycle/maintenanc
 import { createTeamLifecycleScope } from '#src/team-lifecycle/scope.js';
 import type { TeamScopeCore } from '#src/team-scope-core.js';
 import { createTelegramScope } from '#src/telegram/scope.js';
+import { agentSurfaceLabelSql } from '#src/timeline/agent-capture-sql.js';
 import { listTimelineImpactItems } from '#src/timeline/impact.js';
 import {
   createTimelineReadScope,
@@ -887,7 +888,11 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         artifactType: sql<string>`${artifactClusters.artifactType}`.as('member_artifact_type'),
         rawEventId: sql<string | null>`${rawEvents.id}`.as('member_raw_event_id'),
         source: sql<string | null>`${rawEvents.source}`.as('member_source'),
-        provider: sql<string | null>`${reconciliationEvidence.provider}`.as('member_provider'),
+        provider: sql<
+          string | null
+        >`COALESCE(${agentSurfaceLabelSql()}, ${reconciliationEvidence.provider})`.as(
+          'member_provider',
+        ),
         externalObjectId: sql<string | null>`${reconciliationEvidence.externalObjectId}`.as(
           'member_external_object_id',
         ),
@@ -1010,7 +1015,9 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         artifactType: artifactClusters.artifactType,
         rawEventId: rawEvents.id,
         source: rawEvents.source,
-        provider: reconciliationEvidence.provider,
+        provider: sql<
+          string | null
+        >`COALESCE(${agentSurfaceLabelSql()}, ${reconciliationEvidence.provider})`,
         externalObjectId: reconciliationEvidence.externalObjectId,
         role: artifactEvidenceAssociations.role,
         strength: artifactEvidenceAssociations.strength,

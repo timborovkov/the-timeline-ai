@@ -1,6 +1,7 @@
 'use client';
 
 import type { SuggestionRejectionReason } from '@timeline/shared/suggestions/rejection';
+import { type AgentIdentity, agentSurfaceLabel } from '@timeline/shared/timeline/agent-capture';
 import { Check, GitMerge } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -51,6 +52,7 @@ interface PreviewEvidence {
   senderHandle?: string | null;
   senderTimelineName?: string | null;
   conversationName?: string | null;
+  agent?: AgentIdentity | null;
 }
 
 export function ApprovalPreviewDialog({
@@ -384,7 +386,7 @@ function ApprovalPreviewContent({
               key={key}
               eventId={entry.rawEventId}
               previewText={entry.quote}
-              source={entry.source}
+              source={entry.agent ? agentSurfaceLabel(entry.agent) : entry.source}
               occurredAt={entry.occurredAt}
               className="grid gap-1 text-xs text-fg-dim hover:text-fg"
             >
@@ -413,7 +415,7 @@ function ApprovalPreviewContent({
               key={entry.rawEventId}
               eventId={entry.rawEventId}
               previewText={entry.quote}
-              source={entry.source}
+              source={entry.agent ? agentSurfaceLabel(entry.agent) : entry.source}
               occurredAt={entry.occurredAt}
               className="grid gap-1 text-xs text-fg-dim hover:text-fg"
             >

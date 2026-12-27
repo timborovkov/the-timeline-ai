@@ -24,6 +24,12 @@ import { EVENT_SOURCE_LABELS } from '@timeline/shared/integrations/provider-labe
 import { getAudioBucket, getS3PresignClient, getSignedGetObjectUrl } from '@timeline/shared/s3';
 import type { TeamScope } from '@timeline/shared/team-scope';
 import { localDateFromInstant, presentDueDate } from '@timeline/shared/time';
+import {
+  agentCaptureFromEvent,
+  agentCaptureText,
+  agentLabel,
+  agentSurfaceLabel,
+} from '@timeline/shared/timeline/agent-capture';
 import { timelineMomentLookupPlan } from '@timeline/shared/timeline-moments';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
@@ -168,6 +174,11 @@ function sourceLabel(source: string): string {
   );
 }
 
+function eventSourceName(source: string, sourceMetadata: unknown): string {
+  const agent = agentCaptureFromEvent({ source, sourceMetadata });
+  return agent ? agentSurfaceLabel(agent.identity) : sourceLabel(source);
+}
+
 function conversationLabel(source: string, sourceMetadata: unknown): string | null {
   const metadata = metadataObject(sourceMetadata);
   if (source === 'telegram') return metadataText(metadata, 'tg_chat_title');
@@ -239,7 +250,9 @@ async function timelineEventPreview(
   const senderInfo = senderMap.get(event.id);
   const sender = senderLabel(senderInfo?.sender, senderInfo?.resolvedSenderObject);
   const conversation = conversationLabel(event.source, event.sourceMetadata);
-  const source = sourceLabel(event.source);
+  const source = eventSourceName(event.source, event.sourceMetadata);
+  const agent = agentCaptureFromEvent(event);
+  const quote = (agent ? agentCaptureText(agent) : null) ?? event.contentText;
   const metadata = metadataObject(event.sourceMetadata);
   const meetingId = uuidMeta(metadata, 'meeting_id');
   const calendarEventId = uuidMeta(metadata, 'calendar_event_id');
@@ -268,9 +281,13 @@ async function timelineEventPreview(
   return attachArtifactPreviewActions(
     {
       ref,
-      title: sender ? `${source} from ${sender}` : `${source} event`,
+      title: agent
+        ? (agent.title ?? `Note from ${agentLabel(agent.identity)}`)
+        : sender
+          ? `${source} from ${sender}`
+          : `${source} event`,
       subtitle: [conversation, dateLabel(event.occurredAt)].filter(Boolean).join(' · '),
-      body: compact(event.contentText),
+      body: compact(quote),
       badges: [source],
       media: audioUrl ? { kind: 'audio', url: audioUrl, label: 'Event audio' } : null,
       original: previewOriginal(event.source, event.contentText, event.sourceMetadata),
@@ -281,14 +298,18 @@ async function timelineEventPreview(
         sourceLabel: source,
         author: sender ?? conversation ?? metadataText(metadata, 'title'),
         date: event.occurredAt,
-        quote: event.contentText,
+        quote,
       }),
       sections: [
         {
           title: 'Metadata',
           items: items([
             ['Source', source],
-            ['Sender', sender],
+            ['Sender', agent ? null : sender],
+            ['Agent', agent?.identity.name],
+            ['Session', agent?.identity.session],
+            ['Model', agent?.identity.model],
+            ['Connection', agent?.identity.connection],
             ['Conversation', conversation],
             ['Occurred', event.occurredAt],
             ['Visibility', event.visibility],
@@ -451,7 +472,13 @@ async function factPreview(
     {
       ref,
       title: 'Fact',
-      subtitle: [row.entityName, row.source, dateLabel(row.occurredAt)].filter(Boolean).join(' · '),
+      subtitle: [
+        row.entityName,
+        eventSourceName(row.source, row.sourceMetadata),
+        dateLabel(row.occurredAt),
+      ]
+        .filter(Boolean)
+        .join(' · '),
       body: row.fact.statement,
       badges: badges([
         'fact',
@@ -462,7 +489,7 @@ async function factPreview(
         kind: ref.kind,
         source: row.source,
         metadata: metadataObject(row.sourceMetadata),
-        sourceLabel: sourceLabel(row.source),
+        sourceLabel: eventSourceName(row.source, row.sourceMetadata),
         author: row.entityName,
         date: row.occurredAt,
         quote: row.fact.statement,
@@ -473,7 +500,7 @@ async function factPreview(
           title: 'Source',
           items: items([
             ['Object', row.entityName],
-            ['Source', row.source],
+            ['Source', eventSourceName(row.source, row.sourceMetadata)],
             ['Occurred', row.occurredAt],
             ['Extracted', row.fact.extractedAt],
           ]),

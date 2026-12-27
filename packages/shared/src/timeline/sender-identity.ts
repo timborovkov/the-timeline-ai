@@ -4,6 +4,11 @@ import { and, eq, isNull, or, sql } from 'drizzle-orm';
 
 import { normalizeIdentityFacet } from '#src/objects/identity-facets.js';
 import { recordFromUnknown } from '#src/objects/row.js';
+import {
+  agentCaptureFromEvent,
+  agentLabel,
+  agentSurfaceLabel,
+} from '#src/timeline/agent-capture.js';
 
 export interface SenderContext {
   source: EventSource;
@@ -136,6 +141,16 @@ function senderContextForEvent(event: {
       handle: email,
       externalId: email,
       provider: 'email',
+    };
+  }
+  const agent = agentCaptureFromEvent(event);
+  if (agent) {
+    return {
+      source: event.source,
+      displayName: agentLabel(agent.identity),
+      handle: null,
+      externalId: agent.identity.session,
+      provider: agentSurfaceLabel(agent.identity),
     };
   }
   return null;

@@ -2,6 +2,12 @@
 
 import { truncateFilenameMiddle } from '@timeline/shared/documents/presentation';
 import { isMachineIdentityLabel } from '@timeline/shared/event-class';
+import {
+  agentCaptureFromEvent,
+  agentLabel,
+  agentSessionLabel,
+  agentSurfaceLabel,
+} from '@timeline/shared/timeline/agent-capture';
 import { ExternalLink, History, Trash2 } from 'lucide-react';
 import {
   Fragment,
@@ -162,8 +168,9 @@ function formatVisibilitySummary(events: TimelineEvent[], locale: string): strin
     .join(' · ');
 }
 
-function formatSourceLabel(value: string): string {
-  return titleCase(value);
+function formatSourceLabel(event: Pick<TimelineEvent, 'source' | 'sourceMetadata'>): string {
+  const agent = agentCaptureFromEvent(event);
+  return agent ? agentSurfaceLabel(agent.identity) : titleCase(event.source);
 }
 
 function titleCase(value: string): string {
@@ -284,6 +291,25 @@ function externalSourceHref(moment: TimelineMoment): string | null {
   return null;
 }
 
+function addCaptureDetails(
+  entries: [string, string][],
+  seen: Set<string>,
+  event: TimelineEvent,
+  timezone: string,
+): void {
+  const agent = agentCaptureFromEvent(event)?.identity;
+  if (!agent) {
+    const webhook = stringMeta(metaObject(event.sourceMetadata), 'ingest_webhook_name');
+    addDetail(entries, seen, 'Webhook', webhook, timezone);
+    return;
+  }
+  addDetail(entries, seen, 'Agent', agent.name, timezone);
+  addDetail(entries, seen, 'Harness', agent.harness, timezone);
+  addDetail(entries, seen, 'Session', agent.session, timezone);
+  addDetail(entries, seen, 'Model', agent.model, timezone);
+  addDetail(entries, seen, 'Connection', agent.connection, timezone);
+}
+
 function inspectorFacts(moment: TimelineMoment, timezone: string): [string, string][] {
   const lead = moment.rawEvents[0];
   if (!lead) return [];
@@ -312,7 +338,7 @@ function inspectorFacts(moment: TimelineMoment, timezone: string): [string, stri
     timezone,
   );
   addDetail(entries, seen, 'Event', firstMetaString(meta, ['event_type', 'event']), timezone);
-  addDetail(entries, seen, 'Webhook', stringMeta(meta, 'ingest_webhook_name'), timezone);
+  addCaptureDetails(entries, seen, lead, timezone);
   return entries.filter(([, value]) => !isRepeatedContext(value, displayMomentTitle(moment)));
 }
 
@@ -425,8 +451,10 @@ function inspectorSourceDetailEntries(
       addDetail(entries, seen, 'Event', stringMeta(meta, 'event_type'), timezone);
       addDetail(entries, seen, 'Actor', friendlyMeta(meta, 'actor', timezone), timezone);
     } else if (event.source === 'ingest_webhook') {
-      addDetail(entries, seen, 'Webhook', stringMeta(meta, 'ingest_webhook_name'), timezone);
-      addDetail(entries, seen, 'Content type', stringMeta(meta, 'content_type'), timezone);
+      addCaptureDetails(entries, seen, event, timezone);
+      if (!agentCaptureFromEvent(event)) {
+        addDetail(entries, seen, 'Content type', stringMeta(meta, 'content_type'), timezone);
+      }
     }
   }
   return entries;
@@ -492,6 +520,8 @@ function rawEventActorLabel(
     return source ? `${source} attachment` : 'Document';
   }
   if (event.source === 'ingest_webhook') {
+    const agent = agentCaptureFromEvent(event);
+    if (agent) return agentLabel(agent.identity);
     return stringMeta(meta, 'ingest_webhook_name') ?? 'Ingest webhook';
   }
   return event.source;
@@ -512,6 +542,8 @@ function rawEventContextLabel(event: TimelineEvent): string | null {
     return label ? displayText(truncateFilenameMiddle(label)) : null;
   }
   if (event.source === 'ingest_webhook') {
+    const agent = agentCaptureFromEvent(event);
+    if (agent) return agentSessionLabel(agent.identity);
     const label = stringMeta(meta, 'ingest_webhook_name');
     return label ? displayText(label) : null;
   }
@@ -659,7 +691,11 @@ function InspectorBody({
   const previewText = normalizedText(preview.replace(/(?:\.\.\.|…)$/, ''));
   const repeatsSource =
     previewText.length > 0 &&
-    moment.rawEvents.some((event) => normalizedText(event.contentText).includes(previewText));
+    moment.rawEvents.some((event) =>
+      normalizedText(authoredCaptureFromEvent(event)?.text ?? event.contentText).includes(
+        previewText,
+      ),
+    );
   // Compact list rows must not remove an owner's evidence-management controls
   // from the inspector, including when All events renders every row as a pulse.
   const compactEvidence =
@@ -990,7 +1026,7 @@ function SourceEvidenceCard({
   const capBody = shouldCapSourceEvidenceBody(body);
   const metaLine = [
     actorLabel,
-    formatSourceLabel(event.source),
+    formatSourceLabel(event),
     context,
     formatDisplayDateTime(event.occurredAt, region),
   ]
@@ -1001,8 +1037,8 @@ function SourceEvidenceCard({
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-dim">
           <span className="text-fg-muted">{actorLabel}</span>
-          {actorLabel.toLowerCase() !== formatSourceLabel(event.source).toLowerCase() ? (
-            <span>{formatSourceLabel(event.source)}</span>
+          {actorLabel.toLowerCase() !== formatSourceLabel(event).toLowerCase() ? (
+            <span>{formatSourceLabel(event)}</span>
           ) : null}
           {context && context !== actorLabel ? <span>{context}</span> : null}
           <time
@@ -1118,10 +1154,12 @@ function evidenceTargetLabel(
   actorLabel: string,
   region: RegionalFormat,
 ): string {
-  const firstLine = event.contentText?.split(/\r?\n/, 1)[0]?.trim();
+  const firstLine = (authoredCaptureFromEvent(event)?.title ?? event.contentText)
+    ?.split(/\r?\n/, 1)[0]
+    ?.trim();
   const subject = firstLine?.length ? firstLine : 'Evidence item';
   const compactSubject = subject.length > 60 ? `${subject.slice(0, 57)}…` : subject;
-  return `${formatSourceLabel(event.source)} evidence “${compactSubject}” from ${actorLabel} at ${formatDisplayDateTime(event.occurredAt, region)}`;
+  return `${formatSourceLabel(event)} evidence “${compactSubject}” from ${actorLabel} at ${formatDisplayDateTime(event.occurredAt, region)}`;
 }
 
 function SourceEvidenceActions({

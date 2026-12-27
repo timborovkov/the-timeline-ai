@@ -1,6 +1,11 @@
 'use client';
 
 import { defaultBoardLanes, defaultBoardRecommendedTypes } from '@timeline/shared/boards/templates';
+import {
+  agentIdentity,
+  agentSurfaceLabel,
+  type AgentIdentity,
+} from '@timeline/shared/timeline/agent-capture';
 import { Check, CircleAlert, CircleCheck, CirclePause, LoaderCircle, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useState, useTransition } from 'react';
@@ -340,6 +345,7 @@ interface SuggestionEvidence {
   senderHandle?: string | null;
   senderTimelineName?: string | null;
   conversationName?: string | null;
+  agent?: AgentIdentity | null;
 }
 
 interface SuggestionBundle {
@@ -389,6 +395,7 @@ function suggestionFromOutput(output: unknown): SuggestionBundle | null {
           typeof itemRecord.senderTimelineName === 'string' ? itemRecord.senderTimelineName : null,
         conversationName:
           typeof itemRecord.conversationName === 'string' ? itemRecord.conversationName : null,
+        agent: itemRecord.agent ? agentIdentity(itemRecord.agent) : null,
       });
     }
   }
@@ -447,7 +454,7 @@ function InlineApprovalCard({ suggestion }: { suggestion: SuggestionBundle }) {
                 eventId={evidence.rawEventId}
                 className="ml-1 text-signal underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fg-muted focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
                 previewText={evidence.quote}
-                source={evidence.source}
+                source={evidence.agent ? agentSurfaceLabel(evidence.agent) : evidence.source}
                 title="Approval evidence"
               >
                 {evidenceSourceContextLabel(evidence)}

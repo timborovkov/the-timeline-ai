@@ -11,6 +11,7 @@ import {
   type TaskProposalBatchClassifier,
 } from '#src/task-categories/proposal.js';
 import { type TeamScope } from '#src/team-scope.js';
+import { agentAttribution } from '#src/timeline/agent-capture.js';
 
 const listPendingApprovalsInput = z.object({
   status: z.enum(['pending', 'failed']).default('pending'),
@@ -229,6 +230,7 @@ export const proposalsTools = [
             sender_handle: ev.senderHandle,
             sender_timeline_name: ev.senderTimelineName,
             conversation_name: ev.conversationName,
+            agent: ev.agent ? agentAttribution(ev.agent) : null,
           })),
           items: suggestion.items.map((item) => ({
             item_id: item.id,

@@ -65,7 +65,7 @@ describe('display labels', () => {
     expect(displaySourceLabel('mcp')).toBe('MCP');
     expect(displaySourceLabel('teams')).toBe('Microsoft Teams');
     expect(displaySourceLabel('calendar')).toBe('Calendar');
-    expect(displaySourceLabel('ingest_webhook')).toBe('Webhook');
+    expect(displaySourceLabel('ingest_webhook')).toBe('Agents and webhooks');
     expect(displaySourceLabel('unknown_internal_source')).toBe('Unavailable source');
   });
 });

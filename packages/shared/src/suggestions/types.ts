@@ -5,6 +5,7 @@ import type { MaintainedRecordField } from '#src/objects/types.js';
 import { uuid } from '#src/suggestions/kinds/fields.js';
 import type { ProposalOperation, ProposalTargetKind } from '#src/suggestions/kinds/index.js';
 import type { SuggestionItemStatus } from '#src/suggestions/status.js';
+import type { AgentIdentity } from '#src/timeline/agent-capture.js';
 
 export type Visibility = EventVisibility;
 export type SuggestionStatus =
@@ -118,6 +119,7 @@ export interface SuggestionItem {
 export interface SuggestionEvidenceChange {
   rawEventId: string;
   source: string | null;
+  agent: AgentIdentity | null;
   savedQuote: string | null;
   currentText: string | null;
   occurredAt: Date | null;
@@ -160,6 +162,8 @@ export interface SuggestionEvidence {
   senderHandle: string | null;
   senderTimelineName: string | null;
   conversationName: string | null;
+  /** Set when an agent posted the evidence, naming it instead of the capture transport. */
+  agent: AgentIdentity | null;
   metadata: Record<string, unknown>;
 }
 

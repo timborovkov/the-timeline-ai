@@ -2,6 +2,8 @@
 
 Expose Timeline as a remote MCP server so external agents can query events, entities, objects, tasks, boards, calendar, documents, and connected integration activity. The endpoint is `<your Timeline origin>/api/mcp/server`. The in-app setup screen is **Connect your agent** (`/app/connect-agent`): pick a client, complete OAuth, then expand Add memory, Timeline skill, or Advanced for the rest. `/app/team/mcp-share` redirects there. In this repository, bundled Codex and Claude Code connections declare only this URL, so OAuth discovery and member consent are the default path after the corresponding server release is deployed; static bearer keys remain available for manual and developer clients.
 
+Notes sent with `timeline.remember` name the agent that posted them. The harness, name, session and model are what the agent says about itself; the connection is the app or key Timeline authenticated. Treat only the connection as proof of origin.
+
 <span id="timeline-mcp-oauth"></span>
 
 ### OAuth discovery and consent

@@ -4,8 +4,9 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 
 import { isTimelineEventClass, type TimelineEventClass } from '#src/event-class.js';
 import { mintCredential } from '#src/ingest-webhooks/keys.js';
+import { AGENT_MEMORY_WEBHOOK_NAME } from '#src/timeline/agent-capture.js';
 
-export const AGENT_MEMORY_WEBHOOK_NAME = 'Agent memory';
+export { AGENT_MEMORY_WEBHOOK_NAME };
 
 export interface IngestWebhookCredentialView {
   id: string;

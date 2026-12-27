@@ -2,6 +2,12 @@
 
 import type { UseInfiniteQueryResult, InfiniteData } from '@tanstack/react-query';
 import { presentDueDate } from '@timeline/shared/time';
+import {
+  agentAttribution,
+  agentCaptureFromEvent,
+  agentCaptureText,
+  agentSurfaceLabel,
+} from '@timeline/shared/timeline/agent-capture';
 import { ExternalLink } from 'lucide-react';
 
 import { InfiniteScroll } from '@/components/collections/infinite-scroll';
@@ -154,48 +160,7 @@ function ObjectSectionItem({ section, item }: { section: Props['section']; item:
       </div>
     );
   }
-  if (section === 'events') {
-    const eventId = text(row.id);
-    const previewText = text(row.contentText);
-    const contentText = previewText || '[empty event]';
-    const occurredAt = rawText(row.occurredAt);
-    const source = text(row.source);
-    return (
-      <div className="grid gap-1">
-        <div className="flex min-w-0 items-start gap-3">
-          <p
-            className={cn(
-              OBJECT_BODY_CLASS,
-              'line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap text-pretty leading-[1.35]',
-            )}
-          >
-            {contentText}
-          </p>
-          {eventId ? (
-            <EvidenceLink
-              eventId={eventId}
-              previewText={previewText}
-              source={source}
-              occurredAt={occurredAt}
-              className={cn(
-                OBJECT_CONTROL_CLASS,
-                'inline-flex shrink-0 items-center gap-1 border-0 bg-transparent px-0 py-0 font-sans no-underline hover:bg-transparent hover:underline',
-              )}
-            >
-              <ExternalLink className="size-3" />
-              View
-            </EvidenceLink>
-          ) : null}
-        </div>
-        <p className={OBJECT_ROW_META_CLASS}>
-          <span className={OBJECT_MONO_META_CLASS}>
-            {formatDisplayDateTime(occurredAt, region)}
-          </span>{' '}
-          · {statusLabel(source || 'unknown')}
-        </p>
-      </div>
-    );
-  }
+  if (section === 'events') return <ObjectEventItem row={row} />;
   const dueRegion = { timezone: workspaceTimezone, locale: region.locale };
   return (
     <div className="min-w-0">
@@ -210,6 +175,53 @@ function ObjectSectionItem({ section, item }: { section: Props['section']; item:
       <p className={cn(OBJECT_ROW_META_CLASS, 'mt-1 line-clamp-2 break-words')}>
         {formatChangeValue(text(row.field), row.previousValue, dueRegion)} →{' '}
         {formatChangeValue(text(row.field), row.newValue, dueRegion)}
+      </p>
+    </div>
+  );
+}
+
+function ObjectEventItem({ row }: { row: Record<string, unknown> }) {
+  const region = useRegionalFormat();
+  const eventId = text(row.id);
+  const agent = agentCaptureFromEvent({
+    source: rawText(row.source),
+    sourceMetadata: row.sourceMetadata,
+  });
+  const previewText = (agent ? agentCaptureText(agent) : null) ?? text(row.contentText);
+  const contentText = previewText || '[empty event]';
+  const occurredAt = rawText(row.occurredAt);
+  const source = agent ? agentSurfaceLabel(agent.identity) : text(row.source);
+  const sourceLabel = agent ? agentAttribution(agent.identity) : statusLabel(source || 'unknown');
+  return (
+    <div className="grid gap-1">
+      <div className="flex min-w-0 items-start gap-3">
+        <p
+          className={cn(
+            OBJECT_BODY_CLASS,
+            'line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap text-pretty leading-[1.35]',
+          )}
+        >
+          {contentText}
+        </p>
+        {eventId ? (
+          <EvidenceLink
+            eventId={eventId}
+            previewText={previewText}
+            source={source}
+            occurredAt={occurredAt}
+            className={cn(
+              OBJECT_CONTROL_CLASS,
+              'inline-flex shrink-0 items-center gap-1 border-0 bg-transparent px-0 py-0 font-sans no-underline hover:bg-transparent hover:underline',
+            )}
+          >
+            <ExternalLink className="size-3" />
+            View
+          </EvidenceLink>
+        ) : null}
+      </div>
+      <p className={OBJECT_ROW_META_CLASS}>
+        <span className={OBJECT_MONO_META_CLASS}>{formatDisplayDateTime(occurredAt, region)}</span>{' '}
+        · {sourceLabel}
       </p>
     </div>
   );

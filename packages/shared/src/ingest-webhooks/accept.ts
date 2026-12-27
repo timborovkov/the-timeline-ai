@@ -36,6 +36,8 @@ export interface AcceptIngestWebhookEvidenceInput {
   credentialId: string | null;
   contentType: string;
   body: string;
+  /** Readable text for the event; defaults to the webhook envelope around `body`. */
+  contentText?: string;
   eventClass: TimelineEventClass;
   visibility: IngestEvidenceVisibility;
   visibilityOwnerUserId: string | null;
@@ -98,11 +100,13 @@ export async function acceptIngestWebhookEvidence(
   const receivedAt = input.receivedAt ?? new Date();
   const bodyHash = hashIngestWebhookBody(input.body);
   const dedupKey = ingestWebhookDedupKey(input.webhookId, bodyHash, receivedAt);
-  const contentText = renderIngestWebhookContent({
-    webhookName: input.webhookName,
-    contentType: input.contentType,
-    body: input.body,
-  });
+  const contentText =
+    input.contentText ??
+    renderIngestWebhookContent({
+      webhookName: input.webhookName,
+      contentType: input.contentType,
+      body: input.body,
+    });
   const requestHeaders = input.requestHeaders ?? {};
   const sourceMetadata = sourceMetadataWithConversationArtifacts(
     {

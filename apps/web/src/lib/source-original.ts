@@ -2,6 +2,7 @@ import {
   isLikelyGeneratedDocumentName,
   truncateFilenameMiddle,
 } from '@timeline/shared/documents/presentation';
+import { agentCaptureFromEvent } from '@timeline/shared/timeline/agent-capture';
 
 const INTERNAL_META_KEYS = new Set([
   'source_payload_ref',
@@ -89,14 +90,8 @@ export function authoredCaptureFromEvent(input: {
   source: string;
   sourceMetadata?: unknown;
 }): { title: string | null; text: string } | null {
-  if (input.source !== 'ingest_webhook') return null;
-  const snapshot = recordValue(recordValue(input.sourceMetadata).source_snapshot);
-  const body = recordValue(
-    typeof snapshot.body === 'string' ? parseJsonString(snapshot.body) : snapshot.body,
-  );
-  if (body.source !== 'mcp_remember') return null;
-  const text = firstString(body.text);
-  return text ? { title: firstString(body.title), text } : null;
+  const capture = agentCaptureFromEvent(input);
+  return capture?.text ? { title: capture.title, text: capture.text } : null;
 }
 
 export function hasSourceOriginal(original: SourceOriginal): boolean {
@@ -126,6 +121,7 @@ function originalLabel(
   if (source === 'slack' || source === 'telegram') return 'Original message';
   if (source === 'meeting') return 'Original transcript';
   if (source === 'ingest_webhook') {
+    if (agentCaptureFromEvent({ source, sourceMetadata: meta })) return 'Original note';
     const name =
       firstString(meta.ingest_webhook_name, meta.webhook_name, snapshot.webhook_name) ?? 'Webhook';
     return `${name} payload`;

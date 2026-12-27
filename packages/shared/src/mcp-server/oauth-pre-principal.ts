@@ -529,6 +529,7 @@ async function resolveStaticBearerKey(db: Db, token: string): Promise<McpAuthPri
     userId: MCP_TEAM_ACTOR_USER_ID,
     keyId: row.id,
     clientId: 'timeline-static-key',
+    connectionName: row.name,
     scopes: Array.isArray(row.scopes) ? (row.scopes as string[]) : ['read'],
     ...(row.expiresAt ? { expiresAt: Math.floor(row.expiresAt.getTime() / 1_000) } : {}),
   };

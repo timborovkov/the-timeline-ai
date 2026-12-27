@@ -2,6 +2,7 @@ import {
   EVENT_SOURCE_LABELS,
   NATIVE_PROVIDER_LABELS,
 } from '@timeline/shared/integrations/provider-labels';
+import { type AgentIdentity, agentAttribution } from '@timeline/shared/timeline/agent-capture';
 
 export interface EvidenceSourceContext {
   source?: string | null;
@@ -9,6 +10,7 @@ export interface EvidenceSourceContext {
   senderHandle?: string | null;
   senderTimelineName?: string | null;
   conversationName?: string | null;
+  agent?: AgentIdentity | null;
 }
 
 function humanizeToken(value: string): string {
@@ -33,6 +35,10 @@ export function evidenceSourceLabel(source: string | null | undefined): string {
 }
 
 export function evidenceSourceContextLabel(evidence: EvidenceSourceContext): string {
+  if (evidence.agent) {
+    const agent = agentAttribution(evidence.agent);
+    return evidence.senderTimelineName ? `${agent} for ${evidence.senderTimelineName}` : agent;
+  }
   const source = evidenceSourceLabel(evidence.source);
   const sourceSenderParts = [evidence.senderName, evidence.senderHandle].filter(
     (part, index, parts): part is string => Boolean(part) && parts.indexOf(part) === index,

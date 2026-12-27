@@ -6,6 +6,11 @@ import type { SourceRef, VisibilityEnvelope } from '#src/reconciliation/core.js'
 import { suggestionDedupeKey } from '#src/suggestions/dedupe-key.js';
 import type { SearchEventArtifactClusterEvidence, TeamScope } from '#src/team-scope.js';
 import {
+  agentAttribution,
+  agentCaptureFromEvent,
+  agentLabel,
+} from '#src/timeline/agent-capture.js';
+import {
   emailEnvelopeAddress,
   emailSenderAddress,
   emailSenderLabel,
@@ -198,6 +203,9 @@ export function evidenceSourceContextForPrompt(
       metadataString(github, 'repo') ??
       metadataString(metadata, 'external_object_id') ??
       metadataString(metadata, 'provider');
+  } else {
+    const agent = agentCaptureFromEvent({ source, sourceMetadata });
+    if (agent) senderName = agentAttribution(agent.identity);
   }
 
   const member = authorUserId
@@ -223,6 +231,8 @@ export function evidenceSourceContextForPrompt(
 
 export function evidenceSurface(source: string, sourceMetadata: unknown): string {
   if (source === 'ingest_webhook') {
+    const agent = agentCaptureFromEvent({ source, sourceMetadata });
+    if (agent) return agentLabel(agent.identity);
     return metadataString(sourceMetadata, 'ingest_webhook_name') ?? 'Ingest webhook';
   }
   if (source === 'integration') {

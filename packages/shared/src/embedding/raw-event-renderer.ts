@@ -4,6 +4,7 @@ import {
   payloadDigestFromMetadata,
   sourcePayloadRefFromMetadata,
 } from '#src/reconciliation/source-snapshot.js';
+import { agentAttribution, agentCaptureFromEvent } from '#src/timeline/agent-capture.js';
 
 type Metadata = Record<string, unknown>;
 
@@ -267,6 +268,13 @@ function renderCalendarContext(meta: Metadata): string | null {
 }
 
 function renderIngestWebhookContext(meta: Metadata): string | null {
+  const agent = agentCaptureFromEvent({ source: 'ingest_webhook', sourceMetadata: meta });
+  if (agent) {
+    const parts = ['Agent note'];
+    pushPart(parts, 'from', agentAttribution(agent.identity));
+    pushPart(parts, 'connection', agent.identity.connection);
+    return parts.join(' | ');
+  }
   const parts = ['Ingest webhook'];
   pushPart(parts, 'name', metadataString(meta, 'ingest_webhook_name', 120));
   pushPart(parts, 'id', metadataString(meta, 'ingest_webhook_id'));

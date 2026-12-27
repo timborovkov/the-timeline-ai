@@ -25,7 +25,7 @@ export const TIMELINE_SOURCES = [
   ['meeting', 'Meeting'],
   ['integrations', 'Integrations'],
   ['integration', 'Integration'],
-  ['ingest_webhook', 'Ingest webhook'],
+  ['ingest_webhook', 'Agents and webhooks'],
   ['calendar', 'Calendar'],
   ['system', 'System'],
 ] as const;

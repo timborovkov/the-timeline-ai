@@ -14,6 +14,7 @@ import {
   sourcePayloadRefFromMetadata,
 } from '#src/reconciliation/source-snapshot.js';
 import { stableSha256Digest } from '#src/reconciliation/stable-digest.js';
+import { agentCaptureFromEvent } from '#src/timeline/agent-capture.js';
 
 const INTEGRATION_NORMALIZER_VERSION = 'integration-normalize-2026-06';
 const RAW_EVENT_NORMALIZER_VERSION = 'raw-event-normalize-2026-06';
@@ -529,7 +530,11 @@ function rawEvidenceTitle(source: string, metadata: Record<string, unknown>): st
     );
   }
   if (source === 'ingest_webhook')
-    return metadataString(metadata, 'ingest_webhook_name') ?? 'Ingest webhook event';
+    return (
+      agentCaptureFromEvent({ source, sourceMetadata: metadata })?.title ??
+      metadataString(metadata, 'ingest_webhook_name') ??
+      'Ingest webhook event'
+    );
   if (source === 'meeting')
     return metadataString(metadata, 'meeting_title') ?? 'Meeting transcript';
   if (source === 'document') return metadataString(metadata, 'document_title') ?? 'Document event';

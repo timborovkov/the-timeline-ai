@@ -3,6 +3,11 @@
 import { isProposalTargetKind, PROPOSAL_KINDS } from '@timeline/shared/suggestions/kinds';
 import { taskCategoryLabel, type TaskCategory } from '@timeline/shared/task-categories/types';
 import { presentDueDate } from '@timeline/shared/time';
+import {
+  type AgentIdentity,
+  agentLabel,
+  agentSurfaceLabel,
+} from '@timeline/shared/timeline/agent-capture';
 import { ArrowRight, Check, ExternalLink, GitMerge, Inbox } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -93,6 +98,7 @@ interface SuggestionEvidence {
   senderHandle?: string | null;
   senderTimelineName?: string | null;
   conversationName?: string | null;
+  agent?: AgentIdentity | null;
   metadata?: Record<string, unknown>;
 }
 
@@ -619,9 +625,15 @@ function calendarEventRange(
 function approvalSourceLabel(bundle: SuggestionBundle): string {
   if (bundle.source === 'chat') return 'From Ask';
   const sources = uniqueStrings(
-    bundle.evidence.flatMap((evidence) => (evidence.source ? [evidence.source] : [])),
+    bundle.evidence.flatMap((evidence) =>
+      evidence.agent
+        ? [agentLabel(evidence.agent)]
+        : evidence.source
+          ? [evidenceSourceLabel(evidence.source)]
+          : [],
+    ),
   );
-  return sources.length === 1 ? evidenceSourceLabel(sources[0] ?? null) : 'From captured work';
+  return sources.length === 1 && sources[0] ? sources[0] : 'From captured work';
 }
 
 function objectMergeHref(item: SuggestionItem): string {
@@ -2121,8 +2133,9 @@ function ApprovalItemEvidence({ item }: { item: SuggestionItem }) {
   const evidenceBySurface = new Map<string, NonNullable<SuggestionItem['evidence']>[number][]>();
   for (const evidence of item.evidence) {
     const surface = evidence.metadata?.evidence_surface;
-    const label =
-      typeof surface === 'string' && surface.trim()
+    const label = evidence.agent
+      ? agentLabel(evidence.agent)
+      : typeof surface === 'string' && surface.trim()
         ? surface.trim()
         : evidenceSourceLabel(evidence.source);
     evidenceBySurface.set(label, [...(evidenceBySurface.get(label) ?? []), evidence]);
@@ -2144,7 +2157,7 @@ function ApprovalItemEvidence({ item }: { item: SuggestionItem }) {
                   key={ev.rawEventId}
                   eventId={ev.rawEventId}
                   previewText={ev.quote}
-                  source={ev.source}
+                  source={ev.agent ? agentSurfaceLabel(ev.agent) : ev.source}
                   occurredAt={ev.occurredAt}
                   className="group grid min-w-0 gap-1 py-1 text-fg-dim transition-colors hover:text-fg"
                 >
@@ -2188,7 +2201,7 @@ function ApprovalEvidence({ bundle }: { bundle: SuggestionBundle }) {
           key={ev.rawEventId}
           eventId={ev.rawEventId}
           previewText={ev.quote}
-          source={ev.source}
+          source={ev.agent ? agentSurfaceLabel(ev.agent) : ev.source}
           occurredAt={ev.occurredAt}
           className="group grid gap-1 py-1 text-xs text-fg-dim transition-colors hover:text-fg"
         >

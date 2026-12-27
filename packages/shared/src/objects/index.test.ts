@@ -3446,6 +3446,39 @@ describe('object scope — notes and suggestions', () => {
     );
   });
 
+  it('names the agent and shows its words when a note is related evidence', async () => {
+    const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
+    const task = await scope.createObject({
+      type: 'task',
+      canonicalName: 'Rotate the Larkspur gateway certificate',
+      actor: { kind: 'user', userId: USER_OWNER },
+    });
+    const body = JSON.stringify({
+      source: 'mcp_remember',
+      text: 'Rotate the Larkspur gateway certificate before Friday.',
+    });
+    await db.insert(rawEvents).values({
+      teamId: TEAM_A,
+      authorUserId: USER_OWNER,
+      source: 'ingest_webhook',
+      contentText: `Ingest webhook: MCP remember\nContent-Type: application/json\n\n${body}`,
+      sourceMetadata: { ingest_origin: 'mcp_remember', agent: { harness: 'Claude Code' } },
+      occurredAt: new Date('2026-06-29T11:00:00.000Z'),
+      visibility: 'team',
+    });
+
+    const detail = await scope.getObject(task.id);
+
+    const note = {
+      source: 'Claude Code',
+      contentText: 'Rotate the Larkspur gateway certificate before Friday.',
+    };
+    expect(detail?.connectedWork.timelineEvents).toEqual([expect.objectContaining(note)]);
+    expect(detail?.provenance.relatedEvidence[0]?.evidence).toEqual([
+      expect.objectContaining(note),
+    ]);
+  });
+
   it('keeps multi-kilobyte related evidence compact without duplicating raw content', async () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const task = await scope.createObject({

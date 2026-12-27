@@ -6,6 +6,7 @@ import {
   EXTERNAL_PROVIDER_LABELS,
   NATIVE_PROVIDER_LABELS,
 } from '@timeline/shared/integrations/provider-labels';
+import { agentCaptureFromEvent, agentSurfaceLabel } from '@timeline/shared/timeline/agent-capture';
 
 // Native provider logos come from their descriptors.
 const CONNECTOR_ASSETS = new Set([
@@ -123,6 +124,8 @@ export function citationSourceLabel(input: {
   fallback?: string;
 }): string {
   const metadata = input.metadata ?? {};
+  const agent = agentCaptureFromEvent({ source: input.source, sourceMetadata: metadata });
+  if (agent) return agentSurfaceLabel(agent.identity);
   const source = normalize(input.source);
   const provider = providerId(metadata, source);
   const platform = normalize(stringMeta(metadata, 'platform'));

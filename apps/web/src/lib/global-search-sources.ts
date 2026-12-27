@@ -20,5 +20,6 @@ const SOURCE_ORDER = [
 
 export const GLOBAL_SEARCH_SOURCE_OPTIONS = SOURCE_ORDER.map((value) => ({
   value,
-  label: EVENT_SOURCE_LABELS[value],
+  // One stored source holds both, so the filter names both.
+  label: value === 'ingest_webhook' ? 'Agents and webhooks' : EVENT_SOURCE_LABELS[value],
 }));

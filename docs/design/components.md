@@ -267,7 +267,9 @@ pulses. Opening a row shows a human source summary first. Original source
 collapsed inspector disclosure. Recognized MCP remember captures preview their
 authored title and text instead of the transport envelope; the complete stored
 payload remains available in that disclosure. Other source formats retain their
-existing fallback. Original previews render HTML in a sandboxed
+existing fallback. Agent notes name the agent, its harness and session wherever a
+source is shown, use the agent icon, and never appear as a webhook; filters that
+cover both read “Agents and webhooks”. Original previews render HTML in a sandboxed
 frame, text as prose, JSON in Commit Mono. Attached documents link to the
 document drive. Exact timestamps, ownership/visibility internals, source IDs,
 and other implementation keys stay inside `TechnicalDetails`. Ask answers and

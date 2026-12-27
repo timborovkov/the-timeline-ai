@@ -79,6 +79,20 @@ export function toTimelineMomentHeader(
   ) as MaterializedMomentMetadata;
   const id = timelineMomentPublicId(row.momentKey);
   const aiTitle = presentText(row.aiTitle);
+  // Rows stored before agents identified themselves carry the capture transport's name
+  // and envelope until their moment is next rebuilt.
+  const legacyAgentNote = row.kind === 'webhook' && row.sourceLabel === 'MCP remember';
+  if (legacyAgentNote) {
+    row = {
+      ...row,
+      kind: 'agent_note',
+      sourceLabel: 'Agent',
+      contextLabel: 'Agent',
+      deterministicTitle: 'Agent note',
+      deterministicSubtitle: null,
+      deterministicPreview: null,
+    };
+  }
   return {
     id,
     momentId: row.id,

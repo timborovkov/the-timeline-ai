@@ -14,6 +14,12 @@ import {
   NATIVE_PROVIDER_LABELS,
 } from '#src/integrations/provider-labels.js';
 import { stableJson } from '#src/reconciliation/stable-json.js';
+import {
+  agentCaptureFromEvent,
+  agentLabel,
+  agentSessionLabel,
+  agentSurfaceLabel,
+} from '#src/timeline/agent-capture.js';
 
 const ISO_INSTANT_PATTERN = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z\b/g;
 const PROVIDER_LABELS: Record<string, string> = {
@@ -109,6 +115,7 @@ export type TimelineMomentKind =
   | 'ci_deploy'
   | 'incident'
   | 'integration_activity'
+  | 'agent_note'
   | 'webhook'
   | 'system'
   | 'note';
@@ -922,6 +929,8 @@ function actorLabel(event: TimelineEvent, authorMap: Map<string, TimelineAuthor>
     }
     return authorName(event, authorMap) ?? 'Integration';
   }
+  const agent = agentCaptureFromEvent(event);
+  if (agent) return agentLabel(agent.identity);
   return authorName(event, authorMap) ?? SOURCE_LABEL[event.source];
 }
 
@@ -990,6 +999,8 @@ function contextLabel(event: TimelineEvent, timezone?: string): string {
     return type ? `${provider} · ${type}` : provider;
   }
   if (event.source === 'ingest_webhook') {
+    const agent = agentCaptureFromEvent(event);
+    if (agent) return agentSessionLabel(agent.identity) ?? agentSurfaceLabel(agent.identity);
     return label(stringMeta(meta, 'ingest_webhook_name'), 'Ingest webhook');
   }
   return SOURCE_LABEL[event.source];
@@ -997,7 +1008,7 @@ function contextLabel(event: TimelineEvent, timezone?: string): string {
 
 function summaryForEvent(event: TimelineEvent, timezone?: string): string {
   const meta = metaObject(event.sourceMetadata);
-  const content = event.contentText?.trim();
+  const content = agentCaptureFromEvent(event)?.text ?? event.contentText?.trim();
   if (event.source === 'meeting') {
     const summary = stringMeta(meta, 'summary');
     if (summary) return displayText(summary, { timezone });
@@ -1341,7 +1352,8 @@ function momentKindForGroup(sorted: TimelineEvent[]): TimelineMomentKind {
   if (lead.source === 'email') return 'email_thread';
   if (lead.source === 'calendar') return 'calendar';
   if (lead.source === 'document') return 'document';
-  if (lead.source === 'ingest_webhook') return 'webhook';
+  if (lead.source === 'ingest_webhook')
+    return agentCaptureFromEvent(lead) ? 'agent_note' : 'webhook';
   if (lead.source === 'system') return 'system';
   if (lead.source === 'integration') {
     const github = nestedRecord(meta, 'github');
@@ -1410,6 +1422,12 @@ function titleForGroup(
     return `${providerDisplayName(provider)} ${eventType}${resource ? ` · ${resource}` : ''}`;
   }
   if (displayLead.source === 'ingest_webhook') {
+    const agent = agentCaptureFromEvent(displayLead);
+    if (agent) {
+      return agent.title
+        ? clipped(displayText(agent.title, { timezone }), 92)
+        : clippedTitle(summaryForEvent(displayLead, timezone), 'Agent note');
+    }
     return `${stringMeta(meta, 'ingest_webhook_name') ?? 'Webhook'} evidence received`;
   }
   return clippedTitle(
@@ -1578,6 +1596,8 @@ function sourceLabelForEvent(event: TimelineEvent): string {
     return providerDisplayName(stringMeta(meta, 'provider'));
   }
   if (event.source === 'ingest_webhook') {
+    const agent = agentCaptureFromEvent(event);
+    if (agent) return agentSurfaceLabel(agent.identity);
     return stringMeta(meta, 'ingest_webhook_name') ?? SOURCE_LABEL.ingest_webhook;
   }
   return SOURCE_LABEL[event.source];
@@ -1809,7 +1829,12 @@ export function buildTimelineMomentFromGroup<
     ),
   );
   const contextLabels = uniqueStrings(sorted.map((event) => contextLabel(event, timezone)));
-  const sourceLabels = uniqueStrings(sorted.map((event) => SOURCE_LABEL[event.source]));
+  const sourceLabels = uniqueStrings(
+    sorted.map((event) => {
+      const agent = agentCaptureFromEvent(event);
+      return agent ? agentSurfaceLabel(agent.identity) : SOURCE_LABEL[event.source];
+    }),
+  );
   const summary =
     sorted.length === 1
       ? summaryForEvent(lead, timezone)
@@ -1850,7 +1875,7 @@ export function buildTimelineMomentFromGroup<
     timeLabel: timeLabel(sorted, timezone),
     source: displayLead.source,
     sourceLabel: sourceLabelForEvent(displayLead),
-    sourceIcon: SOURCE_ICON[displayLead.source],
+    sourceIcon: kind === 'agent_note' ? 'agent' : SOURCE_ICON[displayLead.source],
     eventClass,
     visualWeight: visualWeightForEventClass(eventClass, groupingMode),
     actorLabel: actorLabelForGroup(displayLead, sorted, authorMap),

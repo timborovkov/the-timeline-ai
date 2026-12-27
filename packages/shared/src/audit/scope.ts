@@ -12,6 +12,7 @@ import type {
 } from '@timeline/db/contracts/workspace-access';
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
+import { agentSurfaceLabelSql } from '#src/timeline/agent-capture-sql.js';
 import { rawEventVisibleToUser } from '#src/visibility.js';
 
 export type AuditAction =
@@ -168,7 +169,11 @@ export function createAuditScope(deps: {
     const eventIds = idsByType.get('raw_event') ?? [];
     if (eventIds.length > 0) {
       const visibleEvents = await db
-        .select({ id: rawEvents.id, source: rawEvents.source, occurredAt: rawEvents.occurredAt })
+        .select({
+          id: rawEvents.id,
+          source: sql<string>`COALESCE(${agentSurfaceLabelSql()}, ${rawEvents.source}::text)`,
+          occurredAt: rawEvents.occurredAt,
+        })
         .from(rawEvents)
         .where(
           and(

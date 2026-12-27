@@ -1006,6 +1006,7 @@ describe('TimelineList inspector source caps', () => {
             source: 'mcp_remember',
             title: 'Launch review',
             text: 'Keep the pilot limited until Maya approves the checklist.',
+            agent: { harness: 'Claude Code', name: 'Release bot', session: 'run-42' },
           }),
         },
       },
@@ -1028,9 +1029,10 @@ describe('TimelineList inspector source caps', () => {
     const note = screen.getByText('Keep the pilot limited until Maya approves the checklist.');
     expect(note.tagName).toBe('P');
     expect(note.className).toContain('whitespace-pre-wrap');
-    expect(screen.getByText('MCP remember payload').closest('details')?.hasAttribute('open')).toBe(
-      false,
-    );
+    expect(screen.getByText('Original note').closest('details')?.hasAttribute('open')).toBe(false);
+    expect(screen.getAllByText('Release bot').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Claude Code').length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/ingest webhook/i);
   });
 
   it('reveals older source evidence in batches without exposing orphaned controls', () => {
