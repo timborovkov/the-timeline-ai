@@ -198,6 +198,7 @@ describe('email dispatcher', () => {
     expect(queues.suggestions.enqueueSuggestion).toHaveBeenCalledWith({
       rawEventId: row?.id,
       teamId: TEAM_ID,
+      awaitExtraction: true,
     });
   });
 
@@ -475,6 +476,7 @@ describe('email dispatcher', () => {
     expect(queues.suggestions.enqueueSuggestion).toHaveBeenLastCalledWith({
       rawEventId: rows[0]?.id,
       teamId: TEAM_ID,
+      awaitExtraction: true,
     });
   });
 
@@ -582,6 +584,7 @@ describe('email dispatcher', () => {
     expect(queues.suggestions.enqueueSuggestion).toHaveBeenCalledWith({
       rawEventId: parent?.id,
       teamId: TEAM_ID,
+      awaitExtraction: true,
     });
   });
 

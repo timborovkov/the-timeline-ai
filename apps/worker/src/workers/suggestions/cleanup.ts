@@ -24,6 +24,7 @@ import {
   log,
   makeModelVersion,
   PSEUDO_USER,
+  recordFromUnknown,
   suggestionModelId,
   usableRawEventIds,
 } from '#src/workers/suggestions/common.js';
@@ -102,6 +103,35 @@ async function rejectedApprovalOutputExists(
     )
     .limit(1);
   return legacyRows.length > 0;
+}
+
+/**
+ * Decides which records this batch may skip model review for: those unchanged since
+ * the returned time, or none when it is null. The run keeps the answer for its later
+ * batches, and a completed run whose review version held throughout becomes the next
+ * run's starting point.
+ */
+async function reviewBaseline(
+  deps: SuggestionDeps,
+  maintenance: ReturnType<typeof withTeam>['engineMaintenance'],
+  run: { cursor: string | null; metadata: unknown },
+  manual: boolean,
+): Promise<{ since: Date | null; metadata: Record<string, unknown> }> {
+  const version = deps.models.available()
+    ? `${makeModelVersion(suggestionModelId(deps.models, 'cleanup'))}|${suggestions.IDENTITY_POLICY_VERSION}`
+    : null;
+  const stored = recordFromUnknown(run.metadata);
+  let since: Date | null = null;
+  let reviewVersion = version;
+  if (run.cursor === null) {
+    since = version && !manual ? await maintenance.reviewedSince(version) : null;
+  } else if (!version || stored.reviewVersion !== version) {
+    // Earlier batches were reviewed differently, so the next run must review everything.
+    reviewVersion = null;
+  } else if (!manual && typeof stored.reviewedSince === 'string') {
+    since = new Date(stored.reviewedSince);
+  }
+  return { since, metadata: { reviewVersion, reviewedSince: since?.toISOString() ?? null } };
 }
 
 export async function processObjectCleanupJob(
@@ -188,14 +218,38 @@ export async function processObjectCleanupJob(
       let hasMore = false;
       try {
         // Internal bounded work per invocation. The durable cursor resumes on the next tick.
+        const baseline = await reviewBaseline(
+          deps,
+          scope.engineMaintenance,
+          run,
+          data.triggeredBy === 'manual',
+        );
+        await checkpoint({ status: 'running', metadata: baseline.metadata });
         const page = await scope.engineMaintenance.cleanupPage(cursor, run.startedAt, 25);
         hasMore = page.length === 25;
+        const changed = baseline.since
+          ? await scope.engineMaintenance.changedObjectIds(
+              page.map((object) => object.id),
+              baseline.since,
+            )
+          : null;
+        if (changed)
+          log.info(
+            { teamId, runId: run.id, records: page.length, changed: changed.size },
+            'cleanup skips model review of unchanged records',
+          );
         for (const object of page) {
           if (!object.archivedAt) {
             await createObjectCleanupSuggestionsForTeam(
               deps,
               teamId,
-              { triggeredBy: data.triggeredBy ?? 'daily', objectId: object.id },
+              {
+                triggeredBy: data.triggeredBy ?? 'daily',
+                objectId: object.id,
+                ...(baseline.since && !changed?.has(object.id)
+                  ? { unchangedSince: baseline.since }
+                  : {}),
+              },
               { ...state, maintenanceLease: { id: run.id, token: lease } },
             );
             void scope.objects.enqueueObjectSummaryRefresh(object.id).catch(() => {
@@ -238,10 +292,17 @@ export async function processObjectCleanupJob(
 async function createObjectCleanupSuggestionsForTeam(
   deps: SuggestionDeps,
   teamId: string,
-  opts: { triggeredBy: string; objectId?: string; preferRepairSubject?: boolean },
+  opts: {
+    triggeredBy: string;
+    objectId?: string;
+    preferRepairSubject?: boolean;
+    /** The record has nothing new since then, so a model would only repeat its last review. */
+    unchangedSince?: Date;
+  },
   state: SuggestionJobState,
 ): Promise<void> {
   const { db } = deps;
+  const { unchangedSince } = opts;
   const modelId = suggestionModelId(deps.models, 'cleanup');
   if (opts.objectId) {
     const [repairTarget] = await db
@@ -308,7 +369,8 @@ async function createObjectCleanupSuggestionsForTeam(
   } | null = null;
   if (repairSubject && ['project', 'company'].includes(repairSubject.type)) {
     const candidates = await scope.engineMaintenance.identityCandidates(repairSubject);
-    if (getEnv().QDRANT_URL && getEnv().OPENROUTER_API_KEY) {
+    // A changed record is compared with this one during its own review.
+    if (!unchangedSince && getEnv().QDRANT_URL && getEnv().OPENROUTER_API_KEY) {
       const semantic = await scope.engineMaintenance.semanticCandidates(
         repairSubject.canonicalName,
       );
@@ -317,7 +379,7 @@ async function createObjectCleanupSuggestionsForTeam(
     }
     for (const candidate of candidates)
       if (!mergeCandidates.some((row) => row.id === candidate.id)) mergeCandidates.push(candidate);
-    if (candidates.length && deps.models.available()) {
+    if (!unchangedSince && candidates.length && deps.models.available()) {
       const evidence = await scope.engineMaintenance.identityEvidence([
         repairSubject.id,
         ...candidates.map((row) => row.id),
@@ -587,7 +649,7 @@ async function createObjectCleanupSuggestionsForTeam(
 
   const semanticReview = deps.models.available();
   const repairEvidence =
-    repairSubject && semanticReview
+    repairSubject && semanticReview && !unchangedSince
       ? await deps.evidence.identityEvidence(scope, [repairSubject.id])
       : [];
 
@@ -602,6 +664,8 @@ async function createObjectCleanupSuggestionsForTeam(
           ].filter(
             (candidate) =>
               candidate.rawEventId &&
+              // New work can name an unchanged record, and only this side looks for it.
+              (!unchangedSince || candidate.updatedAt >= unchangedSince) &&
               !relationshipDedupe.keys.has(relatedRelationshipKey(repairObjectId, candidate.id)),
           )
         : [];

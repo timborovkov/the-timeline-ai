@@ -207,6 +207,7 @@ describe('processTranscribeJob', () => {
     expect(enqueueSuggestion).toHaveBeenCalledWith({
       rawEventId: RAW_EVENT_ID,
       teamId: TEAM_ID,
+      awaitExtraction: true,
     });
   });
 
@@ -515,6 +516,7 @@ describe('processTranscribeJob', () => {
     expect(enqueueSuggestion).toHaveBeenCalledWith({
       rawEventId: job.rawEventId,
       teamId: TEAM_ID,
+      awaitExtraction: true,
     });
 
     const enqueueConversationReview = vi.fn().mockResolvedValue(undefined);

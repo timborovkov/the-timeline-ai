@@ -366,6 +366,8 @@ export const WORKSPACE_OPERATOR_POLICY = {
   'engineMaintenance.releaseRun': write,
   'engineMaintenance.renewRun': write,
   'engineMaintenance.cleanupPage': read,
+  'engineMaintenance.reviewedSince': read,
+  'engineMaintenance.changedObjectIds': read,
   'engineMaintenance.identityCandidates': read,
   'engineMaintenance.identityEvidence': read,
   'engineMaintenance.humanEditedFields': read,

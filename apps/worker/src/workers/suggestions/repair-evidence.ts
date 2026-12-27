@@ -25,6 +25,7 @@ interface RepairRelationshipCandidate {
   canonicalName: string;
   type: EntityType;
   aliases: unknown;
+  updatedAt: Date;
   factCount: number;
   rawEventId: string;
   statement: string;
@@ -52,6 +53,7 @@ export async function repairRelationshipCandidates(
       canonicalName: entities.canonicalName,
       type: entities.type,
       aliases: entities.aliases,
+      updatedAt: entities.updatedAt,
       factId: factsTable.id,
       factStatement: factsTable.statement,
       rawEventId: factsTable.rawEventId,
@@ -96,6 +98,7 @@ export async function repairRelationshipCandidates(
       canonicalName: row.canonicalName,
       type: row.type,
       aliases: row.aliases,
+      updatedAt: row.updatedAt,
       rawEventId: row.rawEventId,
       statement: row.statement,
       factIds: new Set([row.factId]),
@@ -108,6 +111,7 @@ export async function repairRelationshipCandidates(
       canonicalName: candidate.canonicalName,
       type: candidate.type,
       aliases: candidate.aliases,
+      updatedAt: candidate.updatedAt,
       rawEventId: candidate.rawEventId,
       statement: candidate.statement,
       factCount: candidate.factIds.size,
@@ -135,6 +139,7 @@ export async function repairConnectedWorkRelationshipCandidates(
       canonicalName: entities.canonicalName,
       type: entities.type,
       aliases: entities.aliases,
+      updatedAt: entities.updatedAt,
       rawEventId: rawEvents.id,
       statement: rawEvents.contentText,
     })
@@ -171,6 +176,7 @@ export async function repairConnectedWorkRelationshipCandidates(
       canonicalName: row.canonicalName,
       type: row.type,
       aliases: row.aliases,
+      updatedAt: row.updatedAt,
       factCount: 1,
       rawEventId: row.rawEventId,
       statement: row.statement,

@@ -1,17 +1,22 @@
-import { type Db, ingestWebhooks, rawEvents } from '@timeline/db';
+import { type Db, rawEvents } from '@timeline/db';
 import { conversationReview, getEnv, integrations, queue, withTeam } from '@timeline/shared';
 import { setModelCallEventSource } from '@timeline/shared/billing';
 import { UnrecoverableError, type Worker } from 'bullmq';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 
 import { startQueueWorker } from '#src/job-runner.js';
+import {
+  agentReportKey,
+  ingestWebhookProposalsDisabled,
+  scheduleAgentReportReview,
+} from '#src/workers/suggestions/agent-reports.js';
 import { processObjectCleanupJob } from '#src/workers/suggestions/cleanup.js';
 import {
+  extractionSettled,
   isCommunicationIntegrationEvent,
   log,
   makeModelVersion,
   PSEUDO_USER,
-  type RawEventRow,
   recordFromUnknown,
   stampSuggestionMetadata,
   suggestionModelId,
@@ -28,26 +33,6 @@ import {
 import { processDocumentSuggestions } from '#src/workers/suggestions/document.js';
 import { runSuggestionExtraction } from '#src/workers/suggestions/extraction.js';
 import { eventSource } from '#src/workers/suggestions/sources/event.js';
-
-async function ingestWebhookProposalsDisabled(db: Db, row: RawEventRow): Promise<boolean> {
-  if (row.source !== 'ingest_webhook') return false;
-  const metadata = (row.sourceMetadata ?? {}) as Record<string, unknown>;
-  if (metadata.proposal_generation_enabled === false) return true;
-
-  const webhookId = metadata.ingest_webhook_id;
-  if (typeof webhookId !== 'string') return false;
-
-  const [webhook] = await db
-    .select({
-      disabledAt: ingestWebhooks.disabledAt,
-      proposalGenerationEnabled: ingestWebhooks.proposalGenerationEnabled,
-    })
-    .from(ingestWebhooks)
-    .where(and(eq(ingestWebhooks.id, webhookId), eq(ingestWebhooks.teamId, row.teamId)))
-    .limit(1);
-  if (!webhook) return false;
-  return webhook.disabledAt !== null || !webhook.proposalGenerationEnabled;
-}
 
 /** A queued suggestion payload, classified once; queued job names and payloads are unchanged. */
 type SuggestionJob =
@@ -127,6 +112,9 @@ export async function processSuggestionJob(
       return;
   }
 }
+
+/** How long a captured event waits for its extraction before it is reviewed without facts. */
+const AWAIT_EXTRACTION_MS = 10 * 60_000;
 
 async function processRawEventJob(
   deps: SuggestionDeps,
@@ -223,6 +211,17 @@ async function processRawEventJob(
   }
   if (!env.OPENROUTER_API_KEY) {
     throw new UnrecoverableError('suggestions: OPENROUTER_API_KEY not configured');
+  }
+  const reportKey = agentReportKey(row);
+  if (reportKey) {
+    await scheduleAgentReportReview(deps, row, reportKey, modelVersion);
+    return;
+  }
+  if (data.awaitExtraction && !extractionSettled(recordFromUnknown(row.sourceMetadata))) {
+    // Extraction hands the event over with its facts. This job only covers a
+    // hand-off that never comes; otherwise it finds the event settled and stops.
+    await deps.queue.enqueue({ rawEventId, teamId }, { delayMs: AWAIT_EXTRACTION_MS });
+    return;
   }
   await runSuggestionExtraction(
     deps,

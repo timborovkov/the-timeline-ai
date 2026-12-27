@@ -2576,6 +2576,9 @@
   "apps/worker/src/workers/proposal-evidence.test.ts": {
     "group": "unit"
   },
+  "apps/worker/src/workers/suggestions/agent-reports.test.ts": {
+    "group": "integration"
+  },
   "apps/worker/src/workers/suggestions/stages/grounding.test.ts": {
     "group": "unit"
   },
