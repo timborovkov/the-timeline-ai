@@ -291,6 +291,10 @@ The required hosted routing policy is:
 - every supported API surface explicitly disables persistent response caching;
 - OpenRouter may select any eligible ZDR upstream for a `zdr_required` model;
   Timeline does not pin an infrastructure provider;
+- chat and structured requests carry a `session_id` so related calls reuse one
+  endpoint's prompt cache. It must stay a hash of a conversation, turn or stage
+  key: never send a raw workspace, user or conversation identifier. It does not
+  relax the ZDR or no-collection filters;
 - the single production key is restricted to the exact code-owned model
   catalog and production refuses to start unless `OPENROUTER_GUARDRAIL_ID` is
   set for that inference key. The env var is a startup gate only; Timeline does

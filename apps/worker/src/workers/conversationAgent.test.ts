@@ -102,11 +102,14 @@ describe('conversation agent worker', () => {
     ).resolves.toEqual({ turnId, status: 'delivered' });
 
     expect(delivery.deliverAnswer).toHaveBeenCalledWith('The durable answer');
+    const turns = await db.select().from(chatSurfaceTurns).where(eq(chatSurfaceTurns.id, turnId));
     expect(askAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ deliverySurface: 'telegram' }),
+      expect.objectContaining({
+        deliverySurface: 'telegram',
+        conversationId: turns[0]?.chatSessionId,
+      }),
       expect.any(Object),
     );
-    const turns = await db.select().from(chatSurfaceTurns).where(eq(chatSurfaceTurns.id, turnId));
     expect(turns[0]).toMatchObject({
       status: 'delivered',
       answerText: 'The durable answer',

@@ -17,8 +17,11 @@ import {
   type AskBillingError,
 } from '#src/billing/admission.js';
 import {
+  addAiTokenUsage,
+  aiTokenUsageFromFinishEvent,
   openRouterUsdCostFromFinishEvent,
   openRouterUsdForCompletedStream,
+  type AiTokenUsage,
   type OpenRouterFinishEvent,
 } from '#src/billing/openrouter-usage.js';
 import { streamChat, type ChatDeps, type StreamChatInput } from '#src/llm/chat.js';
@@ -33,6 +36,8 @@ export interface PrepareAgentTurnInput {
   scope: TeamScope;
   /** Billing and presentation surface: `web`, `mcp`, or an external chat provider. */
   deliverySurface: string;
+  /** Id of the ongoing conversation; its turns then share one provider prompt cache. */
+  conversationId?: string | undefined;
   /** Prompt display name. Defaults to the identity context name, then "a teammate". */
   userName?: string | undefined;
   /** Team name to use when the scope has no team row; without it the turn ends as `no_team`. */
@@ -78,6 +83,8 @@ export interface AgentTurnBilling {
   /** True once any provider usage was recorded, settled or not. */
   hasUsage(): boolean;
   totalUsd(): number;
+  /** Tokens of every completed step, including the part served from prompt cache. */
+  tokens(): AiTokenUsage | undefined;
   settle(model?: string, options?: { providerUsageIncomplete?: boolean }): Promise<void>;
   /** Settles completed steps of an aborted stream; their finish payloads may be missing. */
   settleAborted(steps: readonly OpenRouterFinishEvent[], model?: string): Promise<void>;
@@ -153,6 +160,7 @@ export async function prepareAgentTurn(
             presentation,
             ...fields,
             openRouterUsd: billing?.totalUsd() ?? 0,
+            tokens: billing?.tokens(),
           },
           message,
         );
@@ -169,6 +177,7 @@ function createTurnBilling(
   // Settled usage, plus usage of completed steps whose stream has not finished.
   let openRouterUsd = 0;
   let streamedOpenRouterUsd = 0;
+  let tokens: AiTokenUsage | undefined;
   const stageUsd: Partial<Record<AiStage, number>> = Object.fromEntries(
     (input.billingStages ?? []).map((stage) => [stage, 0]),
   );
@@ -216,9 +225,12 @@ function createTurnBilling(
     stream: (request, deps) =>
       streamChat(
         {
+          // Without a conversation, the steps of this turn still resend each other's prefix.
+          cacheKey: input.conversationId ? `conversation:${input.conversationId}` : operationId,
           ...request,
           onStepEnd: (step) => {
             streamedOpenRouterUsd += openRouterUsdCostFromFinishEvent(step);
+            tokens = addAiTokenUsage(tokens, aiTokenUsageFromFinishEvent(step));
             return request.onStepEnd?.(step);
           },
           onEnd: (event) => {
@@ -237,6 +249,7 @@ function createTurnBilling(
     },
     hasUsage,
     totalUsd: () => openRouterUsd,
+    tokens: () => tokens,
     settle,
     settleAborted: async (steps, model) => {
       // Settle only after the SDK has drained completed steps. The abort can

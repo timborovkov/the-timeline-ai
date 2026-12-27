@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { generateText } from 'ai';
 
 /** Canonical OpenRouter API boundary used by hosted production. */
@@ -74,6 +76,15 @@ export function openRouterPrivateProviderRouting(
     ...unrestrictedProvider,
     ...OPENROUTER_PRIVATE_PROVIDER_ROUTING,
   };
+}
+
+/**
+ * OpenRouter `session_id`. Every eligible host keeps its own prompt cache, so calls
+ * that share a prompt prefix must share a key to land on the same one. Hashed because
+ * the key leaves the workspace: a conversation id must not.
+ */
+export function openRouterSessionId(cacheKey: string): string {
+  return createHash('sha256').update(cacheKey).digest('hex');
 }
 
 export function openRouterPrivateProviderOptions(

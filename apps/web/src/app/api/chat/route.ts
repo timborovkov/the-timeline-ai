@@ -173,6 +173,7 @@ function dashboardContextPrompt(
 
 function tokenUsage(usage: unknown): {
   inputTokens?: number;
+  cachedInputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
 } {
@@ -191,7 +192,10 @@ function tokenUsage(usage: unknown): {
         ? record.completionTokens
         : undefined;
   const totalTokens = typeof record.totalTokens === 'number' ? record.totalTokens : undefined;
-  return { inputTokens, outputTokens, totalTokens };
+  const details = record.inputTokenDetails as Record<string, unknown> | null | undefined;
+  const cachedInputTokens =
+    typeof details?.cacheReadTokens === 'number' ? details.cacheReadTokens : undefined;
+  return { inputTokens, cachedInputTokens, outputTokens, totalTokens };
 }
 
 export async function POST(req: Request): Promise<Response> {
@@ -389,6 +393,7 @@ export async function POST(req: Request): Promise<Response> {
   const prepared = await agent.prepareAgentTurn({
     scope,
     deliverySurface: 'web',
+    conversationId: sessionId,
     userName: session.user.name ?? session.user.email ?? 'a teammate',
     teamNameFallback: active.teamName,
     tools: {
@@ -421,6 +426,8 @@ export async function POST(req: Request): Promise<Response> {
     await scope.objects.mergeChatSessionContextTrail(sessionId, contextTrail);
   }
   const contextPrompt = dashboardContextPrompt(parsed.data.dashboardContext, contextTrail);
+  // Kept out of the user message: history is resent without it, so the last turn's tool results
+  // would miss the prompt cache on every follow-up, and the model looks the page up needlessly.
   const instructions = contextPrompt
     ? `${turn.instructions}\n\n${contextPrompt}`
     : turn.instructions;

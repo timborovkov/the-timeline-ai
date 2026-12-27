@@ -244,6 +244,7 @@ export async function processConversationAgentJob(
           userId: turn.userId,
           deliverySurface: turn.surface,
           question: turn.questionText,
+          conversationId: turn.chatSessionId,
           priorMessages: history,
         },
         {
