@@ -16,6 +16,7 @@ import {
 } from '#src/raw-events/enrichment-enqueue.js';
 import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
 import { inlineSourceSnapshotMetadata } from '#src/reconciliation/source-snapshot.js';
+import { AGENT_MEMORY_WEBHOOK_NAME, agentCaptureFromEvent } from '#src/timeline/agent-capture.js';
 
 const log = childLogger('ingest-webhooks');
 const INGEST_WEBHOOK_SOURCE_SNAPSHOT_VERSION = 'ingest-webhook-source-snapshot-2026-07';
@@ -84,6 +85,16 @@ export function renderIngestWebhookContent(input: {
   ].join('\n');
 }
 
+/** Stored beside the payload so reads that skip the body can still name the agent. */
+function declaredAgentMetadata(webhookName: string, body: string): Record<string, unknown> {
+  if (webhookName !== AGENT_MEMORY_WEBHOOK_NAME) return {};
+  const agent = agentCaptureFromEvent({
+    source: 'ingest_webhook',
+    sourceMetadata: { ingest_webhook_name: webhookName, source_snapshot: { body } },
+  });
+  return agent ? { agent: agent.identity } : {};
+}
+
 export function hashIngestWebhookBody(body: string): string {
   return createHash('sha256').update(body).digest('hex');
 }
@@ -134,6 +145,7 @@ export async function acceptIngestWebhookEvidence(
         proposalGenerationEnabled: input.proposalGenerationEnabled,
       }),
       event_class: input.eventClass,
+      ...declaredAgentMetadata(input.webhookName, input.body),
       ...(input.extraMetadata ?? {}),
     },
     contentText,

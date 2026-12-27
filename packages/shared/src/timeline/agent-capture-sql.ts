@@ -9,7 +9,7 @@ export function agentSurfaceLabelSql(): SQL<string | null> {
     WHEN ${rawEvents.source} = 'ingest_webhook' AND ${rawEvents.sourceMetadata} ->> 'ingest_origin' = ${MCP_REMEMBER_ORIGIN}
       THEN COALESCE(${rawEvents.sourceMetadata} #>> '{agent,harness}', ${rawEvents.sourceMetadata} #>> '{agent,connection}', 'Agent')
     WHEN ${rawEvents.source} = 'ingest_webhook' AND ${rawEvents.sourceMetadata} ->> 'ingest_webhook_name' = ${AGENT_MEMORY_WEBHOOK_NAME}
-      THEN ${AGENT_MEMORY_WEBHOOK_NAME}::text
+      THEN COALESCE(${rawEvents.sourceMetadata} #>> '{agent,harness}', ${AGENT_MEMORY_WEBHOOK_NAME}::text)
   END`;
 }
 

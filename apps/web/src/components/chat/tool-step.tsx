@@ -395,7 +395,9 @@ function suggestionFromOutput(output: unknown): SuggestionBundle | null {
           typeof itemRecord.senderTimelineName === 'string' ? itemRecord.senderTimelineName : null,
         conversationName:
           typeof itemRecord.conversationName === 'string' ? itemRecord.conversationName : null,
-        agent: itemRecord.agent ? agentIdentity(itemRecord.agent) : null,
+        agent: itemRecord.agent
+          ? agentIdentity(itemRecord.agent, (itemRecord.agent as Partial<AgentIdentity>).connection)
+          : null,
       });
     }
   }

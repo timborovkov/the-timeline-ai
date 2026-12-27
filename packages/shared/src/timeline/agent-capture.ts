@@ -1,6 +1,8 @@
 /** Name of the one-click webhook that agents without MCP post their notes to. */
 export const AGENT_MEMORY_WEBHOOK_NAME = 'Agent memory';
 export const MCP_REMEMBER_ORIGIN = 'mcp_remember';
+/** Webhook name stored on MCP notes before agents identified themselves. */
+export const LEGACY_MCP_NOTE_NAME = 'MCP remember';
 
 /**
  * Who posted an agent note. `connection` is the credential Timeline
@@ -64,7 +66,8 @@ export function agentHarnessLabel(value: string): string {
   return HARNESS_LABELS[value.toLowerCase().replace(/[^a-z0-9]+/g, '')] ?? value;
 }
 
-export function agentIdentity(value: unknown, connection?: string | null): AgentIdentity {
+/** `connection` is a separate argument so a declared identity can never supply it. */
+export function agentIdentity(value: unknown, connection: unknown): AgentIdentity {
   const input = record(value);
   const harness = line(input.harness, 80);
   return {
@@ -72,7 +75,7 @@ export function agentIdentity(value: unknown, connection?: string | null): Agent
     name: line(input.name, 120),
     session: line(input.session, 200),
     model: line(input.model, 120),
-    connection: line(input.connection, 120) ?? line(connection, 120),
+    connection: line(connection, 120),
   };
 }
 
@@ -101,10 +104,12 @@ export function agentCaptureFromEvent(event: {
   const viaMemoryWebhook = meta.ingest_webhook_name === AGENT_MEMORY_WEBHOOK_NAME;
   if (!remembered && !viaMemoryWebhook) return null;
   return {
-    identity: agentIdentity(
-      meta.agent ?? body.agent,
-      viaMemoryWebhook ? AGENT_MEMORY_WEBHOOK_NAME : null,
-    ),
+    identity: meta.agent
+      ? agentIdentity(meta.agent, record(meta.agent).connection)
+      : agentIdentity(
+          body.agent,
+          meta.ingest_webhook_name === LEGACY_MCP_NOTE_NAME ? null : meta.ingest_webhook_name,
+        ),
     title: text(body.title),
     text: text(body.text),
   };
