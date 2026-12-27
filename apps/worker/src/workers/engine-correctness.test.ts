@@ -905,6 +905,35 @@ describe('engine persistence contracts', () => {
       expect(about(await cleanup(), 'pilot scope').length).toBeGreaterThan(0);
     });
 
+    it('reviews a record again when the calendar event behind it is rewritten', async () => {
+      const nordwind = await company('Nordwind');
+      const meeting = await scope().calendar.createCalendarEvent({
+        title: 'Nordwind pilot kickoff',
+        startAt: new Date('2026-05-27T09:00:00Z'),
+        endAt: new Date('2026-05-27T10:00:00Z'),
+        timezone: 'UTC',
+        visibility: 'team',
+      });
+      const [fact] = await db
+        .insert(facts)
+        .values({
+          teamId,
+          rawEventId: required(meeting.scheduledRawEventId ?? undefined),
+          statement: 'The Nordwind pilot kickoff was scheduled.',
+          confidence: 0.9,
+          modelVersion: 'test',
+          extractedAt: longAgo,
+        })
+        .returning();
+      await db
+        .insert(factEntities)
+        .values({ factId: required(fact).id, entityId: nordwind.id, role: 'subject' });
+      expect(about(await cleanup(), 'Nordwind pilot kickoff').length).toBeGreaterThan(0);
+      expect(await cleanup()).toEqual([]);
+      await scope().calendar.updateCalendarEvent(meeting.id, { title: 'Nordwind contract review' });
+      expect(about(await cleanup(), 'Nordwind contract review').length).toBeGreaterThan(0);
+    });
+
     it('still finds exact duplicates and new work that names an unchanged record', async () => {
       const nordwind = await company('Nordwind');
       await mention(nordwind.id, 'Nordwind asked for the pilot scope.', longAgo);

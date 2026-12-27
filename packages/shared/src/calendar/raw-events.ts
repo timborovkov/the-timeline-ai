@@ -110,6 +110,8 @@ export function calendarRawEventMetadataPatch(
     previousKey !== timelineGroupKey({ ...existing, ...visibilityPatch, contentText });
   return {
     ...patch,
+    // Calendar rows are rewritten in place, which leaves their facts' times unchanged.
+    evidence_changed_at: new Date().toISOString(),
     ...(preserveNotice
       ? { timeline_notice_group_aliases: [...new Set([...aliases, `moment:${previousKey}`])] }
       : {}),

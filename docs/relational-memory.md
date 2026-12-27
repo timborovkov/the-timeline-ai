@@ -554,10 +554,11 @@ again after the model or review version changes, after a run that had no model, 
 a manual scan or repair. Editing a cleanup prompt or rule therefore requires a new
 review version, or unchanged records keep their earlier result.
 
-Work is bounded to 25 objects per invocation, with queued continuations and daily recovery. Archived objects are scanned as
-identity candidates and are never automatically reactivated. Incoming source and
-document proposals exclude archived targets, so a new actionable proposal cannot
-be converted into an unusable update to an archived object.
+Work is bounded to 25 objects per invocation, with queued continuations and daily
+recovery. Archived objects are scanned as identity candidates and are never
+automatically reactivated. Incoming source and document proposals exclude archived
+targets, so a new actionable proposal cannot be converted into an unusable update to
+an archived object.
 Cleanup retains archived identities as context but excludes them from merge
 proposals because merge approval requires active endpoints.
 Daily scans choose merge survivors deterministically for each pair; only an explicit

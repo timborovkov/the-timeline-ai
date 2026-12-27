@@ -359,8 +359,11 @@ export function createEngineMaintenanceScope(db: Db, scope: TeamScopeCore) {
               inArray(factEntities.entityId, objectIds),
               or(
                 gte(facts.extractedAt, since),
-                // A source shared with the team later is new evidence without a new fact.
-                sql`${rawEvents.sourceMetadata} ->> 'visibility_changed_at' >= ${since.toISOString()}`,
+                // A source shared, rewritten or read again later is new evidence without a new fact.
+                ...['visibility_changed_at', 'evidence_changed_at', 'extracted_at'].map(
+                  (key) =>
+                    sql`${rawEvents.sourceMetadata} ->> ${key}::text >= ${since.toISOString()}`,
+                ),
               ),
             ),
           ),
