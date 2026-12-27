@@ -26,6 +26,7 @@ import { loadBundle } from '#src/suggestions/read.js';
 import { staleActionableItemReason } from '#src/suggestions/stale.js';
 import type { RevisedSuggestionItem, TargetKind } from '#src/suggestions/types.js';
 import { TASK_CATEGORY_TAXONOMY_VERSION, type TaskCategory } from '#src/task-categories/types.js';
+import { agentAttribution } from '#src/timeline/agent-capture.js';
 
 const suggestionRevisionSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -150,6 +151,7 @@ export async function reviseSuggestionItem(
       senderHandle: entry.senderHandle,
       senderTimelineName: entry.senderTimelineName,
       conversationName: entry.conversationName,
+      agent: entry.agent ? agentAttribution(entry.agent) : null,
       quote: fenceCalendarAdjudicationEvidence(entry.quote, {
         source: entry.source,
         eventId: entry.rawEventId,

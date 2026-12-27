@@ -1,4 +1,5 @@
 import type { TimelineEventClass, TimelineVisualWeight } from '#src/event-class.js';
+import { AGENT_MEMORY_WEBHOOK_NAME, LEGACY_MCP_NOTE_NAME } from '#src/timeline/agent-capture.js';
 import type { TimelineMomentFamily } from '#src/timeline-moments/assignment.js';
 import {
   timelineDateKey,
@@ -79,6 +80,21 @@ export function toTimelineMomentHeader(
   ) as MaterializedMomentMetadata;
   const id = timelineMomentPublicId(row.momentKey);
   const aiTitle = presentText(row.aiTitle);
+  // Rows stored before agents identified themselves carry the capture transport's name
+  // and envelope until their moment is next rebuilt.
+  const viaMemoryWebhook = row.sourceLabel === AGENT_MEMORY_WEBHOOK_NAME;
+  if (row.kind === 'webhook' && (viaMemoryWebhook || row.sourceLabel === LEGACY_MCP_NOTE_NAME)) {
+    const label = viaMemoryWebhook ? AGENT_MEMORY_WEBHOOK_NAME : 'Agent';
+    row = {
+      ...row,
+      kind: 'agent_note',
+      sourceLabel: label,
+      contextLabel: label,
+      deterministicTitle: 'Agent note',
+      deterministicSubtitle: null,
+      deterministicPreview: null,
+    };
+  }
   return {
     id,
     momentId: row.id,

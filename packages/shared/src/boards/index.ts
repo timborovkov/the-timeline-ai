@@ -77,6 +77,8 @@ import {
 import type { TaskCategoryFilterKey } from '#src/task-categories/types.js';
 import type { TeamScopeCore } from '#src/team-scope-core.js';
 import { type DueDateRangeFilter, workspaceDueDateBoundaries } from '#src/time/index.js';
+import { displaySourceSql } from '#src/timeline/agent-capture-sql.js';
+import { readableAgentContent } from '#src/timeline/agent-capture.js';
 import { rawEventVisibleToUser } from '#src/visibility.js';
 
 export { buildDirectWriteSourceContext as buildBoardDirectWriteSourceContext } from '#src/reconciliation/direct-write-source.js';
@@ -511,7 +513,7 @@ async function enrichBoardItemHistoryEvidence(
         )`,
         rawEventId: agentSuggestionEvidence.rawEventId,
         quote: agentSuggestionEvidence.quote,
-        source: rawEvents.source,
+        source: displaySourceSql(),
         contentText: rawEvents.contentText,
         occurredAt: rawEvents.occurredAt,
       })
@@ -552,7 +554,7 @@ async function enrichBoardItemHistoryEvidence(
             list.push({
               rawEventId: row.rawEventId,
               source: row.source,
-              contentText: row.contentText,
+              contentText: readableAgentContent(row.contentText),
               quote: row.quote,
               occurredAt: row.occurredAt,
             });

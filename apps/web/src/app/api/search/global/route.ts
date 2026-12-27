@@ -18,6 +18,11 @@ import {
 import { taskCategoryLabel } from '@timeline/shared/task-categories/types';
 import { withTeam } from '@timeline/shared/team-scope';
 import { timezoneOrUtc, localDateFromInstant } from '@timeline/shared/time';
+import {
+  agentCaptureFromEvent,
+  agentCaptureText,
+  agentSurfaceLabel,
+} from '@timeline/shared/timeline/agent-capture';
 import { buildTimelineMoments, timelineMomentAnchorId } from '@timeline/shared/timeline-moments';
 import { z } from 'zod';
 
@@ -222,7 +227,14 @@ function timelineResult(input: {
   scoreParts: GlobalSearchResult['scoreParts'];
   metadata?: GlobalSearchResult['metadata'];
 }): GlobalSearchResult {
-  const { id, source, snippet, occurredAt, event, timezone, scoreParts, metadata } = input;
+  const { id, occurredAt, event, timezone, scoreParts, metadata } = input;
+  const agent = event ? agentCaptureFromEvent(event) : null;
+  const source = agent ? agentSurfaceLabel(agent.identity) : input.source;
+  // Notes captured before agents identified themselves stored the webhook envelope as text.
+  const snippet =
+    (agent && input.snippet.startsWith('Ingest webhook:')
+      ? agentCaptureText(agent)?.slice(0, 240)
+      : null) ?? input.snippet;
   const moment = event ? buildTimelineMoments([event], new Map(), { timezone })[0] : undefined;
   return finalizeGlobalSearchResult({
     id: `timeline:${id}`,

@@ -258,6 +258,20 @@ describe('/api/webhooks/ingest', () => {
     expect(fakes.enqueueSuggestionJob).not.toHaveBeenCalled();
   });
 
+  it('records the declared agent on agent memory notes without trusting its connection', async () => {
+    await db.update(ingestWebhooks).set({ name: 'Agent memory' });
+
+    const response = await POST(
+      request('{"text":"Launch moved.","agent":{"harness":"grok-bot","connection":"Finance app"}}'),
+    );
+
+    expect(response.status).toBe(202);
+    const [event] = await db.select().from(rawEvents);
+    expect(event?.sourceMetadata).toMatchObject({
+      agent: { harness: 'Grok Bot', connection: 'Agent memory' },
+    });
+  });
+
   it('falls back ownerless private webhooks to team-visible evidence', async () => {
     const [webhook] = await db.select().from(ingestWebhooks).limit(1);
     if (!webhook) throw new Error('webhook not seeded');

@@ -47,6 +47,7 @@ import type {
   SuggestionEvidenceChange,
   SuggestionListStatus,
 } from '#src/suggestions/types.js';
+import { agentCaptureFromEvent, agentCaptureText } from '#src/timeline/agent-capture.js';
 import {
   emailSenderAddress,
   emailSenderLabel,
@@ -69,13 +70,19 @@ function toBundle(
 ): SuggestionBundle {
   const hydratedEvidence: SuggestionEvidence[] = evidence.map((ev) => {
     const context = suggestionEvidenceSourceContext(ev.source ?? null, ev.sourceMetadata);
+    const agent = agentCaptureFromEvent({ source: ev.source, sourceMetadata: ev.sourceMetadata });
     return {
       id: ev.id,
       rawEventId: ev.rawEventId,
-      quote: ev.quote,
+      // Older notes quoted the webhook envelope; show the words the agent wrote.
+      quote:
+        (agent && ev.quote?.startsWith('Ingest webhook:')
+          ? agentCaptureText(agent)?.slice(0, 500)
+          : null) ?? ev.quote,
       occurredAt: ev.occurredAt ?? null,
       source: ev.source ?? null,
       ...context,
+      agent: agent?.identity ?? null,
       senderTimelineName: ev.senderTimelineName ?? null,
       metadata:
         ev.metadata && typeof ev.metadata === 'object'
@@ -145,6 +152,11 @@ function toBundle(
                   {
                     rawEventId: event.rawEventId,
                     source: event.source ?? null,
+                    agent:
+                      agentCaptureFromEvent({
+                        source: event.source,
+                        sourceMetadata: event.sourceMetadata,
+                      })?.identity ?? null,
                     savedQuote: event.quote,
                     currentText: event.contentText?.slice(0, 1200) ?? null,
                     occurredAt: event.occurredAt ?? null,

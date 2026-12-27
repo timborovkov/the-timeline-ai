@@ -1,4 +1,5 @@
 import type * as suggestionTypes from '@timeline/shared/suggestions';
+import type { AgentIdentity } from '@timeline/shared/timeline/agent-capture';
 
 type SuggestionBundle = suggestionTypes.SuggestionBundle;
 
@@ -41,6 +42,7 @@ interface SerializableSuggestionEvidence {
   senderHandle: string | null;
   senderTimelineName: string | null;
   conversationName: string | null;
+  agent: AgentIdentity | null;
   metadata: Record<string, unknown>;
 }
 
@@ -70,6 +72,7 @@ function serializeSuggestionEvidence(
     senderHandle: ev.senderHandle,
     senderTimelineName: ev.senderTimelineName,
     conversationName: ev.conversationName,
+    agent: ev.agent,
     metadata: ev.metadata,
   };
 }

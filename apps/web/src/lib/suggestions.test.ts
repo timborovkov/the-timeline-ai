@@ -48,6 +48,7 @@ describe('serializeSuggestionBundle', () => {
           senderHandle: '@nora',
           senderTimelineName: 'Nora Example',
           conversationName: 'Delivery',
+          agent: null,
           metadata: {
             reconciliation_source_ref: {
               source: 'telegram',
@@ -71,6 +72,7 @@ describe('serializeSuggestionBundle', () => {
         senderHandle: '@nora',
         senderTimelineName: 'Nora Example',
         conversationName: 'Delivery',
+        agent: null,
         metadata: {
           reconciliation_source_ref: {
             source: 'telegram',

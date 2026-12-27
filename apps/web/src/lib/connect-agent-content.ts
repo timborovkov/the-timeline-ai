@@ -31,7 +31,7 @@ export function ingestWebhookUrl(origin: string, plaintext: string): string {
 export function ingestWebhookCurlExample(url: string): string {
   return `curl -X POST ${url} \\
   -H 'Content-Type: application/json' \\
-  -d '{"text":"Remember that the launch moved to Thursday."}'`;
+  -d '{"text":"Remember that the launch moved to Thursday.","agent":{"harness":"Grok Bot","name":"Release bot","session":"run-42"}}'`;
 }
 
 export function remoteJsonConfig(mcpUrl: string, bearer?: string): string {

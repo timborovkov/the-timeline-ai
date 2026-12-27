@@ -12,7 +12,7 @@ const sourceLabels = {
   email: 'Email',
   meeting: 'Meetings',
   website: 'Websites',
-  ingest_webhook: 'Ingest webhooks',
+  ingest_webhook: 'Agents and webhooks',
   integration: 'Connected sources',
   google_drive: NATIVE_PROVIDER_LABELS.google_drive,
   linear: NATIVE_PROVIDER_LABELS.linear,

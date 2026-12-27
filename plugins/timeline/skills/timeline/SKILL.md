@@ -49,6 +49,8 @@ Do not fan out across every surface by default. Start broad only when the reques
 
 Use `timeline.remember` to store a note as team-visible ingest evidence. It requires the `capture` scope (on by default in OAuth consent and manual static-key creation; owner provisioning grants must explicitly enable it). It creates a cited raw event and evidence through the same path as Timeline ingest webhooks. It never updates canonical objects, tasks, or other records. Suggestion and approval flows still apply; treat any later proposal as unapproved until a teammate accepts it.
 
+Always identify yourself in the `agent` field: `harness` (the product you run in, such as Claude Code, Grok Bot or NanoClaw), plus `name` and `session` when you have them, and `model` if known. Teammates see this on the note. Leave out what you do not know, and never put a secret in it.
+
 ## Add memory
 
 Use this section when the user requests a note, has told you to log this work, or the current connection agreement authorizes ongoing reporting within this work scope.

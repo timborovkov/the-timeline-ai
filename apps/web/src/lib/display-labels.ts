@@ -24,7 +24,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   document: 'Documents',
   meeting: 'Meetings',
   integration: 'Integrations',
-  ingest_webhook: 'Webhook',
+  ingest_webhook: 'Agents and webhooks',
   web: 'Web capture',
 };
 

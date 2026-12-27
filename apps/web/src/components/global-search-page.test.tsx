@@ -167,7 +167,7 @@ describe('GlobalSearchPage', () => {
     });
     await openFilters(user);
     await user.click(screen.getByRole('button', { name: 'Timeline source' }));
-    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Ingest webhook' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Agents and webhooks' }));
 
     await waitFor(() => {
       const lastBody = fetchMock.mock.calls.at(-1)?.[1]?.body;

@@ -2699,6 +2699,7 @@ describe('handleMcpRequest', () => {
         title: 'Northstar follow-up',
         subject: 'Acme Corp',
         text: 'Maya confirmed the runway note is ready for the Friday board.',
+        agent: { harness: 'claude-code', name: 'Release bot', session: 'session_01KihpLQzsmAWvP1' },
       },
       { enqueueIngestProcessing },
       CAPTURE_TOKEN,
@@ -2729,10 +2730,20 @@ describe('handleMcpRequest', () => {
       visibility: 'team',
       authorUserId: null,
     });
-    expect(event?.contentText).toContain('Maya confirmed the runway note is ready');
+    expect(event?.contentText).toBe(
+      'Northstar follow-up\n\nSubject: Acme Corp\n\nMaya confirmed the runway note is ready for the Friday board.',
+    );
+    expect(result).toMatchObject({
+      attributed_to: 'Release bot on Claude Code (session 01KihpLQzsmA…)',
+    });
+    expect(result).not.toHaveProperty('attribution_hint');
     expect(event?.sourceMetadata).toMatchObject({
-      ingest_webhook_name: 'MCP remember',
       ingest_origin: 'mcp_remember',
+      agent: {
+        harness: 'Claude Code',
+        name: 'Release bot',
+        session: 'session_01KihpLQzsmAWvP1',
+      },
       event_class: 'pulse',
       proposal_generation_enabled: true,
     });
@@ -2765,6 +2776,37 @@ describe('handleMcpRequest', () => {
     expect(ledger).toEqual([
       { operationId: `accepted_source:${result.raw_event_id}`, meterId: 'accepted_sources' },
     ]);
+  });
+
+  it('attributes undeclared notes to the connection and keeps two agents apart', async () => {
+    const enqueueIngestProcessing = {
+      enqueueExtractJob: vi.fn().mockResolvedValue(undefined),
+      enqueueEmbedJob: vi.fn().mockResolvedValue(undefined),
+      enqueueSuggestionJob: vi.fn().mockResolvedValue({ enqueued: true }),
+    };
+    const remember = (agent?: Record<string, string>) =>
+      callTool(
+        db,
+        'timeline.remember',
+        { text: 'The launch moved to Thursday.', ...(agent ? { agent } : {}) },
+        { enqueueIngestProcessing },
+        CAPTURE_TOKEN,
+      ) as Promise<{ status: string; raw_event_id: string; attribution_hint?: string }>;
+
+    const anonymous = await remember();
+    const [key] = await db
+      .select({ name: mcpOutboundKeys.name })
+      .from(mcpOutboundKeys)
+      .where(eq(mcpOutboundKeys.keyHash, hashKey(CAPTURE_TOKEN)));
+    expect(key?.name).toBeTruthy();
+    expect(anonymous).toMatchObject({ status: 'accepted', attributed_to: key?.name });
+    expect(anonymous.attribution_hint).toContain('agent.harness');
+
+    const nano = await remember({ harness: 'NanoClaw', session: 'a' });
+    const grok = await remember({ harness: 'Grok Bot', session: 'a' });
+    const again = await remember({ harness: 'Grok Bot', session: 'a' });
+    expect([nano.status, grok.status, again.status]).toEqual(['accepted', 'accepted', 'duplicate']);
+    expect(again.raw_event_id).toBe(grok.raw_event_id);
   });
 
   it('rate-limits remember without storing a note', async () => {

@@ -706,6 +706,7 @@ export function createMcpOAuthScope({ db, teamId, userId }: McpOAuthScopeDeps) {
         tokenRevokedAt: mcpOutboundOAuthTokens.revokedAt,
         grantId: mcpOutboundOAuthGrants.id,
         clientId: mcpOutboundOAuthGrants.clientId,
+        clientName: mcpOutboundOAuthClients.clientName,
         scopes: mcpOutboundOAuthGrants.scopes,
         resource: mcpOutboundOAuthGrants.resource,
         membershipAuthorizationEpoch: mcpOutboundOAuthGrants.membershipAuthorizationEpoch,
@@ -717,6 +718,10 @@ export function createMcpOAuthScope({ db, teamId, userId }: McpOAuthScopeDeps) {
       .innerJoin(
         mcpOutboundOAuthGrants,
         eq(mcpOutboundOAuthGrants.id, mcpOutboundOAuthTokens.grantId),
+      )
+      .innerJoin(
+        mcpOutboundOAuthClients,
+        eq(mcpOutboundOAuthClients.clientId, mcpOutboundOAuthGrants.clientId),
       )
       .innerJoin(
         teamMembers,
@@ -778,6 +783,7 @@ export function createMcpOAuthScope({ db, teamId, userId }: McpOAuthScopeDeps) {
       userId,
       keyId: row.grantId,
       clientId: row.clientId,
+      connectionName: row.clientName,
       scopes: row.scopes,
       expiresAt: Math.floor(row.accessExpiresAt.getTime() / 1_000),
     };

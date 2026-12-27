@@ -196,6 +196,8 @@ import {
 } from '#src/task-categories/types.js';
 import type { TaskCategoryFilterKey } from '#src/task-categories/types.js';
 import type { TeamScopeCore } from '#src/team-scope-core.js';
+import { displaySourceSql } from '#src/timeline/agent-capture-sql.js';
+import { readableAgentContent } from '#src/timeline/agent-capture.js';
 import { rawEventIsActive, rawEventVisibleToUser } from '#src/visibility.js';
 
 export type { UpdateActor } from '#src/objects/types.js';
@@ -2103,7 +2105,7 @@ async function getObjectProvenance(
       )`,
       rawEventId: agentSuggestionEvidence.rawEventId,
       quote: agentSuggestionEvidence.quote,
-      source: rawEvents.source,
+      source: displaySourceSql(),
       contentText: rawEvents.contentText,
       occurredAt: rawEvents.occurredAt,
     })
@@ -2158,7 +2160,7 @@ async function getObjectProvenance(
           rawEventId: row.rawEventId,
           quote: row.quote,
           source: row.source,
-          contentText: row.contentText,
+          contentText: readableAgentContent(row.contentText),
           occurredAt: row.occurredAt,
         });
       }
@@ -2475,7 +2477,7 @@ export async function getObjectSectionPage(
         rawEventId: factsTable.rawEventId,
         extractedAt: factsTable.extractedAt,
         occurredAt: rawEvents.occurredAt,
-        source: rawEvents.source,
+        source: displaySourceSql(),
         sharedObjects: sql<
           { id: string; canonicalName: string; type: ObjectType; role: string }[]
         >`coalesce(
@@ -3113,7 +3115,7 @@ async function getConnectedWork(
       ? await db
           .select({
             id: rawEvents.id,
-            source: rawEvents.source,
+            source: displaySourceSql(),
             contentText: rawEvents.contentText,
             occurredAt: rawEvents.occurredAt,
             sourceEntityId: sql<string | null>`${rawEvents.sourceMetadata} ->> 'entity_id'`,
@@ -3152,7 +3154,7 @@ async function getConnectedWork(
     .slice(0, 12)
     .map((row) => ({
       ...row,
-      contentText: excerpts.get(row.id)?.text ?? row.contentText,
+      contentText: excerpts.get(row.id)?.text ?? readableAgentContent(row.contentText),
       reason:
         reasons.get(row.id) ??
         (row.sourceEntityId === object.id ||

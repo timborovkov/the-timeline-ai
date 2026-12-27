@@ -1,5 +1,6 @@
 'use client';
 
+import { agentSurfaceLabel } from '@timeline/shared/timeline/agent-capture';
 import { useState, useTransition } from 'react';
 
 import { inspectSuggestionEvidenceAction } from '@/app/actions/approval-preview';
@@ -7,7 +8,7 @@ import { EvidenceLink } from '@/components/evidence-link';
 import { Button } from '@/components/ui/button';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
 import { displayText, formatDisplayDateTime } from '@/lib/display-dates';
-import { evidenceSourceLabel } from '@/lib/evidence-source-label';
+import { evidenceSourceContextLabel } from '@/lib/evidence-source-label';
 
 export function StaleEvidence({ itemId }: { itemId: string }) {
   const region = useRegionalFormat();
@@ -70,10 +71,10 @@ export function StaleEvidence({ itemId }: { itemId: string }) {
               >
                 <EvidenceLink
                   eventId={change.rawEventId}
-                  source={change.source}
+                  source={change.agent ? agentSurfaceLabel(change.agent) : change.source}
                   occurredAt={change.occurredAt}
                 >
-                  {evidenceSourceLabel(change.source)}
+                  {evidenceSourceContextLabel(change)}
                   {change.occurredAt
                     ? ` · ${formatDisplayDateTime(change.occurredAt, region)}`
                     : ''}

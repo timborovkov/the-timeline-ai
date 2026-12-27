@@ -79,6 +79,8 @@ export interface McpAuthPrincipal {
   userId: string;
   keyId: string;
   clientId: string;
+  /** Name of the approved app or static key, so captures name the connection they came through. */
+  connectionName?: string;
   scopes: string[];
   expiresAt?: number;
 }

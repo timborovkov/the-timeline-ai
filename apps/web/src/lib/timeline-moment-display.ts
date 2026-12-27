@@ -1,5 +1,6 @@
 import {
   Activity,
+  Bot,
   CalendarDays,
   FileText,
   GitPullRequest,
@@ -25,6 +26,7 @@ export const MOMENT_KIND_ICON: Record<TimelineMoment['kind'], LucideIcon> = {
   ci_deploy: Activity,
   incident: Radio,
   integration_activity: Activity,
+  agent_note: Bot,
   webhook: Webhook,
   system: Activity,
   note: NotebookText,
