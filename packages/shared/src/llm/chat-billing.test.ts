@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { z } from 'zod';
 
+import { setModelCallEventSource } from '#src/billing/context.js';
 import { runWorkerBilling } from '#src/billing/runtime.js';
 import { resetEnvForTests } from '#src/env.js';
 import { EXTRACTION_SYSTEM_PROMPT } from '#src/extract/prompt.js';
@@ -15,6 +16,7 @@ import { extractionResultSchema } from '#src/extract/schema.js';
 import { chatStructured } from '#src/llm/chat.js';
 import { embedMany } from '#src/llm/embed.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
+import { type ModelCallRecord, observeModelCalls } from '#src/monitoring/model-call.js';
 import { applyDbMigrations } from '#src/test/pglite.js';
 
 type ProviderFetch = (
@@ -66,6 +68,7 @@ describe('structured billing operation ids', () => {
   });
 
   afterEach(async () => {
+    observeModelCalls(undefined);
     resetEnvForTests();
     await pg.close();
   });
@@ -116,6 +119,49 @@ describe('structured billing operation ids', () => {
       ),
     ).toBe(true);
     expect(new Set(operationIds).size).toBe(2);
+  });
+
+  it('reports each paid call once with its cause and counts but none of its content', async () => {
+    const { model } = modelForStages();
+    const records: ModelCallRecord[] = [];
+    observeModelCalls((record) => {
+      records.push(record);
+      throw new Error('telemetry is down');
+    });
+    const run = () =>
+      runWorkerBilling(
+        db,
+        TEAM_ID,
+        'suggestions',
+        () => {
+          setModelCallEventSource({
+            source: 'integration',
+            sourceMetadata: { provider: 'github', title: 'Private title' },
+          });
+          return chatStructured(
+            {
+              stage: 'suggestion.draft',
+              model: TIMELINE_MODELS.extraction.id,
+              schema: extractSchema,
+              prompt: 'extract-stage private prompt',
+            },
+            { model },
+          );
+        },
+        { operationId: 'suggestions:observed' },
+      );
+
+    await expect(run()).resolves.toMatchObject({ object: { bundles: ['commitment'] } });
+    // A replay returns the settled answer without calling the provider.
+    await run();
+
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      stage: 'suggestion.draft',
+      eventSource: 'integration:github',
+      ok: true,
+    });
+    expect(JSON.stringify(records)).not.toMatch(/private|commitment|aaaaaaaa/i);
   });
 
   it('records the caller stage and the fallback model that answered', async () => {

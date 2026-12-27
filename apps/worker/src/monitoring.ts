@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/node';
 import { isExpectedBillingAdmissionFailure } from '@timeline/shared/billing/errors';
+import { observeModelCalls, type ModelCallRecord } from '@timeline/shared/monitoring/model-call';
 import { stampSentryRuntimeContext } from '@timeline/shared/monitoring/sentry-runtime';
 import {
   RESTRICTED_SENTRY_DATA_COLLECTION,
@@ -36,7 +37,36 @@ export function initWorkerSentry(): boolean {
     },
   });
   Sentry.setTag('component', 'worker');
+  observeModelCalls(recordModelCallSpan);
   return true;
+}
+
+/**
+ * One span per background model call, so spend can be read by stage and event
+ * source. Sentry's own `gen_ai` spans miss structured calls, which are most of
+ * them; separate attribute names keep the ones it does record from counting twice.
+ */
+function recordModelCallSpan(call: ModelCallRecord): void {
+  Sentry.startInactiveSpan({
+    name: call.stage,
+    op: 'timeline.model_call',
+    startTime: new Date(call.startedAt),
+    attributes: {
+      'timeline.model_call.stage': call.stage,
+      'timeline.model_call.event_source': call.eventSource ?? 'none',
+      'timeline.model_call.model': call.model ?? 'unknown',
+      'timeline.model_call.ok': call.ok,
+      'timeline.model_call.cost_usd': call.costUsd,
+      ...(call.tokens
+        ? {
+            'timeline.model_call.input_tokens': call.tokens.input,
+            'timeline.model_call.cached_input_tokens': call.tokens.cached_input,
+            'timeline.model_call.output_tokens': call.tokens.output,
+            'timeline.model_call.reasoning_tokens': call.tokens.reasoning,
+          }
+        : {}),
+    },
+  }).end(new Date(call.endedAt));
 }
 
 export type WorkerFailureTags = Record<string, string | number | boolean | null | undefined>;

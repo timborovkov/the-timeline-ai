@@ -359,6 +359,12 @@
       "import": "./dist/monitoring/sentry-scrub.js",
       "default": "./dist/monitoring/sentry-scrub.js"
     },
+    "./monitoring/model-call": {
+      "types": "./src/monitoring/model-call.ts",
+      "development": "./src/monitoring/model-call.ts",
+      "import": "./dist/monitoring/model-call.js",
+      "default": "./dist/monitoring/model-call.js"
+    },
     "./monitoring/sentry-runtime": {
       "types": "./src/monitoring/sentry-runtime.ts",
       "development": "./src/monitoring/sentry-runtime.ts",

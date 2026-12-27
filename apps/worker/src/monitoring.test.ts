@@ -8,6 +8,8 @@ const setScopeContext = vi.fn();
 const captureException = vi.fn();
 const addBreadcrumb = vi.fn();
 const flush = vi.fn();
+const endSpan = vi.fn();
+const startInactiveSpan = vi.fn(() => ({ end: endSpan }));
 const withScope = vi.fn(
   (fn: (scope: { setTag: typeof setScopeTag; setContext: typeof setScopeContext }) => void) => {
     fn({ setTag: setScopeTag, setContext: setScopeContext });
@@ -53,6 +55,7 @@ await vi.mock(
     captureException,
     addBreadcrumb,
     flush,
+    startInactiveSpan,
   }),
   () => import('@sentry/node'),
 );
@@ -113,6 +116,42 @@ describe('worker Sentry monitoring', () => {
     expect(setScopeTag).toHaveBeenCalledWith('jobName', 'meeting-finalize');
     expect(captureException).toHaveBeenCalledOnce();
     expect(flush).toHaveBeenCalledWith(2000);
+  });
+
+  it('records what a model call cost as a finished span', async () => {
+    process.env.SENTRY_DSN = 'https://example@sentry.invalid/1';
+    const monitoring = await import('#src/monitoring.js');
+    const { reportModelCall } = await import('@timeline/shared/monitoring/model-call');
+    monitoring.initWorkerSentry();
+
+    reportModelCall({
+      stage: 'suggestion.draft',
+      model: 'test/model',
+      eventSource: 'ingest_webhook',
+      startedAt: 1_000,
+      endedAt: 3_000,
+      ok: true,
+      tokens: { input: 900, cached_input: 100, output: 50, reasoning: 20 },
+      costUsd: 0.002,
+    });
+
+    expect(startInactiveSpan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startTime: new Date(1_000),
+        attributes: {
+          'timeline.model_call.stage': 'suggestion.draft',
+          'timeline.model_call.event_source': 'ingest_webhook',
+          'timeline.model_call.model': 'test/model',
+          'timeline.model_call.ok': true,
+          'timeline.model_call.cost_usd': 0.002,
+          'timeline.model_call.input_tokens': 900,
+          'timeline.model_call.cached_input_tokens': 100,
+          'timeline.model_call.output_tokens': 50,
+          'timeline.model_call.reasoning_tokens': 20,
+        },
+      }),
+    );
+    expect(endSpan).toHaveBeenCalledWith(new Date(3_000));
   });
 
   it('tags AI failures by operation and model without prompt data', async () => {
