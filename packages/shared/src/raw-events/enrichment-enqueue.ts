@@ -23,7 +23,7 @@ export interface EmbedEnqueueDeps {
 }
 
 export interface SuggestionEnqueueDeps {
-  enqueueSuggestion(input: RawEventRef): Promise<void>;
+  enqueueSuggestion(input: RawEventRef & { awaitExtraction?: boolean }): Promise<void>;
 }
 
 export interface RawEventEnrichmentDeps {
@@ -105,7 +105,7 @@ export async function enqueueRawEventEnrichment(
       deps.db,
       ref,
       'suggestions',
-      suggest && ((i) => suggest.enqueueSuggestion(i)),
+      suggest && ((i) => suggest.enqueueSuggestion({ ...i, awaitExtraction: Boolean(extract) })),
     ),
   ]);
   return { extraction, embedding, suggestions };

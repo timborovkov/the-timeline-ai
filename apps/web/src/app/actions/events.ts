@@ -224,7 +224,11 @@ export async function createTextEventAction(
     }
     try {
       const queue = await requireRedisQueue();
-      await queue.enqueueSuggestionJob({ rawEventId: event.id, teamId: event.teamId });
+      await queue.enqueueSuggestionJob({
+        rawEventId: event.id,
+        teamId: event.teamId,
+        awaitExtraction: true,
+      });
     } catch (err) {
       log.error({ err }, 'failed to enqueue suggestion job');
       reportCaughtError(err, {

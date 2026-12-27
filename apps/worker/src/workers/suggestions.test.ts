@@ -12505,9 +12505,15 @@ describe('processSuggestionJob', () => {
     expect(await suggestionCounts(pg)).toEqual({ suggestions: 0, items: 0 });
   });
 
-  it('reruns after extraction when the capture-time suggestion job wins the race', async () => {
+  it('makes one proposal pass per event, after extraction, when both capture and extraction hand it over', async () => {
     const rawEventId = '16c2b62d-aa34-5f62-b23f-90235261da44';
     const chat = sendProposalModel();
+    const enqueue = vi.fn().mockResolvedValue({ enqueued: true, jobId: 'fallback' });
+    const overrides = {
+      getEnv: env,
+      models: { chat, modelId: MODEL_ID },
+      queue: { enqueue },
+    };
     await seedRawEvent(db as never, {
       id: rawEventId,
       text: "I'll send the proposal next Tuesday",
@@ -12515,9 +12521,13 @@ describe('processSuggestionJob', () => {
 
     await processSuggestionJob(
       { db: db as never },
-      { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, models: { chat, modelId: MODEL_ID } },
+      { rawEventId, teamId: TEAM_ID, awaitExtraction: true },
+      overrides,
     );
+    expect(chat).not.toHaveBeenCalled();
+    const fallback = enqueue.mock.calls[0] as Parameters<typeof queue.enqueueSuggestionJob>;
+    expect(fallback[1]?.delayMs).toBeGreaterThan(0);
+
     await db.insert(facts).values({
       teamId: TEAM_ID,
       rawEventId,
@@ -12529,29 +12539,44 @@ describe('processSuggestionJob', () => {
       .update(rawEvents)
       .set({
         sourceMetadata: {
-          suggestion_pre_extract_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
-          suggestions_pre_extracted_at: '2026-05-27T10:00:00.000Z',
           extracted_at: '2026-05-27T10:01:00.000Z',
           extraction_model_version: 'test-extract@1',
         },
       })
       .where(eq(rawEvents.id, rawEventId));
+    await processSuggestionJob({ db: db as never }, { rawEventId, teamId: TEAM_ID }, overrides);
+    // The fallback queued at capture finds the event settled.
+    await processSuggestionJob({ db: db as never }, fallback[0], overrides);
+
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect((chat.mock.calls[0]?.[0] as { prompt: string }).prompt).toContain(
+      'The proposal is part of the Acme renewal.',
+    );
+    expect(await suggestionCounts(pg)).toEqual({ suggestions: 1, items: 1 });
+  });
+
+  it('still proposes from a captured event whose extraction never settles', async () => {
+    const rawEventId = '16c2b62d-aa34-5f62-b23f-90235261da45';
+    const chat = sendProposalModel();
+    const enqueue = vi.fn().mockResolvedValue({ enqueued: true, jobId: 'fallback' });
+    const overrides = {
+      getEnv: env,
+      models: { chat, modelId: MODEL_ID },
+      queue: { enqueue },
+    };
+    await seedRawEvent(db as never, {
+      id: rawEventId,
+      text: "I'll send the proposal next Tuesday",
+    });
 
     await processSuggestionJob(
       { db: db as never },
-      { rawEventId, teamId: TEAM_ID },
-      { getEnv: env, models: { chat, modelId: MODEL_ID } },
+      { rawEventId, teamId: TEAM_ID, awaitExtraction: true },
+      overrides,
     );
+    const fallback = enqueue.mock.calls[0] as Parameters<typeof queue.enqueueSuggestionJob>;
+    await processSuggestionJob({ db: db as never }, fallback[0], overrides);
 
-    expect(chat).toHaveBeenCalledTimes(2);
-    expect((chat.mock.calls[1]?.[0] as { prompt: string }).prompt).toContain(
-      'The proposal is part of the Acme renewal.',
-    );
-    const event = (await db.select().from(rawEvents).where(eq(rawEvents.id, rawEventId)))[0];
-    expect(event?.sourceMetadata).toMatchObject({
-      suggestion_pre_extract_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
-      suggestion_model_version: `${MODEL_ID}@2026-11-engine-v4-evidence`,
-    });
     expect(await suggestionCounts(pg)).toEqual({ suggestions: 1, items: 1 });
   });
 

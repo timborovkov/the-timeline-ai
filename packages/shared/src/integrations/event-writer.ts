@@ -1073,7 +1073,11 @@ export async function flushDeferredAcceptedSourceEnrichment(db: Db, limit = 50):
       if (deferredFlushIncludesSuggestions(row)) {
         jobs.push(
           enqueueIntegrationProcessingJob(db, row.id, 'suggestions', () =>
-            enqueueSuggestionJob({ teamId: row.teamId, rawEventId: row.id }),
+            enqueueSuggestionJob({
+              teamId: row.teamId,
+              rawEventId: row.id,
+              awaitExtraction: !integrationSkipsExtract({ sourceMetadata: row.sourceMetadata }),
+            }),
           ),
         );
       }

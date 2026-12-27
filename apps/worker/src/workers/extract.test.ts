@@ -870,6 +870,28 @@ describe('processExtractJob', () => {
     expect(prompt).not.toContain('Private context must not leak');
   });
 
+  it('reads an agent report on its own, without paying for the reports before it', async () => {
+    const reportId = '77777777-7777-4777-8777-777777777771';
+    for (const [id, text, minute] of [
+      ['99999999-9999-4999-8999-999999999991', 'Earlier unrelated report', 0],
+      [reportId, 'Finished the webhook retries', 5],
+    ] as const) {
+      await seedEvent(db, { id, text, occurredAt: new Date(Date.UTC(2026, 5, 1, 9, minute)) });
+      await db.update(rawEvents).set({ source: 'ingest_webhook' }).where(eq(rawEvents.id, id));
+    }
+    const chatStructured = modelWithFacts([]);
+
+    await processExtractJob(
+      { db },
+      { rawEventId: reportId, teamId: TEAM_ID },
+      io({ chatStructured }),
+    );
+
+    const prompt = (chatStructured.mock.calls[0]?.[0] as { prompt: string }).prompt;
+    expect(prompt).toContain('Finished the webhook retries');
+    expect(prompt).not.toContain('Earlier unrelated report');
+  });
+
   it('does not dump unrelated sources into extract recent context', async () => {
     const currentId = '77777777-7777-4777-8777-777777777778';
     await seedEvent(db, {

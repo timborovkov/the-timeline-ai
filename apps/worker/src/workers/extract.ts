@@ -296,7 +296,14 @@ export async function processExtractJob(
     }
   }
 
-  const recentRows = await loadExtractRecentContext(deps.db, row, teamId);
+  // Agents and webhooks send complete statements, unlike chat messages that lean on
+  // what came before, and they arrive in volume. Earlier reports and reasoning
+  // would be most of the cost of reading one.
+  const isReport = row.source === 'ingest_webhook';
+  const instructions = isReport
+    ? extract.REPORT_EXTRACTION_SYSTEM_PROMPT
+    : extract.EXTRACTION_SYSTEM_PROMPT;
+  const recentRows = isReport ? [] : await loadExtractRecentContext(deps.db, row, teamId);
 
   const promptBudget = llm.inputTokenBudgetFor(llm.TIMELINE_MODELS.extraction);
   const current = { occurredAt: row.occurredAt.toISOString(), text };
@@ -325,19 +332,19 @@ export async function processExtractJob(
   const ticket = await evaluation
     .begin([row.id, ...recentRows.map((event) => event.id)])
     .catch(() => null);
-  const traceBase = { prompt, instructions: extract.EXTRACTION_SYSTEM_PROMPT, model: modelId };
+  const traceBase = { prompt, instructions, model: modelId };
   const result = await llm
     .runStructuredTask(
       {
         stage: 'extract.facts',
         schema: extract.extractionResultSchema,
         normalizeOutput: extract.normalizeExtractionModelOutput,
-        instructions: extract.EXTRACTION_SYSTEM_PROMPT,
+        instructions,
         model: modelId,
         // Extraction JSON plus DeepSeek reasoning share the completion budget.
         // The 8k structured default truncated production facts mid-object.
         maxOutputTokens: llm.STRUCTURED_LENGTH_RETRY_MAX_OUTPUT_TOKENS,
-        reasoningEffort: 'low',
+        reasoningEffort: isReport ? 'none' : 'low',
       },
       { prompt },
       { chatStructured: io.chatStructured },

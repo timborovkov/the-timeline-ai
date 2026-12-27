@@ -4,6 +4,10 @@ import { conversationReview } from '@timeline/shared';
 import { UnrecoverableError } from 'bullmq';
 import { and, eq, sql } from 'drizzle-orm';
 
+import {
+  AGENT_REPORT_SOURCE,
+  processAgentReportReview,
+} from '#src/workers/suggestions/agent-reports.js';
 import { makeModelVersion } from '#src/workers/suggestions/common.js';
 import type { SuggestionDeps, SuggestionJobState } from '#src/workers/suggestions/deps.js';
 import { processEmailThreadPages } from '#src/workers/suggestions/email-thread.js';
@@ -140,6 +144,10 @@ export async function processConversationReviewJob(
     throw new UnrecoverableError(`conversation review ${data.conversationReviewId} team mismatch`);
   }
   if (review.status !== 'pending') return;
+  if (review.source === AGENT_REPORT_SOURCE) {
+    await processAgentReportReview(deps, review, state, modelId);
+    return;
+  }
   if (!last) {
     await markReviewMissingAnchor(deps.db, review.id);
     return;

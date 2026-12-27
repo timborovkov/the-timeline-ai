@@ -41,6 +41,10 @@ Rules:
 - Names: each mention's canonical display name belongs in the exact JSON field "name". Do not use "canonical_name". Include common short forms as "aliases" when relevant (e.g. name "John Ternus", aliases ["John"]).
 - Required fact fields are exactly "statement", "confidence", and "mentions". Do not use "text", "entities", or other aliases.`;
 
+/** For reports from agents and webhooks, which often leave out who did the work. */
+export const REPORT_EXTRACTION_SYSTEM_PROMPT = `${EXTRACTION_SYSTEM_PROMPT}
+- This event is an automated status report. When it does not name who did something, state the fact without an actor ("Retry logic was finished"). Never take a person or company name from these instructions.`;
+
 const MAX_CONTEXT_CHARS = 4000;
 const MAX_PER_EVENT_CHARS = 800;
 

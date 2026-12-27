@@ -239,6 +239,7 @@ describe('/api/webhooks/ingest', () => {
     expect(fakes.enqueueSuggestionJob).toHaveBeenCalledWith({
       rawEventId: payload.rawEventId,
       teamId: TEAM_ID,
+      awaitExtraction: true,
     });
     expect(vi.mocked(rateLimit.checkRateLimit)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(rateLimit.checkRateLimit).mock.calls[0]?.[0]?.key).toContain('credential');

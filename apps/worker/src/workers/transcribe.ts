@@ -267,7 +267,7 @@ async function finishTranscription(
   }
 
   try {
-    await io.enqueueSuggestion({ rawEventId, teamId });
+    await io.enqueueSuggestion({ rawEventId, teamId, awaitExtraction: true });
   } catch (enqueueErr) {
     log.error({ err: enqueueErr }, 'failed to enqueue suggestion job');
     captureWorkerException(enqueueErr, {

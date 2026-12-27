@@ -3100,7 +3100,11 @@ describe('writeIntegrationEvents visibility', () => {
       teamId: TEAM_ID,
       rawEventId: eventId,
     });
-    expect(enqueueSuggestionJob).toHaveBeenCalledWith({ teamId: TEAM_ID, rawEventId: eventId });
+    expect(enqueueSuggestionJob).toHaveBeenCalledWith({
+      teamId: TEAM_ID,
+      rawEventId: eventId,
+      awaitExtraction: true,
+    });
     expect(enqueueDocumentExtractJob).toHaveBeenCalledWith({
       documentVersionId: versionId,
       teamId: TEAM_ID,
