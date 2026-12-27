@@ -544,8 +544,17 @@ its registered next run, worker consumption, failures and billing admission.
 The global scheduler dispatches attributed per-team jobs so paid model/embedding
 calls use each team's billing admission and usage ledger. Each run scans unmerged
 objects by stable ID with a source cutoff and durable checkpoint; changes to
-`updatedAt` do not skip older objects. Work is bounded to 25 objects per invocation,
-with queued continuations and daily recovery. Archived objects are scanned as
+`updatedAt` do not skip older objects.
+
+Model review is the costly part, so a daily run repeats it only for records whose
+fields or source evidence changed since the last completed run began. An unchanged
+record still gets the exact duplicate, affiliation and archive rules, and model review
+of its possible relationships to records that did change. Every record is reviewed
+again after the model or review version changes, after a run that had no model, and on
+a manual scan or repair. Editing a cleanup prompt or rule therefore requires a new
+review version, or unchanged records keep their earlier result.
+
+Work is bounded to 25 objects per invocation, with queued continuations and daily recovery. Archived objects are scanned as
 identity candidates and are never automatically reactivated. Incoming source and
 document proposals exclude archived targets, so a new actionable proposal cannot
 be converted into an unusable update to an archived object.
@@ -566,7 +575,8 @@ workers from processing the same run concurrently. A failure or billing pause re
 the last successful checkpoint. The reconciliation page exposes recent cleanup and
 document-review progress; the approval surface owns review and rejection.
 
-Each active object receives scoped duplicate, relationship and low-signal review.
+Each active object receives scoped duplicate and low-signal review; model review follows
+the rule above.
 Name similarity and shared fact attachments can retrieve candidates. A merge requires
 a matching identity or approved alias, or source-backed semantic equivalence.
 For relationship repair the model must cite an affirmative passage identifying both

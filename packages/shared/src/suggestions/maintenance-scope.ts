@@ -15,7 +15,7 @@ import {
   rawEvents,
   objectIdentityFacets,
 } from '@timeline/db';
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 
 import { getBillingContext } from '#src/billing/context.js';
 import {
@@ -32,6 +32,9 @@ import {
 } from '#src/suggestions/identity-resolution.js';
 import type { IdentityObject } from '#src/suggestions/identity-resolution.js';
 import type { TeamScopeCore } from '#src/team-scope-core.js';
+
+/** A row can commit a little after the time it carries, so changes are looked for from earlier. */
+const COMMIT_DELAY_MS = 5 * 60_000;
 
 export function createEngineMaintenanceScope(db: Db, scope: TeamScopeCore) {
   const team = eq(entities.teamId, scope.teamId);
@@ -312,6 +315,57 @@ export function createEngineMaintenanceScope(db: Db, scope: TeamScopeCore) {
         )
         .orderBy(asc(entities.id))
         .limit(Math.min(limit, 100));
+    },
+    /** When the last completed cleanup began, if it reviewed every object by this same version. */
+    async reviewedSince(reviewVersion: string): Promise<Date | null> {
+      await scope.requireMembership();
+      const [last] = await db
+        .select({
+          startedAt: engineMaintenanceRuns.startedAt,
+          reviewVersion: sql<string | null>`${engineMaintenanceRuns.metadata} ->> 'reviewVersion'`,
+        })
+        .from(engineMaintenanceRuns)
+        .where(
+          and(
+            eq(engineMaintenanceRuns.teamId, scope.teamId),
+            eq(engineMaintenanceRuns.kind, 'cleanup'),
+            eq(engineMaintenanceRuns.status, 'completed'),
+          ),
+        )
+        .orderBy(desc(engineMaintenanceRuns.startedAt))
+        .limit(1);
+      return last?.reviewVersion === reviewVersion
+        ? new Date(last.startedAt.getTime() - COMMIT_DELAY_MS)
+        : null;
+    },
+    /** Objects whose own record or source evidence changed at or after `since`. */
+    async changedObjectIds(objectIds: string[], since: Date): Promise<Set<string>> {
+      await scope.requireMembership();
+      if (!objectIds.length) return new Set();
+      const [edited, evidenced] = await Promise.all([
+        db
+          .select({ id: entities.id })
+          .from(entities)
+          .where(and(team, inArray(entities.id, objectIds), gte(entities.updatedAt, since))),
+        db
+          .selectDistinct({ id: factEntities.entityId })
+          .from(factEntities)
+          .innerJoin(facts, eq(facts.id, factEntities.factId))
+          .innerJoin(rawEvents, eq(rawEvents.id, facts.rawEventId))
+          .where(
+            and(
+              eq(facts.teamId, scope.teamId),
+              eq(rawEvents.teamId, scope.teamId),
+              inArray(factEntities.entityId, objectIds),
+              or(
+                gte(facts.extractedAt, since),
+                // A source shared with the team later is new evidence without a new fact.
+                sql`${rawEvents.sourceMetadata} ->> 'visibility_changed_at' >= ${since.toISOString()}`,
+              ),
+            ),
+          ),
+      ]);
+      return new Set([...edited, ...evidenced].map((row) => row.id));
     },
     async identityCandidates(
       subject: IdentityObject,

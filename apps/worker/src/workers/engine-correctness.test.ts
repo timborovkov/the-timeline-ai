@@ -799,6 +799,166 @@ describe('engine persistence contracts', () => {
     expect(items.some((item) => item.targetKind === 'object_merge')).toBe(false);
   });
 
+  describe('model review of unchanged records in daily cleanup', () => {
+    const longAgo = new Date(Date.now() - 7 * 86_400_000);
+    type Trigger = 'daily' | 'manual' | 'continuation';
+
+    /** Runs one team cleanup and returns the text of every model request it made. */
+    async function cleanup(triggeredBy: Trigger = 'daily', modelId = 'review-model') {
+      const prompts: string[] = [];
+      const chat: typeof llm.chatStructured = (input) => {
+        prompts.push(JSON.stringify([input.stage, input.prompt]));
+        const empty = [{ matches: [] }, { people: [] }, { supported: [] }, { bundles: [] }];
+        const object = empty.map((value) => input.schema.safeParse(value)).find((r) => r.success);
+        if (!object) throw new Error(`unexpected stage ${input.stage}`);
+        return Promise.resolve({ model: modelId, object: object.data as never });
+      };
+      await processSuggestionJob(
+        { db },
+        { scope: 'object_cleanup', teamId, triggeredBy },
+        { models: { chat, modelId } },
+      );
+      return prompts;
+    }
+
+    async function company(name: string) {
+      const [row] = await db
+        .insert(entities)
+        .values({
+          teamId,
+          type: 'company',
+          canonicalName: name,
+          createdAt: longAgo,
+          updatedAt: longAgo,
+        })
+        .returning();
+      return required(row);
+    }
+
+    async function mention(
+      objectId: string,
+      text: string,
+      extractedAt: Date,
+      visibility: 'team' | 'private' = 'team',
+    ) {
+      const [event] = await db
+        .insert(rawEvents)
+        .values({
+          teamId,
+          source: 'web',
+          contentText: text,
+          visibility,
+          authorUserId: userId,
+          visibilityOwnerUserId: userId,
+          occurredAt: longAgo,
+          createdAt: longAgo,
+        })
+        .returning();
+      const [fact] = await db
+        .insert(facts)
+        .values({
+          teamId,
+          rawEventId: required(event).id,
+          statement: text,
+          confidence: 0.9,
+          modelVersion: 'test',
+          extractedAt,
+        })
+        .returning();
+      await db
+        .insert(factEntities)
+        .values({ factId: required(fact).id, entityId: objectId, role: 'subject' });
+      return required(event);
+    }
+
+    const about = (prompts: string[], name: string) => prompts.filter((p) => p.includes(name));
+
+    it('reviews a record again only after its fields or evidence change', async () => {
+      const nordwind = await company('Nordwind');
+      const solara = await company('Solara');
+      await mention(nordwind.id, 'Nordwind asked for the pilot scope.', longAgo);
+      await mention(solara.id, 'Solara asked for a price list.', longAgo);
+
+      const first = await cleanup();
+      expect(about(first, 'Nordwind').length).toBeGreaterThan(0);
+      expect(about(first, 'Solara').length).toBeGreaterThan(0);
+      expect(await cleanup()).toEqual([]);
+      // A run that skipped everything is still a valid starting point for the next.
+      expect(await cleanup()).toEqual([]);
+
+      await mention(nordwind.id, 'Nordwind signed the pilot.', new Date());
+      const afterFact = await cleanup();
+      expect(about(afterFact, 'Nordwind signed the pilot').length).toBeGreaterThan(0);
+      expect(about(afterFact, 'price list')).toEqual([]);
+    });
+
+    it('reviews a record again when an old source becomes visible to the team', async () => {
+      const nordwind = await company('Nordwind');
+      const event = await mention(
+        nordwind.id,
+        'Nordwind asked for the pilot scope.',
+        longAgo,
+        'private',
+      );
+      expect(about(await cleanup(), 'pilot scope')).toEqual([]);
+      await scope().timeline.setEventVisibility(event.id, { visibility: 'team' });
+      expect(about(await cleanup(), 'pilot scope').length).toBeGreaterThan(0);
+    });
+
+    it('still finds exact duplicates and new work that names an unchanged record', async () => {
+      const nordwind = await company('Nordwind');
+      await mention(nordwind.id, 'Nordwind asked for the pilot scope.', longAgo);
+      await cleanup();
+
+      const [task] = await db
+        .insert(entities)
+        .values({ teamId, type: 'task', canonicalName: 'Nordwind onboarding', status: 'todo' })
+        .returning();
+      await db.insert(rawEvents).values({
+        teamId,
+        source: 'system',
+        contentText: 'Created task Nordwind onboarding',
+        visibility: 'team',
+        occurredAt: new Date(),
+        sourceMetadata: { kind: 'object_create', entity_id: required(task).id },
+      });
+      await company('Nordwind Ltd');
+      const prompts = await cleanup();
+      expect(about(prompts, 'Nordwind onboarding').length).toBeGreaterThan(0);
+      expect(about(prompts, 'pilot scope')).toEqual([]);
+      expect(
+        (await db.select().from(agentSuggestionItems)).filter(
+          (item) => item.targetKind === 'object_merge',
+        ),
+      ).toHaveLength(1);
+    });
+
+    it('reviews everything on a manual scan and after the model changes', async () => {
+      const nordwind = await company('Nordwind');
+      await mention(nordwind.id, 'Nordwind asked for the pilot scope.', longAgo);
+      await cleanup();
+      expect(await cleanup()).toEqual([]);
+      expect(about(await cleanup('manual'), 'pilot scope').length).toBeGreaterThan(0);
+      expect(about(await cleanup('daily', 'next-model'), 'pilot scope').length).toBeGreaterThan(0);
+      expect(await cleanup('daily', 'next-model')).toEqual([]);
+    });
+
+    it('reviews everything after a run whose model changed partway', async () => {
+      for (let i = 0; i < 30; i++) {
+        const row = await company(`Partner${i} Group`);
+        await mention(row.id, `Partner${i} Group asked for the pilot scope.`, longAgo);
+      }
+      await cleanup('daily', 'first-model');
+      // The remaining records belong to the same run but meet a different model.
+      await cleanup('continuation', 'next-model');
+      expect(required((await scope().engineMaintenance.latestRuns())[0]).status).toBe('completed');
+      expect((await cleanup('daily', 'next-model')).length).toBeGreaterThan(0);
+      await cleanup('continuation', 'next-model');
+      expect(await cleanup('daily', 'next-model')).toEqual([]);
+      expect(await cleanup('continuation', 'next-model')).toEqual([]);
+    }, 60_000);
+  });
+
   it('persists deduplicated billing operation references for maintenance coverage', async () => {
     const run = await scope().engineMaintenance.beginCleanup();
     await runWithBillingContext(
