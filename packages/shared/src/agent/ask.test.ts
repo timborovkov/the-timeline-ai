@@ -517,6 +517,53 @@ describe('askAgent', () => {
     ).resolves.toEqual({ ok: false, error: 'free_allowance_reached' });
   });
 
+  it('keeps every call of a conversation on one host without sending its id', async () => {
+    const sessionIds: string[] = [];
+    const fetchStub = (_url: unknown, init?: RequestInit) => {
+      if (typeof init?.body !== 'string') throw new Error('expected request body');
+      const body = JSON.parse(init.body) as { session_id: string };
+      sessionIds.push(body.session_id);
+      const chunk = (delta: object, finish_reason: string | null) =>
+        `data: ${JSON.stringify({
+          id: 'chatcmpl-ask',
+          object: 'chat.completion.chunk',
+          created: 0,
+          model: 'test-model',
+          choices: [{ index: 0, delta, finish_reason }],
+        })}\n\n`;
+      return Promise.resolve(
+        new Response(
+          `${chunk({ role: 'assistant', content: 'Ada owns it.' }, null)}${chunk({}, 'stop')}data: [DONE]\n\n`,
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        ),
+      );
+    };
+    const ask = async (conversationId?: string) => {
+      const from = sessionIds.length;
+      const result = await askAgent(
+        {
+          db: db as never,
+          teamId: TEAM_ID,
+          userId: USER_ID,
+          deliverySurface: 'telegram',
+          question: 'Who owns the migration?',
+          conversationId,
+        },
+        { fetch: fetchStub },
+      );
+      expect(result.ok).toBe(true);
+      const turn = new Set(sessionIds.slice(from));
+      expect(turn.size).toBe(1);
+      return [...turn][0];
+    };
+
+    const first = await ask(EVENT_ID);
+    expect(await ask(EVENT_ID)).toBe(first);
+    expect(first).not.toContain(EVENT_ID);
+    expect(await ask(ENTITY_ID)).not.toBe(first);
+    expect(await ask()).not.toBe(await ask());
+  });
+
   it('settles recorded provider cost when tool rounds end in an empty answer', async () => {
     let call = 0;
     const model = new MockLanguageModelV3({

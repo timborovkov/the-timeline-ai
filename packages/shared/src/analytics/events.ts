@@ -261,6 +261,7 @@ const PRODUCT_EVENT_SCHEMAS = {
       toolCountBucket: z.enum(ANALYTICS_COUNT_BUCKETS),
       promptVersion: boundedIdentifier,
       inputTokens: boundedCount.optional(),
+      cachedInputTokens: boundedCount.optional(),
       outputTokens: boundedCount.optional(),
       totalTokens: boundedCount.optional(),
     })

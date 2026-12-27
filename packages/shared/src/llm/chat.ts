@@ -28,7 +28,7 @@ import {
   type TimelineAiErrorMetadata,
 } from '#src/llm/errors.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
-import { openRouterPrivateProviderOptions } from '#src/llm/privacy.js';
+import { openRouterPrivateProviderOptions, openRouterSessionId } from '#src/llm/privacy.js';
 import { createOpenRouterProvider } from '#src/llm/provider.js';
 import type { AiStage } from '#src/llm/stage.js';
 import {
@@ -203,19 +203,27 @@ Return only a JSON object matching this JSON Schema:
 ${jsonSchema}`;
 }
 
+/**
+ * One-off jobs share only their stage's instructions, so the stage is the cache key;
+ * a key per event or workspace would scatter that prefix across hosts.
+ */
 function openRouterRequireParametersOptions(
+  stage: AiStage,
   reasoningEffort?: StructuredReasoningEffort,
 ): GenerateObjectProviderOptions {
   return openRouterPrivateProviderOptions({
+    session_id: openRouterSessionId(`stage:${stage}`),
     provider: { require_parameters: true },
     ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
   });
 }
 
 function openRouterJsonObjectOptions(
+  stage: AiStage,
   reasoningEffort?: StructuredReasoningEffort,
 ): GenerateObjectProviderOptions {
   return openRouterPrivateProviderOptions({
+    session_id: openRouterSessionId(`stage:${stage}`),
     provider: { require_parameters: true },
     ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
     response_format: { type: 'json_object' },
@@ -240,9 +248,11 @@ export function streamChatModelAttribution(
 
 function openRouterModelFallbackOptions(
   modelId: string,
+  cacheKey: string | undefined,
 ): GenerateObjectProviderOptions | undefined {
   const fallbackModelIds = streamChatFallbackModelIds(modelId);
   return openRouterPrivateProviderOptions({
+    ...(cacheKey ? { session_id: openRouterSessionId(cacheKey) } : {}),
     ...(fallbackModelIds.length > 0 ? { models: [modelId, ...fallbackModelIds] } : {}),
   });
 }
@@ -430,6 +440,7 @@ export function buildOpenRouterLanguageModel(
 }
 
 async function generateStructuredObject<TSchema extends z.ZodType>({
+  stage,
   schema,
   normalizeOutput,
   prompt,
@@ -441,6 +452,7 @@ async function generateStructuredObject<TSchema extends z.ZodType>({
   reasoningEffort,
   abortSignal,
 }: {
+  stage: AiStage;
   schema: TSchema;
   normalizeOutput?: (value: unknown) => unknown;
   prompt: string;
@@ -466,7 +478,7 @@ async function generateStructuredObject<TSchema extends z.ZodType>({
     ...(abortSignal ? { abortSignal } : {}),
     repairText: repairStructuredOutput(schema, normalizeOutput),
     providerOptions: withLangSmithProviderOptions(
-      openRouterRequireParametersOptions(reasoningEffort),
+      openRouterRequireParametersOptions(stage, reasoningEffort),
       {
         name: 'llm.chatStructured',
         model: modelId,
@@ -479,6 +491,7 @@ async function generateStructuredObject<TSchema extends z.ZodType>({
 }
 
 async function generateJsonObjectFallback<TSchema extends z.ZodType>({
+  stage,
   schema,
   normalizeOutput,
   prompt,
@@ -489,6 +502,7 @@ async function generateJsonObjectFallback<TSchema extends z.ZodType>({
   reasoningEffort,
   abortSignal,
 }: {
+  stage: AiStage;
   schema: TSchema;
   normalizeOutput?: (value: unknown) => unknown;
   prompt: string;
@@ -506,13 +520,16 @@ async function generateJsonObjectFallback<TSchema extends z.ZodType>({
     maxOutputTokens,
     maxRetries: 0,
     ...(abortSignal ? { abortSignal } : {}),
-    providerOptions: withLangSmithProviderOptions(openRouterJsonObjectOptions(reasoningEffort), {
-      name: 'llm.chatStructured',
-      model: modelId,
-      metadata: {
-        operation: 'chat_structured_json_object_fallback',
+    providerOptions: withLangSmithProviderOptions(
+      openRouterJsonObjectOptions(stage, reasoningEffort),
+      {
+        name: 'llm.chatStructured',
+        model: modelId,
+        metadata: {
+          operation: 'chat_structured_json_object_fallback',
+        },
       },
-    }),
+    ),
   });
   const usage = {
     usage: result.usage,
@@ -646,6 +663,7 @@ export async function chatStructured<TSchema extends z.ZodType>(
           const structured = attempt(lastModel ? 1 : 0.5);
           const runStructured = (budget: number, abortSignal?: AbortSignal) =>
             generateStructuredObject({
+              stage: input.stage,
               schema: input.schema,
               ...(input.normalizeOutput ? { normalizeOutput: input.normalizeOutput } : {}),
               prompt: input.prompt,
@@ -710,6 +728,7 @@ export async function chatStructured<TSchema extends z.ZodType>(
             });
             const runJsonObject = (budget: number, abortSignal?: AbortSignal) =>
               generateJsonObjectFallback({
+                stage: input.stage,
                 schema: input.schema,
                 ...(input.normalizeOutput ? { normalizeOutput: input.normalizeOutput } : {}),
                 prompt: input.prompt,
@@ -811,6 +830,8 @@ export interface StreamChatInput<TTools extends ToolSet> {
    * passes the same stage to its settlement.
    */
   stage: AiStage;
+  /** Calls that resend the same history share this, so they reach one host's prompt cache. */
+  cacheKey?: string;
   instructions: string;
   messages: ModelMessage[];
   tools: TTools;
@@ -870,17 +891,20 @@ export function streamChat<TTools extends ToolSet>(
     messages: input.messages,
     tools: input.tools,
     stopWhen: isStepCount(input.maxSteps ?? DEFAULT_AGENT_MAX_STEPS),
-    providerOptions: withLangSmithProviderOptions(openRouterModelFallbackOptions(modelId), {
-      name: 'llm.streamChat',
-      model: modelId,
-      metadata: {
-        operation: 'stream_chat',
-        stage: input.stage,
-        max_steps: input.maxSteps ?? DEFAULT_AGENT_MAX_STEPS,
-        requested_model_id: modelId,
-        fallback_model_ids: streamChatFallbackModelIds(modelId).join(','),
+    providerOptions: withLangSmithProviderOptions(
+      openRouterModelFallbackOptions(modelId, input.cacheKey),
+      {
+        name: 'llm.streamChat',
+        model: modelId,
+        metadata: {
+          operation: 'stream_chat',
+          stage: input.stage,
+          max_steps: input.maxSteps ?? DEFAULT_AGENT_MAX_STEPS,
+          requested_model_id: modelId,
+          fallback_model_ids: streamChatFallbackModelIds(modelId).join(','),
+        },
       },
-    }),
+    ),
   };
   if (input.maxOutputTokens !== undefined) args.maxOutputTokens = input.maxOutputTokens;
   if (input.onEnd) args.onEnd = input.onEnd;

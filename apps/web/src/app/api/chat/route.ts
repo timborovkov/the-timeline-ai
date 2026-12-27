@@ -21,6 +21,7 @@ import {
   createUIMessageStreamResponse,
   safeValidateUIMessages,
   toUIMessageStream,
+  type ModelMessage,
   type ToolSet,
   type UIMessage,
 } from 'ai';
@@ -171,8 +172,30 @@ function dashboardContextPrompt(
   ].join('\n');
 }
 
+/**
+ * Puts the current view on the latest user message, not in the system prompt: it changes as
+ * the user navigates, and anything after a changed byte misses the provider's prompt cache.
+ */
+function withDashboardContext(messages: ModelMessage[], contextPrompt: string): ModelMessage[] {
+  const text = `<dashboard_context>\n${contextPrompt}\n</dashboard_context>`;
+  const index = messages.map((message) => message.role).lastIndexOf('user');
+  const latest = messages[index];
+  // Compression can fold the only user message into the summary.
+  if (latest?.role !== 'user') return [{ role: 'user', content: text }, ...messages];
+  const content =
+    typeof latest.content === 'string'
+      ? [{ type: 'text' as const, text: latest.content }]
+      : latest.content;
+  return [
+    ...messages.slice(0, index),
+    { ...latest, content: [{ type: 'text', text }, ...content] },
+    ...messages.slice(index + 1),
+  ];
+}
+
 function tokenUsage(usage: unknown): {
   inputTokens?: number;
+  cachedInputTokens?: number;
   outputTokens?: number;
   totalTokens?: number;
 } {
@@ -191,7 +214,10 @@ function tokenUsage(usage: unknown): {
         ? record.completionTokens
         : undefined;
   const totalTokens = typeof record.totalTokens === 'number' ? record.totalTokens : undefined;
-  return { inputTokens, outputTokens, totalTokens };
+  const details = record.inputTokenDetails as Record<string, unknown> | null | undefined;
+  const cachedInputTokens =
+    typeof details?.cacheReadTokens === 'number' ? details.cacheReadTokens : undefined;
+  return { inputTokens, cachedInputTokens, outputTokens, totalTokens };
 }
 
 export async function POST(req: Request): Promise<Response> {
@@ -389,6 +415,7 @@ export async function POST(req: Request): Promise<Response> {
   const prepared = await agent.prepareAgentTurn({
     scope,
     deliverySurface: 'web',
+    conversationId: sessionId,
     userName: session.user.name ?? session.user.email ?? 'a teammate',
     teamNameFallback: active.teamName,
     tools: {
@@ -421,9 +448,6 @@ export async function POST(req: Request): Promise<Response> {
     await scope.objects.mergeChatSessionContextTrail(sessionId, contextTrail);
   }
   const contextPrompt = dashboardContextPrompt(parsed.data.dashboardContext, contextTrail);
-  const instructions = contextPrompt
-    ? `${turn.instructions}\n\n${contextPrompt}`
-    : turn.instructions;
   const selectedNativeToolCount = Object.keys(turn.tools).length;
   const omittedNativeToolCount = Math.max(
     0,
@@ -525,8 +549,10 @@ export async function POST(req: Request): Promise<Response> {
   let completionMetadata: Record<string, unknown> = {};
   const result = billing.stream({
     stage: 'agent.turn',
-    instructions,
-    messages: memory.messages,
+    instructions: turn.instructions,
+    messages: contextPrompt
+      ? withDashboardContext(memory.messages, contextPrompt)
+      : memory.messages,
     tools: checkpointedTools,
     ...(turn.toolApproval ? { toolApproval: turn.toolApproval } : {}),
     model: modelId,

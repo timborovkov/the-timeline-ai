@@ -70,6 +70,8 @@ export interface AskAgentInput {
   proposalOrigin?: AgentProposalOrigin | undefined;
   /** Cap on agent tool-call rounds. Defaults to `DEFAULT_AGENT_MAX_STEPS`. */
   maxSteps?: number;
+  /** Id of the ongoing conversation, when the surface keeps one. */
+  conversationId?: string | undefined;
   /** Bounded prior direct-conversation messages, ordered oldest to newest. */
   priorMessages?: ModelMessage[];
 }
@@ -147,6 +149,7 @@ export async function askAgent(
     scope,
     deliverySurface: input.deliverySurface,
     userName: input.userName,
+    conversationId: input.conversationId,
     currentDate: deps.currentDate,
     tools: {
       onToolError: deps.onToolError,

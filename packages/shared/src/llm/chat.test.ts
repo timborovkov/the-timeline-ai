@@ -753,6 +753,49 @@ describe('chatStructured', () => {
     });
   });
 
+  it('keeps one-off jobs of a stage on one host so they reuse its prompt cache', async () => {
+    const sessionIds: unknown[] = [];
+    const fetchStub: ProviderFetch = (_url, init) => {
+      if (typeof init?.body !== 'string') throw new Error('expected request body');
+      const body: unknown = JSON.parse(init.body);
+      sessionIds.push(z.object({ session_id: z.string().max(256) }).parse(body).session_id);
+      return Promise.resolve(
+        Response.json({
+          id: 'chatcmpl-test-session',
+          object: 'chat.completion',
+          created: 0,
+          model: TIMELINE_MODELS.extraction.id,
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: JSON.stringify({ ok: true }) },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        }),
+      );
+    };
+    const run = (stage: 'test.call' | 'test.other', prompt: string) =>
+      chatStructured(
+        {
+          stage,
+          model: TIMELINE_MODELS.extraction.id,
+          schema: z.object({ ok: z.boolean() }),
+          prompt,
+        },
+        { fetch: fetchStub },
+      );
+
+    await run('test.call', 'First event');
+    await run('test.call', 'Second event');
+    await run('test.other', 'First event');
+
+    expect(sessionIds).toHaveLength(3);
+    expect(sessionIds[1]).toBe(sessionIds[0]);
+    expect(sessionIds[2]).not.toBe(sessionIds[0]);
+  });
+
   it('falls back to json_object mode when OpenRouter rejects strict json_schema', async () => {
     const requests: unknown[] = [];
     const fetchStub: ProviderFetch = (_url, init) => {
