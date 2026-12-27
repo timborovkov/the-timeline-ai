@@ -10,7 +10,7 @@ import type { llm, queue } from '@timeline/shared';
 import { createResettablePGliteTestDb } from '@timeline/shared/test/pglite';
 import { expect } from '@timeline/test-support';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'bun:test';
-import { asc } from 'drizzle-orm';
+import { asc, ne } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
 import { type SuggestionDeps, suggestionDeps } from '#src/workers/suggestions/deps.js';
@@ -158,6 +158,19 @@ describe('agent report review', () => {
     expect(prompts).toHaveLength(2);
     expect(await unreviewed()).toEqual([]);
     expect(queued).toEqual([]);
+  });
+
+  it('moves past a full page of reports that no longer need review', async () => {
+    for (let index = 1; index <= 25; index++) await report(index, `Report number ${index} done.`);
+    await db
+      .update(rawEvents)
+      .set({ visibility: 'private' })
+      .where(ne(rawEvents.id, reportId(25)));
+    while (queued.length) await runDueReviews();
+
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('Report number 25 done.');
+    expect(await unreviewed()).toEqual([]);
   });
 
   it('gives a report that arrives during a pass its own window', async () => {

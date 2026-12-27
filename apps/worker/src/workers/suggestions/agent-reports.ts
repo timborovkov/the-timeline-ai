@@ -1,6 +1,6 @@
 import { conversationReviews, type Db, ingestWebhooks, rawEvents } from '@timeline/db';
 import { isBillingAdmissionError } from '@timeline/shared/billing';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 
 import {
   log,
@@ -129,18 +129,31 @@ export async function scheduleAgentReportReview(
   if (review) await enqueueReview(deps, review);
 }
 
-/** Loads the waiting reports in the order they happened, settling the ones no longer eligible. */
+/**
+ * Loads the oldest waiting reports that are still eligible and settles the rest of
+ * what it read. `later` holds the reports it has not read: one can be 1 MB, so a
+ * burst must not be loaded whole.
+ */
 async function loadWaitingReports(
   deps: SuggestionDeps,
   teamId: string,
   ids: string[],
   modelVersion: string,
-): Promise<RawEventRow[]> {
-  if (!ids.length) return [];
+): Promise<{ reports: RawEventRow[]; later: string[] }> {
+  if (!ids.length) return { reports: [], later: [] };
+  const waiting = await deps.db
+    .select({ id: rawEvents.id })
+    .from(rawEvents)
+    .where(and(eq(rawEvents.teamId, teamId), inArray(rawEvents.id, ids)))
+    .orderBy(asc(rawEvents.occurredAt), asc(rawEvents.id));
+  const next = waiting.slice(0, AGENT_REPORT_PAGE_LIMIT).map((row) => row.id);
+  const later = waiting.slice(AGENT_REPORT_PAGE_LIMIT).map((row) => row.id);
+  if (!next.length) return { reports: [], later };
   const rows = await deps.db
     .select()
     .from(rawEvents)
-    .where(and(eq(rawEvents.teamId, teamId), inArray(rawEvents.id, ids)));
+    .where(and(eq(rawEvents.teamId, teamId), inArray(rawEvents.id, next)))
+    .orderBy(asc(rawEvents.occurredAt), asc(rawEvents.id));
   const [first] = rows;
   // One webhook sent the whole batch, so its current settings apply to every report.
   const webhookDisabled = first ? await webhookProposalsDisabled(deps.db, first) : false;
@@ -165,9 +178,7 @@ async function loadWaitingReports(
     }
     eligible.push(row);
   }
-  return eligible.sort(
-    (a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || a.id.localeCompare(b.id),
-  );
+  return { reports: eligible, later };
 }
 
 function firstPage(reports: RawEventRow[], limit: number): RawEventRow[] {
@@ -202,7 +213,12 @@ export async function processAgentReportReview(
     ? meta.pending_raw_event_ids.filter((id): id is string => typeof id === 'string')
     : [];
   const failures = typeof meta.failed_attempts === 'number' ? meta.failed_attempts : 0;
-  const reports = await loadWaitingReports(deps, review.teamId, ids, modelVersion);
+  const { reports, later: unread } = await loadWaitingReports(
+    deps,
+    review.teamId,
+    ids,
+    modelVersion,
+  );
   // A page that keeps failing halves until the report that breaks it stands alone.
   const page = firstPage(reports, Math.max(1, AGENT_REPORT_PAGE_LIMIT >> failures));
   const anchor = page.at(-1);
@@ -267,7 +283,7 @@ export async function processAgentReportReview(
       );
   }
 
-  const later = new Set(reports.slice(page.length).map((report) => report.id));
+  const later = new Set([...reports.slice(page.length).map((report) => report.id), ...unread]);
   const settled = ids.filter((id) => !later.has(id));
   const now = new Date();
   const nextReview = later.size ? now : new Date(now.getTime() + AGENT_REPORT_WINDOW_MS);

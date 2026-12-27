@@ -37,7 +37,7 @@ export function agentReportsSource(
       // The key outlives the batch, so a title alone would merge unrelated proposals.
       includeItems: true,
     },
-    // Deliberately not \`conversation_review_id\`: proposals sharing one supersede each
+    // Deliberately not `conversation_review_id`: proposals sharing one supersede each
     // other as a continuing conversation, and unrelated reports must not.
     proposalMetadata: { agent_report_review_id: batch.reviewId },
   };
