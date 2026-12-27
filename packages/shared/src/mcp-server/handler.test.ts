@@ -2752,6 +2752,7 @@ describe('handleMcpRequest', () => {
     expect(enqueueIngestProcessing.enqueueSuggestionJob).toHaveBeenCalledWith({
       rawEventId: result.raw_event_id,
       teamId: TEAM_ID,
+      awaitExtraction: true,
     });
     await expect(db.select({ id: entities.id }).from(entities)).resolves.toEqual(beforeEntities);
     await expect(db.select({ id: objectChanges.id }).from(objectChanges)).resolves.toEqual(

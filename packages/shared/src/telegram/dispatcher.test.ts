@@ -857,7 +857,11 @@ describe('handleUpdate telegram edit visibility', () => {
     expect(evidence?.payloadDigest).toEqual(expect.stringMatching(/^sha256:[0-9a-f]{64}$/));
     expect(enqueueExtract).toHaveBeenCalledWith({ rawEventId, teamId: TEAM_ID });
     expect(enqueueEmbed).toHaveBeenCalledWith({ rawEventId, teamId: TEAM_ID });
-    expect(enqueueSuggestion).toHaveBeenCalledWith({ rawEventId, teamId: TEAM_ID });
+    expect(enqueueSuggestion).toHaveBeenCalledWith({
+      rawEventId,
+      teamId: TEAM_ID,
+      awaitExtraction: true,
+    });
   });
 
   it('keeps a Telegram capture and skips enrichment when the accepted-source meter denies it', async () => {
@@ -1320,7 +1324,11 @@ describe('handleUpdate telegram edit visibility', () => {
     expect(rows[0]?.content_text).toBe("I'll follow up with the photo lead next Monday");
     expect(enqueueExtract).toHaveBeenCalledWith({ rawEventId: rows[0]?.id, teamId: TEAM_ID });
     expect(enqueueEmbed).toHaveBeenCalledWith({ rawEventId: rows[0]?.id, teamId: TEAM_ID });
-    expect(enqueueSuggestion).toHaveBeenCalledWith({ rawEventId: rows[0]?.id, teamId: TEAM_ID });
+    expect(enqueueSuggestion).toHaveBeenCalledWith({
+      rawEventId: rows[0]?.id,
+      teamId: TEAM_ID,
+      awaitExtraction: true,
+    });
     expect(enqueueDocumentExtract).toHaveBeenCalledOnce();
   });
 

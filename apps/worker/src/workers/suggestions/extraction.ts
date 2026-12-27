@@ -208,12 +208,15 @@ export async function runSuggestionExtraction(
     pack,
     planning,
   });
-  const evidenceByBundle = await bundleEvidence(
+  const packEvidence = await bundleEvidence(
     deps.db,
     rawEventId,
     finalized.bundles,
     pack.evidencePack,
   );
+  const evidenceByBundle = source.citedEvidenceOnly
+    ? packEvidence.map((rows) => rows.filter((row) => row.metadata?.evidence_pack_cited === true))
+    : packEvidence;
   const persisted = await persistProposals(deps.db, scope, {
     source,
     row,

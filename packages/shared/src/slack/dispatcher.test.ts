@@ -657,6 +657,7 @@ describe('Slack dispatcher routing', () => {
     expect(queues.suggestions.enqueueSuggestion).toHaveBeenCalledWith({
       rawEventId: rows[0]?.id,
       teamId: TEAM_A,
+      awaitExtraction: true,
     });
   });
 
@@ -1404,6 +1405,7 @@ describe('Slack dispatcher routing', () => {
     expect(queues.suggestions.enqueueSuggestion).toHaveBeenCalledWith({
       rawEventId: slackRows[0]?.id,
       teamId: TEAM_A,
+      awaitExtraction: true,
     });
   });
 

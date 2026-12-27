@@ -105,7 +105,11 @@ maybeDescribe('live transcribe worker evals', () => {
     });
     expect(enqueueExtract).toHaveBeenCalledWith({ rawEventId: RAW_EVENT_ID, teamId: TEAM_ID });
     expect(enqueueEmbed).toHaveBeenCalledWith({ rawEventId: RAW_EVENT_ID, teamId: TEAM_ID });
-    expect(enqueueSuggestion).toHaveBeenCalledWith({ rawEventId: RAW_EVENT_ID, teamId: TEAM_ID });
+    expect(enqueueSuggestion).toHaveBeenCalledWith({
+      rawEventId: RAW_EVENT_ID,
+      teamId: TEAM_ID,
+      awaitExtraction: true,
+    });
   }, 240_000);
 });
 

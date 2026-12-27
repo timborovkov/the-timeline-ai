@@ -209,6 +209,11 @@ export type SuggestionJobData =
 export interface SuggestionRawEventJobData {
   rawEventId: string;
   teamId: string;
+  /**
+   * Set at capture, when extraction is queued too and will hand the event over
+   * with its facts. Keeps one event from paying for a proposal pass on each side.
+   */
+  awaitExtraction?: boolean;
 }
 
 export interface SuggestionConversationReviewJobData {

@@ -53,6 +53,8 @@ export interface ExtractionSource {
     bundles: SuggestionBundleOutput[],
   ) => Promise<SuggestionBundleOutput[]>;
   preservePersonEmails: boolean;
+  /** The pack holds unrelated sources, so a proposal keeps only the rows its items cite. */
+  citedEvidenceOnly?: boolean;
   /** Rechecked around inference and before each write; a stale source stops publishing. */
   isCurrent?: (db: Db) => Promise<boolean>;
   dedupe: {
