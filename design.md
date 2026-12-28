@@ -115,7 +115,7 @@ dark mode and a small highlight in light mode. Tokens live in
 [`globals.css`](apps/web/src/app/globals.css).
 
 | Token                        | Purpose                                                                                                 |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
+| ---------------------------- | -------------------------------------------------------------------------------- |
 | `--shell`                    | Desktop frame behind the sidebar and the main sheet                                                     |
 | `--bg`                       | Main sheet and page background                                                                          |
 | `--surface`                  | Panels, cards, inspector                                                                                |
@@ -139,10 +139,10 @@ paused, or merely noteworthy work.
 
 ## Typography
 
-Both families are self-hosted. Switzer is preloaded from `/fonts/switzer` and
-declared with `font-display: swap` so the real face can apply on first paint.
-`next/font/local` still supplies metric-adjusted fallbacks. Do not use
-`display: optional`, which can leave a visit on the system fallback.
+Both families are self-hosted. `next/font/local` declares and preloads them with
+`font-display: swap` and supplies metric-adjusted fallbacks. Do not declare or
+preload the same files again from `/fonts`: the second URL downloads them twice.
+Do not use `display: optional`, which can leave a visit on the system fallback.
 
 Public pages set headings in Bricolage Grotesque and text in Inter, preloaded
 from the public canvas. Their fallbacks are hand-tuned per weight in

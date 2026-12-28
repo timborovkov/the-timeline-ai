@@ -38,7 +38,7 @@ export async function saveProjectHandoff(sessionId: string, messageId: string) {
     };
     if (content.interrupted) return unavailable;
     const [project, tasks, members] = await Promise.all([
-      scope.objects.getObject(projectId),
+      scope.objects.getObjectRecord(projectId),
       scope.objects.listObjects({
         type: 'task',
         primaryProjectId: projectId,

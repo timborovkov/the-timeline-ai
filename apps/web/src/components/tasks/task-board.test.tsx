@@ -23,6 +23,7 @@ const fakes = vi.hoisted(() => {
     unpinObjectAction: vi.fn(),
     searchObjectsAction: vi.fn(),
     setTaskProjectAction: vi.fn(),
+    bulkUpdateObjectsAction: vi.fn(),
   };
 });
 
@@ -125,6 +126,16 @@ await vi.mock(
     setTaskProjectAction: fakes.setTaskProjectAction,
   }),
   () => import('@/app/actions/objects'),
+);
+await vi.mock(
+  import.meta.resolve('@/app/actions/bulk-updates'),
+  () => ({
+    bulkUpdateObjectsAction: fakes.bulkUpdateObjectsAction,
+    bulkUpdateBoardItemsAction: vi.fn(() => {
+      throw new Error('Unexpected bulkUpdateBoardItemsAction call in this test');
+    }),
+  }),
+  () => import('@/app/actions/bulk-updates'),
 );
 await vi.mock(
   import.meta.resolve('@/app/actions/pins'),
@@ -318,6 +329,21 @@ class FakeIntersectionObserver {
   readonly unobserve = vi.fn();
 }
 
+/** Every observed sentinel is on screen, as at the end of a short list. */
+class IntersectingObserver {
+  readonly disconnect = vi.fn();
+  readonly unobserve = vi.fn();
+  private readonly callback: (entries: { isIntersecting: boolean }[]) => void;
+  constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+    this.callback = callback;
+  }
+  observe(): void {
+    queueMicrotask(() => {
+      this.callback([{ isIntersecting: true }]);
+    });
+  }
+}
+
 async function clickLoadMore(
   user: ReturnType<typeof userEvent.setup> = userEvent.setup(),
 ): Promise<void> {
@@ -350,6 +376,7 @@ describe('TaskBoard', () => {
     fakes.resetTaskCategoryAction.mockReset();
     fakes.searchObjectsAction.mockReset();
     fakes.setTaskProjectAction.mockReset();
+    fakes.bulkUpdateObjectsAction.mockReset();
     fakes.updateObjectAction.mockResolvedValue({ ok: true });
     fakes.loadTaskRowsAction.mockResolvedValue({ rows: [], nextCursor: null });
     fakes.loadTaskPrimaryProjectsAction.mockResolvedValue({ rows: [] });
@@ -358,6 +385,7 @@ describe('TaskBoard', () => {
     fakes.resetTaskCategoryAction.mockResolvedValue({ ok: true });
     fakes.searchObjectsAction.mockResolvedValue({ results: [] });
     fakes.setTaskProjectAction.mockResolvedValue({ ok: true });
+    fakes.bulkUpdateObjectsAction.mockResolvedValue({ ok: true });
   });
 
   it('opens a task side panel route from the card instead of object detail', () => {
@@ -892,6 +920,11 @@ describe('TaskBoard', () => {
   it('edits task assignee, due date, priority, and status from the panel', async () => {
     const user = userEvent.setup();
     renderBoard('task-1');
+    // A finished save returns focus to its control, which closes an editor opened before that.
+    const saved = (name: string) =>
+      waitFor(() => {
+        expect(screen.getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(false);
+      });
 
     await user.click(screen.getByRole('button', { name: 'Task assignee' }));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Task assignee' }), 'user-2');
@@ -902,6 +935,7 @@ describe('TaskBoard', () => {
       });
     });
 
+    await saved('Task assignee');
     await user.click(screen.getByRole('button', { name: 'Task priority' }));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Task priority' }), '3');
     await waitFor(() => {
@@ -911,6 +945,7 @@ describe('TaskBoard', () => {
       });
     });
 
+    await saved('Task priority');
     await user.click(screen.getByRole('button', { name: 'Task due date' }));
     await user.clear(screen.getByLabelText('Due date'));
     await user.click(screen.getByRole('button', { name: 'Apply' }));
@@ -921,6 +956,7 @@ describe('TaskBoard', () => {
       });
     });
 
+    await saved('Task due date');
     await user.click(screen.getByRole('button', { name: 'Task status' }));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'doing');
     await waitFor(() => {
@@ -1414,15 +1450,11 @@ describe('TaskBoard', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Grace Hopper' }));
 
     await waitFor(() => {
-      expect(fakes.updateObjectAction).toHaveBeenCalledWith({
-        id: 'task-1',
-        assigneeUserId: 'user-2',
-      });
-      expect(fakes.updateObjectAction).toHaveBeenCalledWith({
-        id: 'task-2',
-        assigneeUserId: 'user-2',
-      });
+      expect(fakes.bulkUpdateObjectsAction.mock.calls).toEqual([
+        [{ ids: ['task-1', 'task-2'], change: { patch: { assigneeUserId: 'user-2' } } }],
+      ]);
     });
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('bulk moves selected tasks to a project from list view', async () => {
@@ -1450,66 +1482,128 @@ describe('TaskBoard', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Clover redesign' }));
 
     await waitFor(() => {
-      expect(fakes.setTaskProjectAction).toHaveBeenCalledWith({
-        id: 'task-1',
-        projectId: 'project-new',
-      });
-      expect(fakes.setTaskProjectAction).toHaveBeenCalledWith({
-        id: 'task-2',
-        projectId: 'project-new',
-      });
+      expect(fakes.bulkUpdateObjectsAction.mock.calls).toEqual([
+        [{ ids: ['task-1', 'task-2'], change: { projectId: 'project-new' } }],
+      ]);
     });
   });
 
-  it('bounds concurrent bulk category updates', async () => {
+  it('shows a bulk edit at once and restores only the tasks that failed', async () => {
     const user = userEvent.setup();
-    let active = 0;
-    let maxActive = 0;
-    let releaseImmediately = false;
-    const releases: (() => void)[] = [];
-    fakes.setTaskCategoryAction.mockImplementation(() => {
-      if (releaseImmediately) return Promise.resolve({ ok: true });
-      return new Promise((resolve) => {
-        active += 1;
-        maxActive = Math.max(maxActive, active);
-        releases.push(() => {
-          active -= 1;
-          resolve({ ok: true });
-        });
-      });
-    });
-    const rows = Array.from({ length: 5 }, (_, index) =>
-      task({ id: `task-${index + 1}`, canonicalName: `Task ${index + 1}` }),
+    let finish!: (value: { error: string; failedItemIds: string[] }) => void;
+    fakes.bulkUpdateObjectsAction.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
     );
-    renderBoard(null, rows, 'list');
+    renderBoard(
+      null,
+      [
+        task({ id: 'task-1', canonicalName: 'Send proposal' }),
+        task({ id: 'task-2', canonicalName: 'Draft kickoff' }),
+      ],
+      'list',
+    );
+    const priority = (name: string) =>
+      screen.getByRole('button', { name: `Priority for ${name}` }).textContent;
 
-    await user.click(screen.getByRole('checkbox', { name: 'Select all Open tasks' }));
-    await user.click(screen.getByRole('button', { name: 'Set category' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Engineering' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Send proposal' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Draft kickoff' }));
+    await user.click(screen.getByRole('button', { name: 'Set priority' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'P1' }));
 
-    try {
-      await waitFor(() => {
-        expect(fakes.setTaskCategoryAction).toHaveBeenCalledTimes(4);
-      });
-      expect(maxActive).toBe(4);
+    await waitFor(() => {
+      expect(priority('Send proposal')).toContain('P1');
+      expect(priority('Draft kickoff')).toContain('P1');
+    });
+    await act(async () => {
+      finish({ error: '1 of 2 updates failed.', failedItemIds: ['task-2'] });
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(priority('Draft kickoff')).toContain('P2');
+    });
+    expect(priority('Send proposal')).toContain('P1');
+  });
 
-      await act(async () => {
-        releases.shift()?.();
-        await Promise.resolve();
+  it('shows a list edit before the server answers and restores it on failure', async () => {
+    const user = userEvent.setup();
+    let finish!: (value: { error: string }) => void;
+    fakes.updateObjectAction.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    renderBoard(null, [task({ status: 'todo' })], 'list');
+    const status = () =>
+      screen.getByRole('button', { name: 'Status for Send proposal' }).textContent;
+
+    await user.click(screen.getByRole('button', { name: 'Status for Send proposal' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'doing');
+    await waitFor(() => {
+      expect(status()).toContain('In progress');
+    });
+
+    await act(async () => {
+      finish({ error: 'Connection lost' });
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(status()).toContain('Open');
+    });
+  });
+
+  it.each(['kanban', 'list'] as const)(
+    'stops loading older %s tasks after a failure until the reader retries',
+    async (view) => {
+      const user = userEvent.setup();
+      vi.stubGlobal('IntersectionObserver', IntersectingObserver);
+      fakes.loadTaskRowsAction.mockRejectedValue(new Error('offline'));
+      render(
+        <TaskBoard
+          rows={[task()]}
+          columns={['todo', 'doing', 'done']}
+          selectedTaskId={null}
+          view={view}
+          members={[]}
+          totalCount={2}
+          nextCursor="older-cursor"
+        />,
+      );
+
+      if (view === 'kanban') await clickLoadMore(user);
+      const retry = await screen.findByRole('button', { name: 'Try again' });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(fakes.loadTaskRowsAction).toHaveBeenCalledTimes(1);
+
+      fakes.loadTaskRowsAction.mockResolvedValue({
+        rows: [task({ id: 'task-2', canonicalName: 'Older task' })],
+        nextCursor: null,
       });
-      await waitFor(() => {
-        expect(fakes.setTaskCategoryAction).toHaveBeenCalledTimes(5);
-      });
-    } finally {
-      releaseImmediately = true;
-      await act(async () => {
-        for (const release of releases.splice(0)) release();
-        await Promise.resolve();
-      });
-      await waitFor(() => {
-        expect(fakes.setTaskCategoryAction).toHaveBeenCalledTimes(5);
-      });
-    }
+      await user.click(retry);
+      expect(await screen.findByRole('link', { name: 'Older task' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    },
+  );
+
+  it('does not load older history because kanban columns are short', async () => {
+    vi.stubGlobal('IntersectionObserver', IntersectingObserver);
+    render(
+      <TaskBoard
+        rows={[task()]}
+        columns={['todo', 'doing', 'done']}
+        selectedTaskId={null}
+        view="kanban"
+        members={[]}
+        totalCount={500}
+        nextCursor="older-cursor"
+      />,
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(fakes.loadTaskRowsAction).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
   });
 
   it('ages an in-place close from the edit, then from the server close time', async () => {

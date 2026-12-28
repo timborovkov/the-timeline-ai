@@ -15,11 +15,14 @@ await vi.mock(
   () => import('next/navigation'),
 );
 
-const { cleanup, render, screen } = await import('@testing-library/react');
+const { act, cleanup, render, screen } = await import('@testing-library/react');
 const { FirstRunHomeCapture } = await import('./first-run-home-capture.js');
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  Reflect.deleteProperty(document, 'hidden');
+  fakes.refresh.mockReset();
 });
 
 describe('FirstRunHomeCapture', () => {
@@ -41,6 +44,44 @@ describe('FirstRunHomeCapture', () => {
     expect(screen.getByRole('link', { name: 'View capture status' }).getAttribute('href')).toBe(
       capture.href,
     );
+  });
+
+  it('slows down, pauses while hidden and stops refreshing a capture that never finishes', () => {
+    vi.useFakeTimers();
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    const advance = (ms: number) => {
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    };
+    const view = render(<FirstRunHomeCapture {...capture} />);
+
+    advance(30_000);
+    expect(fakes.refresh.mock.calls.length).toBeLessThanOrEqual(4);
+
+    hidden = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    fakes.refresh.mockReset();
+    advance(60_000);
+    expect(fakes.refresh).not.toHaveBeenCalled();
+
+    hidden = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+    advance(2_500);
+    expect(fakes.refresh).toHaveBeenCalledTimes(1);
+    advance(60 * 60_000);
+    fakes.refresh.mockReset();
+    advance(60 * 60_000);
+    expect(fakes.refresh).not.toHaveBeenCalled();
+
+    view.rerender(<FirstRunHomeCapture {...capture} completed={2} />);
+    advance(2_500);
+    expect(fakes.refresh).toHaveBeenCalledTimes(1);
+    view.rerender(<FirstRunHomeCapture {...capture} completed={4} ready />);
+    fakes.refresh.mockReset();
+    advance(60_000);
+    expect(fakes.refresh).not.toHaveBeenCalled();
   });
 
   it('keeps the same link after the capture is ready', () => {

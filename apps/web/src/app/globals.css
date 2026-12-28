@@ -108,11 +108,11 @@
   --radius-lg: 10px;
   --radius-xl: 14px;
 
-  /* Font stacks. Named Switzer is preloaded from /fonts so first paint can
-     use the real face; next/font still supplies metric-adjusted fallbacks. */
+  /* next/font hashes, declares and preloads both families. A second face for the
+     same file under /fonts would download it twice. */
   --font-sans:
-    Switzer, var(--font-switzer), 'Switzer Metric Fallback', ui-sans-serif, system-ui,
-    -apple-system, 'Segoe UI', sans-serif;
+    var(--font-switzer), 'Switzer Metric Fallback', ui-sans-serif, system-ui, -apple-system,
+    'Segoe UI', sans-serif;
   --font-mono:
     var(--font-commit-mono), 'Commit Mono Metric Fallback', ui-monospace, SFMono-Regular, 'SF Mono',
     Menlo, monospace;
@@ -141,22 +141,6 @@
 }
 
 /* ── Light mode (default) ─────────────────────────────────────── */
-@font-face {
-  font-family: Switzer;
-  src: url('/fonts/switzer/Switzer-Variable.woff2') format('woff2');
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: Switzer;
-  src: url('/fonts/switzer/Switzer-VariableItalic.woff2') format('woff2');
-  font-weight: 100 900;
-  font-style: italic;
-  font-display: swap;
-}
-
 :root {
   /* Public acquisition heading scale: guides, compare, use cases. The homepage
      opening is larger, so it uses a lighter display weight. */

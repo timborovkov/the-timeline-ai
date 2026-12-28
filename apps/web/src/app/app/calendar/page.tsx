@@ -183,7 +183,9 @@ async function loadCalendarPage({ searchParams }: PageProps) {
     searchParams,
     membership.then(() => scope.calendar.getCalendarSettings()),
     membership.then(async () => {
-      const pendingSuggestionRows = await scope.suggestions.listPendingSuggestions();
+      const pendingSuggestionRows = await scope.suggestions.listPendingSuggestions({
+        targetKinds: ['calendar_event'],
+      });
       return await scope.suggestions.withCalendarResolutionHints(pendingSuggestionRows);
     }),
   ]);

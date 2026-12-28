@@ -22,6 +22,7 @@ import {
   useState,
 } from 'react';
 
+import { InlineError } from '@/components/inline-error';
 import {
   OBJECT_BODY_CLASS,
   OBJECT_CONTROL_CLASS,
@@ -47,6 +48,8 @@ type DiscussionUiAction =
 
 interface Props {
   notes: ObjectDetail['notes'];
+  /** Comments before the ones in `notes`, loaded on request. */
+  older?: { hasMore: boolean; loading: boolean; failed: boolean; load: () => void };
   recentChanges: ObjectDetail['recentChanges'];
   userId: string;
   members: DiscussionMember[];
@@ -98,6 +101,7 @@ function activitySummary(change: ObjectDetail['recentChanges'][number]): string 
 
 export function ObjectDiscussionPanel({
   notes,
+  older,
   recentChanges,
   userId,
   members,
@@ -253,6 +257,22 @@ export function ObjectDiscussionPanel({
   return (
     <section>
       <h2 className={cn(OBJECT_SECTION_CLASS, 'mb-1.5')}>Discussion</h2>
+      {older?.failed ? (
+        <InlineError
+          message="Couldn’t load older comments"
+          onRetry={older.load}
+          retrying={older.loading}
+        />
+      ) : older?.hasMore ? (
+        <button
+          type="button"
+          disabled={older.loading}
+          onClick={older.load}
+          className={cn(OBJECT_CONTROL_CLASS, 'mb-2 hover:underline disabled:text-fg-dim/70')}
+        >
+          {older.loading ? 'Loading older comments…' : 'Show older comments'}
+        </button>
+      ) : null}
       <ol className="space-y-2">
         {feed.map((item) => {
           if (item.kind === 'activity') {

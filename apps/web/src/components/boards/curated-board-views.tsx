@@ -3,7 +3,7 @@
 import type * as boards from '@timeline/shared/boards';
 import { Columns3 } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo, useState, useTransition } from 'react';
+import { useMemo, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 
 import type { BoardItemOptimisticPatch } from '@/components/boards/board-detail-client';
@@ -19,6 +19,7 @@ import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
 import { EmptyState } from '@/components/empty-state';
 import { LiveTaskCategoryBadge } from '@/components/tasks/task-category-badge';
+import { previousBoardItemPatch } from '@/lib/board-item-patch';
 import { boardViewHref, type BoardLayout } from '@/lib/board-links';
 import { displayText } from '@/lib/display-dates';
 import { notifyAction } from '@/lib/notify';
@@ -42,23 +43,6 @@ interface BoardItemUpdateResult {
   ok?: boolean;
   error?: string;
   id?: string;
-}
-
-function previousBoardItemPatch(
-  items: boards.BoardItemRow[],
-  id: string,
-  patch: BoardItemOptimisticPatch,
-): BoardItemOptimisticPatch {
-  const item = items.find((row) => row.id === id);
-  if (!item) return {};
-  const previous: BoardItemOptimisticPatch = {};
-  if ('laneId' in patch) previous.laneId = item.laneId;
-  if ('responsibleUserId' in patch) previous.responsibleUserId = item.responsibleUserId;
-  if ('dueAt' in patch) previous.dueAt = item.dueAt;
-  if ('priority' in patch) previous.priority = item.priority;
-  if ('nextStep' in patch) previous.nextStep = item.nextStep;
-  if ('notes' in patch) previous.notes = item.notes;
-  return previous;
 }
 
 function boardItemFieldLabel(patch: BoardItemOptimisticPatch): string {
@@ -96,30 +80,26 @@ function BoardBulkToolbar({
   members: BoardMemberOption[];
   selectedIds: ReadonlySet<string>;
   setSelectedIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
-  onUpdateItems: (ids: string[], patch: BoardItemOptimisticPatch) => Promise<{ failed: number }>;
+  onUpdateItems: (ids: string[], patch: BoardItemOptimisticPatch) => Promise<BoardItemUpdateResult>;
 }) {
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
   const selectedCount = selectedIds.size;
 
-  function applyBulk(patch: BoardItemOptimisticPatch): void {
+  async function applyBulk(patch: BoardItemOptimisticPatch): Promise<void> {
     if (selectedCount === 0) return;
     const ids = [...selectedIds];
-    startTransition(async () => {
-      const result = await notifyAction({
-        id: 'board-items:bulk',
-        loading: `Updating ${ids.length} ${ids.length === 1 ? 'item' : 'items'}…`,
-        success: `Updated ${ids.length} ${ids.length === 1 ? 'item' : 'items'}`,
-        error: 'Couldn’t update items',
-        run: async () => {
-          const outcome = await onUpdateItems(ids, patch);
-          return outcome.failed > 0
-            ? { error: `${outcome.failed} of ${ids.length} updates failed.` }
-            : { ok: true };
-        },
-      });
-      if (result.error) return;
-      setSelectedIds(new Set());
+    setPending(true);
+    // Outside a transition, so the new values show before the server answers.
+    const result = await notifyAction({
+      id: 'board-items:bulk',
+      loading: `Updating ${ids.length} ${ids.length === 1 ? 'item' : 'items'}…`,
+      success: `Updated ${ids.length} ${ids.length === 1 ? 'item' : 'items'}`,
+      error: 'Couldn’t update items',
+      run: () => onUpdateItems(ids, patch),
+    }).finally(() => {
+      setPending(false);
     });
+    if (!result.error) setSelectedIds(new Set());
   }
 
   return (
@@ -140,7 +120,7 @@ function BoardBulkToolbar({
               ...lanes.map((lane) => ({ value: lane.id, label: displayText(lane.name) })),
             ]}
             onSelect={(laneId) => {
-              applyBulk({ laneId: laneId || null });
+              void applyBulk({ laneId: laneId || null });
             }}
           />
           <BulkFieldMenu
@@ -152,7 +132,7 @@ function BoardBulkToolbar({
               ...members.map((member) => ({ value: member.id, label: member.label })),
             ]}
             onSelect={(responsibleUserId) => {
-              applyBulk({ responsibleUserId: responsibleUserId || null });
+              void applyBulk({ responsibleUserId: responsibleUserId || null });
             }}
           />
           <BulkDateMenu
@@ -160,7 +140,7 @@ function BoardBulkToolbar({
             actionLabel="Set due date"
             disabled={pending}
             onSelect={(due) => {
-              applyBulk({ dueAt: due ? new Date(`${due}T00:00:00.000Z`) : null });
+              void applyBulk({ dueAt: due ? new Date(`${due}T00:00:00.000Z`) : null });
             }}
           />
           <BulkFieldMenu
@@ -169,7 +149,7 @@ function BoardBulkToolbar({
             disabled={pending}
             options={BULK_PRIORITY_OPTIONS}
             onSelect={(priority) => {
-              applyBulk({ priority: priority ? Number(priority) : null });
+              void applyBulk({ priority: priority ? Number(priority) : null });
             }}
           />
         </>
@@ -185,6 +165,7 @@ export function CuratedBoardList({
   items,
   members = EMPTY_MEMBERS,
   onUpdateItem,
+  onUpdateItems,
   filterParams = EMPTY_FILTER_PARAMS,
 }: {
   boardId: string;
@@ -196,9 +177,12 @@ export function CuratedBoardList({
   onUpdateItem?: (
     itemId: string,
     patch: BoardItemOptimisticPatch,
-  ) => Promise<{ ok?: boolean; error?: string; id?: string }>;
+  ) => Promise<BoardItemUpdateResult>;
+  onUpdateItems?: (
+    itemIds: string[],
+    patch: BoardItemOptimisticPatch,
+  ) => Promise<BoardItemUpdateResult>;
 }) {
-  const [, startTransition] = useTransition();
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const selectableItems = useMemo(() => items.filter((item) => !isOptimisticItem(item)), [items]);
@@ -216,27 +200,10 @@ export function CuratedBoardList({
     return onUpdateItem(id, patch);
   }
 
-  function updateItem(id: string, patch: BoardItemOptimisticPatch): Promise<BoardItemUpdateResult> {
-    const previous = previousBoardItemPatch(items, id, patch);
-    return new Promise((resolve) => {
-      startTransition(async () => {
-        resolve(await notifyBoardItemUpdate(id, patch, previous, persistItem));
-      });
-    });
-  }
-
-  async function updateItems(
-    ids: string[],
-    patch: BoardItemOptimisticPatch,
-  ): Promise<{ failed: number }> {
-    if (!onUpdateItem) return { failed: ids.length };
-    const results = await Promise.allSettled(ids.map((id) => persistItem(id, patch)));
-    return {
-      failed: results.filter(
-        (result) =>
-          result.status === 'rejected' || ('error' in result.value && Boolean(result.value.error)),
-      ).length,
-    };
+  // Not in a transition: the board must show the new value before the server answers.
+  function updateItem(id: string, patch: BoardItemOptimisticPatch): void {
+    const item = items.find((row) => row.id === id);
+    void notifyBoardItemUpdate(id, patch, previousBoardItemPatch(item, patch), persistItem);
   }
 
   function toggleOne(id: string, checked: boolean): void {
@@ -265,13 +232,13 @@ export function CuratedBoardList({
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
-      {onUpdateItem ? (
+      {onUpdateItems ? (
         <BoardBulkToolbar
           lanes={lanes}
           members={members}
           selectedIds={visibleSelectedIds}
           setSelectedIds={setSelectedIds}
-          onUpdateItems={updateItems}
+          onUpdateItems={onUpdateItems}
         />
       ) : null}
       <div ref={setScrollEl} className="min-h-0 flex-1 overflow-y-auto bg-bg">
@@ -299,7 +266,7 @@ export function CuratedBoardList({
                   <div style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 44px' }}>
                     <CollectionRow selected={visibleSelectedIds.has(item.id)}>
                       <CollectionRow.Leading>
-                        {onUpdateItem ? (
+                        {onUpdateItems ? (
                           <input
                             type="checkbox"
                             checked={visibleSelectedIds.has(item.id)}
@@ -338,11 +305,11 @@ export function CuratedBoardList({
                             <EditableMetadata.Editor>
                               <select
                                 value={item.responsibleUserId ?? ''}
-                                onChange={(event) =>
-                                  void updateItem(item.id, {
+                                onChange={(event) => {
+                                  updateItem(item.id, {
                                     responsibleUserId: event.currentTarget.value || null,
-                                  })
-                                }
+                                  });
+                                }}
                                 className="h-10 w-full rounded-sm border border-border bg-bg px-2 text-xs"
                               >
                                 <option value="">Unassigned</option>
@@ -369,7 +336,7 @@ export function CuratedBoardList({
                               <MetadataDueDateEditor
                                 value={item.dueAt}
                                 onApply={(dueAt) => {
-                                  void updateItem(item.id, { dueAt });
+                                  updateItem(item.id, { dueAt });
                                 }}
                               />
                             </EditableMetadata.Editor>
@@ -388,13 +355,13 @@ export function CuratedBoardList({
                             <EditableMetadata.Editor>
                               <select
                                 value={item.priority ?? ''}
-                                onChange={(event) =>
-                                  void updateItem(item.id, {
+                                onChange={(event) => {
+                                  updateItem(item.id, {
                                     priority: event.currentTarget.value
                                       ? Number(event.currentTarget.value)
                                       : null,
-                                  })
-                                }
+                                  });
+                                }}
                                 className="h-10 rounded-sm border border-border bg-bg px-2 text-xs"
                               >
                                 <option value="">None</option>

@@ -20,6 +20,7 @@ import { formatDisplayDateParts, formatDisplayTime } from '@/lib/display-dates';
 import { displayMeetingLabel, displaySourceLabel } from '@/lib/display-labels';
 import { type CaptureFilter } from '@/lib/meeting-capture-filters';
 import type { RegionalFormat } from '@/lib/regional-format';
+import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 
 export interface MeetingCaptureItem {
   id: string;
@@ -148,18 +149,23 @@ export function MeetingCapturesList({
   function loadMore(): void {
     if (!cursor || loading) return;
     startLoading(async () => {
-      const page = await loadMeetingsPageAction({ cursor });
-      if (page.error) {
-        setError(page.error);
-        return;
+      try {
+        const page = await loadMeetingsPageAction({ cursor });
+        if (page.error) {
+          setError(page.error);
+          return;
+        }
+        setError(null);
+        setPaged(true);
+        setExtraMeetings((current) => {
+          const seen = new Set([...initialMeetings, ...current].map((meeting) => meeting.id));
+          return [...current, ...page.meetings.filter((meeting) => !seen.has(meeting.id))];
+        });
+        setExtraCursor(page.nextCursor);
+      } catch (error) {
+        if (recoverFromStaleServerAction(error)) return;
+        setError('Couldn’t load more meetings');
       }
-      setError(null);
-      setPaged(true);
-      setExtraMeetings((current) => {
-        const seen = new Set([...initialMeetings, ...current].map((meeting) => meeting.id));
-        return [...current, ...page.meetings.filter((meeting) => !seen.has(meeting.id))];
-      });
-      setExtraCursor(page.nextCursor);
     });
   }
 

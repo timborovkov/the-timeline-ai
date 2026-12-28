@@ -77,6 +77,9 @@
   "apps/web/src/app/actions/boards.test.ts": {
     "group": "unit"
   },
+  "apps/web/src/app/actions/bulk-updates.test.ts": {
+    "group": "unit"
+  },
   "apps/web/src/app/actions/calendar.test.ts": {
     "group": "unit"
   },
@@ -830,6 +833,9 @@
   "apps/web/src/components/inbox/inbox-bell.test.tsx": {
     "group": "dom"
   },
+  "apps/web/src/components/inbox/inbox-list.test.tsx": {
+    "group": "dom"
+  },
   "apps/web/src/components/inbox/mark-all-read-button.test.tsx": {
     "group": "dom"
   },
@@ -952,6 +958,9 @@
   },
   "apps/web/src/components/marketing/use-cases/public-documents.test.ts": {
     "group": "unit"
+  },
+  "apps/web/src/components/meetings/meeting-captures-list.test.tsx": {
+    "group": "dom"
   },
   "apps/web/src/components/meeting-forms.test.tsx": {
     "group": "dom"
@@ -1564,6 +1573,9 @@
   "apps/worker/src/job-runner.test.ts": {
     "group": "unit"
   },
+  "apps/worker/src/monitoring-sampling.test.ts": {
+    "group": "unit"
+  },
   "apps/worker/src/monitoring.test.ts": {
     "group": "unit"
   },
@@ -1804,6 +1816,9 @@
   },
   "packages/shared/src/billing/openrouter-usage.test.ts": {
     "group": "unit"
+  },
+  "packages/shared/src/billing/maintenance.postgres.test.ts": {
+    "group": "postgres"
   },
   "packages/shared/src/billing/operator-store.test.ts": {
     "group": "integration"
@@ -2236,6 +2251,9 @@
   "packages/shared/src/objects/identity-facets.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/objects/index.postgres.test.ts": {
+    "group": "postgres"
+  },
   "packages/shared/src/objects/index.test.ts": {
     "group": "integration",
     "isolation": "batch",
@@ -2415,6 +2433,9 @@
   },
   "packages/shared/src/task-categories/types.test.ts": {
     "group": "unit"
+  },
+  "packages/shared/src/team-exports/index.postgres.test.ts": {
+    "group": "postgres"
   },
   "packages/shared/src/team-exports/index.test.ts": {
     "group": "integration"

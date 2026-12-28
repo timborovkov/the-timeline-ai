@@ -10,14 +10,13 @@ import {
 } from '@timeline/shared/citation';
 import { truncateFilenameMiddle } from '@timeline/shared/documents/presentation';
 import type * as objects from '@timeline/shared/objects/types';
-import { localDateFromInstant, presentDueDate } from '@timeline/shared/time';
+import { localDateFromInstant } from '@timeline/shared/time';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   type ComponentProps,
   type Dispatch,
   type ReactNode,
-  type RefObject,
   type SyntheticEvent,
   useLayoutEffect,
   useMemo,
@@ -93,6 +92,7 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { ItemActionGroup, ItemOverflowMenu } from '@/components/ui/item-actions';
 import { ShowMoreList } from '@/components/ui/show-more-list';
 import { useRegionalFormat, useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { useOlderObjectNotesQuery } from '@/hooks/use-paginated-queries';
 import { useSaveIndicator } from '@/hooks/use-save-indicator';
 import { readJson } from '@/lib/api-response';
 import { displayText, formatDisplayDate } from '@/lib/display-dates';
@@ -130,7 +130,13 @@ type EditableField =
   | 'plannedDate'
   | 'assigneeUserId';
 type EditableValue = string | number | Date | readonly string[] | null;
-type DraftField = 'canonicalName' | 'aliases' | 'stage' | 'dueAt';
+
+/** A local edit shown until the server value moves past the values it replaced. */
+interface FieldOverride {
+  value: EditableValue;
+  replaced: EditableValue[];
+}
+type FieldOverrides = Partial<Record<EditableField, FieldOverride>>;
 
 interface Props {
   detail: ObjectDetail;
@@ -147,11 +153,7 @@ interface Props {
 }
 
 interface ObjectDetailUiState {
-  overrides: Partial<Record<EditableField, EditableValue>>;
-  nameDraft: string;
-  aliasesDraft: string;
-  stageDraft: string;
-  dueDraft: string;
+  overrides: FieldOverrides;
   savingCount: number;
   error: string | null;
   noteBody: string;
@@ -210,10 +212,6 @@ function statusOptions(type: string): string[] {
   return STATUS_BY_TYPE[type] ?? ['open', 'active', 'archived'];
 }
 
-function isDraftField(field: EditableField): field is DraftField {
-  return field === 'canonicalName' || field === 'aliases' || field === 'stage' || field === 'dueAt';
-}
-
 function objectFieldLabel(field: EditableField): string {
   if (field === 'canonicalName') return 'name';
   if (field === 'dueAt') return 'due date';
@@ -262,13 +260,9 @@ function isOptimisticRelationship(relationship: ObjectDetail['relationships'][nu
   return relationship.id.startsWith('optimistic-relationship-');
 }
 
-function initObjectDetailUiState(detail: ObjectDetail, timezone: string): ObjectDetailUiState {
+function initObjectDetailUiState(): ObjectDetailUiState {
   return {
     overrides: {},
-    nameDraft: editableObjectName(detail),
-    aliasesDraft: detail.aliases.join(', '),
-    stageDraft: detail.stage ?? '',
-    dueDraft: toLocalInputValue(detail.dueAt, timezone),
     savingCount: 0,
     error: null,
     noteBody: '',
@@ -310,11 +304,36 @@ function objectDetailLocalReducer(
   return typeof action === 'function' ? action(state) : { ...state, ...action };
 }
 
-function applyObjectDetailOverrides(
+function applyObjectDetailOverrides(detail: ObjectDetail, overrides: FieldOverrides): ObjectDetail {
+  const values = Object.entries(overrides).map(([field, override]) => [field, override.value]);
+  return { ...detail, ...Object.fromEntries(values) } as ObjectDetail;
+}
+
+/** Keeps only edits the refreshed server detail has not caught up with or replaced. */
+function pendingOverrides(overrides: FieldOverrides, detail: ObjectDetail): FieldOverrides {
+  return Object.fromEntries(
+    (Object.entries(overrides) as [EditableField, FieldOverride][]).filter(([field, override]) =>
+      override.replaced.some((value) => sameEditableValue(field, value, detail[field] ?? null)),
+    ),
+  );
+}
+
+function reconcileLocalState(
+  state: ObjectDetailLocalState,
+  previous: ObjectDetail,
   detail: ObjectDetail,
-  overrides: Partial<Record<EditableField, EditableValue>>,
-): ObjectDetail {
-  return { ...detail, ...overrides } as ObjectDetail;
+): ObjectDetailLocalState {
+  const previousBodies = new Map(previous.notes.map((note) => [note.id, note.body]));
+  const changedIds = new Set(
+    detail.notes.flatMap((note) => (previousBodies.get(note.id) === note.body ? [] : [note.id])),
+  );
+  return {
+    ...state,
+    noteUpdates: Object.fromEntries(
+      Object.entries(state.noteUpdates).filter(([id]) => !changedIds.has(id)),
+    ),
+    archivedAtOverride: detail.archivedAt ? undefined : state.archivedAtOverride,
+  };
 }
 
 function applyObjectDetailLocalState(
@@ -357,42 +376,48 @@ export function ObjectDetailClient(props: Props) {
 
 function useObjectDetailController({ detail, userId, suggestions, primaryCompany }: Props) {
   const router = useRouter();
-  const timezone = useWorkspaceTimezone();
   const [pending, startTransition] = useTransition();
   const [repairPending, setRepairPending] = useState(false);
   const [
-    {
-      overrides,
-      nameDraft,
-      aliasesDraft,
-      stageDraft,
-      dueDraft,
-      savingCount,
-      error,
-      noteBody,
-      editingNoteId,
-      editingBody,
-      linkKind,
-    },
+    { overrides, savingCount, error, noteBody, editingNoteId, editingBody, linkKind },
     dispatchObjectUi,
-  ] = useReducer(objectDetailUiReducer, { detail, timezone }, (input) =>
-    initObjectDetailUiState(input.detail, input.timezone),
-  );
+  ] = useReducer(objectDetailUiReducer, undefined, initObjectDetailUiState);
   const [localDetailState, dispatchLocalDetail] = useReducer(
     objectDetailLocalReducer,
     detail,
     initObjectDetailLocalState,
   );
+  const [seenDetail, setSeenDetail] = useState(detail);
+  if (seenDetail !== detail) {
+    setSeenDetail(detail);
+    dispatchObjectUi((current) => ({
+      ...current,
+      overrides: pendingOverrides(current.overrides, detail),
+    }));
+    dispatchLocalDetail((current) => reconcileLocalState(current, seenDetail, detail));
+  }
   const { linkQuery, selectedLink } = localDetailState;
   const trimmedLinkQuery = linkQuery.trim();
   const localDetail = useMemo(
     () => applyObjectDetailOverrides(detail, overrides),
     [detail, overrides],
   );
-  const viewDetail = useMemo(
-    () => applyObjectDetailLocalState(localDetail, localDetailState),
-    [localDetail, localDetailState],
-  );
+  const olderNotesCursor = detail.olderNotesCursor ?? null;
+  const olderNotesQuery = useOlderObjectNotesQuery(detail.id, olderNotesCursor);
+  const olderNotePages = olderNotesQuery.data?.pages;
+  const viewDetail = useMemo(() => {
+    const olderNotes = olderNotePages?.flatMap((page) => page.items) ?? [];
+    return applyObjectDetailLocalState(
+      { ...localDetail, notes: [...olderNotes, ...localDetail.notes] },
+      localDetailState,
+    );
+  }, [localDetail, localDetailState, olderNotePages]);
+  const olderNotes = {
+    hasMore: olderNotePages ? olderNotesQuery.hasNextPage : olderNotesCursor !== null,
+    loading: olderNotesQuery.isFetching,
+    failed: olderNotesQuery.isError,
+    load: () => void olderNotesQuery.fetchNextPage(),
+  };
   const { saveState, markSaving, markSettled } = useSaveIndicator();
   const localDetailRef = useRef(detail);
   const serverDetailRef = useRef(detail);
@@ -408,18 +433,6 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
   });
   const savingCountRef = useRef(0);
   const batchHadFailureRef = useRef(false);
-  const focusedDraftsRef = useRef<Record<DraftField, boolean>>({
-    canonicalName: false,
-    aliases: false,
-    stage: false,
-    dueAt: false,
-  });
-  const savingDraftsRef = useRef<Record<DraftField, number>>({
-    canonicalName: 0,
-    aliases: 0,
-    stage: 0,
-    dueAt: 0,
-  });
   const savingFieldsRef = useRef<Record<EditableField, number>>({
     canonicalName: 0,
     aliases: 0,
@@ -435,23 +448,32 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
     serverDetailRef.current = detail;
   }, [localDetail, detail]);
 
-  function updateLocalDetail(updater: (current: ObjectDetail) => ObjectDetail): void {
-    const next = updater(localDetailRef.current);
-    localDetailRef.current = next;
+  function overrideField(field: EditableField, value: EditableValue): void {
+    const shown = localDetailRef.current[field] ?? null;
+    localDetailRef.current = { ...localDetailRef.current, [field]: value };
     dispatchObjectUi((current) => ({
       ...current,
       overrides: {
         ...current.overrides,
-        canonicalName: next.canonicalName,
-        aliases: next.aliases,
-        status: next.status,
-        stage: next.stage,
-        priority: next.priority,
-        dueAt: next.dueAt,
-        plannedDate: next.plannedDate ?? null,
-        assigneeUserId: next.assigneeUserId,
+        [field]: {
+          value,
+          replaced: [...(current.overrides[field]?.replaced ?? []), shown].filter(
+            (candidate) => !sameEditableValue(field, candidate, value),
+          ),
+        },
       },
     }));
+  }
+
+  function clearOverride(field: EditableField): void {
+    localDetailRef.current = {
+      ...localDetailRef.current,
+      [field]: serverDetailRef.current[field],
+    };
+    dispatchObjectUi((current) => {
+      const { [field]: _cleared, ...overrides } = current.overrides;
+      return { ...current, overrides };
+    });
   }
 
   const { data: linkResultsData } = useQuery<ObjectSearchResponse>({
@@ -470,32 +492,11 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
   });
   const visibleLinkResults = visibleObjectSearchResultsForQuery(linkResultsData, trimmedLinkQuery);
 
-  function applyFieldLocally(field: EditableField, value: EditableValue): void {
-    updateLocalDetail((current) => ({
-      ...current,
-      [field]: field === 'dueAt' ? toDateOrNull(value) : value,
-    }));
-    if (field === 'canonicalName') {
-      dispatchObjectUi({
-        nameDraft: value === null ? editableObjectName(serverDetailRef.current) : String(value),
-      });
-    }
-    if (field === 'aliases') {
-      dispatchObjectUi({ aliasesDraft: normalizeAliases(value).join(', ') });
-    }
-    if (field === 'stage') {
-      dispatchObjectUi({ stageDraft: value === null ? '' : String(value) });
-    }
-    if (field === 'dueAt') {
-      dispatchObjectUi({ dueDraft: toLocalInputValue(value, timezone) });
-    }
-  }
-
   function patch(field: EditableField, value: EditableValue): void {
     const currentValue = localDetailRef.current[field] ?? null;
     if (sameEditableValue(field, currentValue, value)) return;
     dispatchObjectUi({ error: null });
-    updateLocalDetail((current) => ({ ...current, [field]: value }));
+    overrideField(field, value);
     if (savingFieldsRef.current[field] > 0) {
       queuedFieldValuesRef.current[field] = value;
       return;
@@ -510,7 +511,6 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
     options: { preserveBatchFailure?: boolean } = {},
   ): void {
     savingFieldsRef.current[field] += 1;
-    if (isDraftField(field)) savingDraftsRef.current[field] += 1;
     markSaving();
     if (savingCountRef.current === 0 && !options.preserveBatchFailure) {
       batchHadFailureRef.current = false;
@@ -534,7 +534,7 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
           : {
               undo: {
                 run: async () => {
-                  applyFieldLocally(field, previousValue);
+                  overrideField(field, previousValue);
                   return updateObjectAction({
                     id: detail.id,
                     [field]: serializeEditableValue(previousValue),
@@ -558,23 +558,16 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
   function handleFieldSaveFailure(field: EditableField, value: EditableValue, message: string) {
     batchHadFailureRef.current = true;
     dispatchObjectUi({ error: message });
-    const rollbackValue = serverDetailRef.current[field];
     if (
       queuedFieldValuesRef.current[field] === undefined &&
       sameEditableValue(field, localDetailRef.current[field], value)
     ) {
-      applyFieldLocally(
-        field,
-        field === 'dueAt' ? toDateOrNull(rollbackValue) : (rollbackValue ?? null),
-      );
+      clearOverride(field);
     }
   }
 
   function finishFieldSave(field: EditableField, lastSuccessfulValue?: EditableValue): void {
     savingCountRef.current = Math.max(0, savingCountRef.current - 1);
-    if (isDraftField(field)) {
-      savingDraftsRef.current[field] = Math.max(0, savingDraftsRef.current[field] - 1);
-    }
     savingFieldsRef.current[field] = Math.max(0, savingFieldsRef.current[field] - 1);
 
     const queuedValue = queuedFieldValuesRef.current[field];
@@ -894,28 +887,13 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
   function acceptChange(changeId: string): void {
     dispatchObjectUi({ error: null });
     const previousRecentChangeStatuses = localDetailState.recentChangeStatuses;
-    const previousDetail = localDetailRef.current;
     const change = viewDetail.recentChanges.find((item) => item.id === changeId);
     dispatchLocalDetail((current) => ({
       ...current,
       recentChangeStatuses: { ...current.recentChangeStatuses, [changeId]: 'applied' },
     }));
-    if (change && isEditableFieldName(change.field)) {
-      const localValue = editableValueFromChange(change.field, change.newValue);
-      updateLocalDetail((current) => ({ ...current, [change.field]: localValue }));
-      if (change.field === 'stage') {
-        dispatchObjectUi({ stageDraft: localValue === null ? '' : String(localValue) });
-      }
-      if (change.field === 'canonicalName') {
-        dispatchObjectUi({ nameDraft: localValue === null ? '' : String(localValue) });
-      }
-      if (change.field === 'aliases') {
-        dispatchObjectUi({ aliasesDraft: normalizeAliases(localValue).join(', ') });
-      }
-      if (change.field === 'dueAt') {
-        dispatchObjectUi({ dueDraft: toLocalInputValue(localValue, timezone) });
-      }
-    }
+    const field = change && isEditableFieldName(change.field) ? change.field : null;
+    if (change && field) overrideField(field, editableValueFromChange(field, change.newValue));
     startTransition(async () => {
       const result = await notifyAction({
         id: `object:${detail.id}:change`,
@@ -926,13 +904,7 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
       });
       if (result.error) {
         dispatchLocalDetail({ recentChangeStatuses: previousRecentChangeStatuses });
-        updateLocalDetail(() => previousDetail);
-        dispatchObjectUi({
-          nameDraft: editableObjectName(previousDetail),
-          aliasesDraft: previousDetail.aliases.join(', '),
-          stageDraft: previousDetail.stage ?? '',
-          dueDraft: toLocalInputValue(previousDetail.dueAt, timezone),
-        });
+        if (field) clearOverride(field);
       }
     });
   }
@@ -1064,17 +1036,13 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
     detail,
     dispatchLocalDetail,
     dispatchObjectUi,
-    dueDraft,
     editingBody,
     editingNoteId,
     error,
-    focusedDraftsRef,
-    aliasesDraft,
     linkKind,
     linkQuery,
     linkRelatedObject,
     localDetail,
-    nameDraft,
     noteBody,
     patch,
     pending,
@@ -1086,10 +1054,10 @@ function useObjectDetailController({ detail, userId, suggestions, primaryCompany
     savingCount,
     saveState,
     selectedLink,
-    stageDraft,
     suggestions,
     userId,
     viewDetail,
+    olderNotes,
     visibleLinkResults,
     deleteNote,
   };
@@ -1103,15 +1071,10 @@ function ObjectDetailView(props: Props) {
     <div className="space-y-8">
       <ObjectDetailHeader
         detail={view.viewDetail}
-        nameDraft={view.nameDraft}
-        focusedDraftsRef={view.focusedDraftsRef}
         initialPinned={props.initialPinned ?? false}
         boardContext={boardContext}
         pending={view.pending}
         repairPending={view.repairPending}
-        onNameDraftChange={(nameDraft) => {
-          view.dispatchObjectUi({ nameDraft });
-        }}
         onNameCommit={(value) => {
           view.patch('canonicalName', value);
         }}
@@ -1159,6 +1122,7 @@ function ObjectDetailView(props: Props) {
 
           <ObjectDiscussionPanel
             notes={view.viewDetail.notes}
+            older={view.olderNotes}
             recentChanges={view.viewDetail.recentChanges}
             userId={view.userId}
             members={props.members ?? []}
@@ -1182,12 +1146,7 @@ function ObjectDetailView(props: Props) {
         >
           <ObjectEditableFields
             detail={view.localDetail}
-            aliasesDraft={view.aliasesDraft}
-            stageDraft={view.stageDraft}
-            dueDraft={view.dueDraft}
-            focusedDraftsRef={view.focusedDraftsRef}
             patch={view.patch}
-            dispatchObjectUi={view.dispatchObjectUi}
             projects={props.projects}
             companies={props.companies}
             members={props.members}
@@ -1494,24 +1453,18 @@ function summaryRefToArtifactRef(ref: objects.ObjectSummarySourceRef): ArtifactR
 
 function ObjectDetailHeader({
   detail,
-  nameDraft,
-  focusedDraftsRef,
   initialPinned,
   boardContext,
   pending,
   repairPending,
-  onNameDraftChange,
   onNameCommit,
   onRepairMemory,
 }: {
   detail: ObjectDetail;
-  nameDraft: string;
-  focusedDraftsRef: RefObject<Record<DraftField, boolean>>;
   initialPinned: boolean;
   boardContext: boards.ObjectBoardContextRow[];
   pending: boolean;
   repairPending: boolean;
-  onNameDraftChange: (value: string) => void;
   onNameCommit: (value: string) => void;
   onRepairMemory: () => void;
 }) {
@@ -1527,9 +1480,6 @@ function ObjectDetailHeader({
         {
           <ObjectHeaderIdentity
             detail={detail}
-            nameDraft={nameDraft}
-            focusedDraftsRef={focusedDraftsRef}
-            onNameDraftChange={onNameDraftChange}
             onNameCommit={onNameCommit}
             boardContext={boardContext}
           />
@@ -1610,19 +1560,14 @@ function ObjectHeaderActions({
 }
 function ObjectHeaderIdentity({
   detail,
-  nameDraft,
-  focusedDraftsRef,
-  onNameDraftChange,
   onNameCommit,
   boardContext,
 }: {
   detail: objects.ObjectDetail;
-  nameDraft: string;
-  focusedDraftsRef: RefObject<Record<DraftField, boolean>>;
-  onNameDraftChange: (value: string) => void;
   onNameCommit: (value: string) => void;
   boardContext: boards.ObjectBoardContextRow[];
 }) {
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   return (
     <div className="min-w-0 flex-1">
       <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${DETAIL_META_CLASS}`}>
@@ -1646,23 +1591,14 @@ function ObjectHeaderIdentity({
           }
         }}
         aria-label="Name"
-        value={nameDraft}
-        onFocus={() => {
-          focusedDraftsRef.current.canonicalName = true;
-        }}
+        value={nameDraft ?? editableObjectName(detail)}
         onChange={(event) => {
-          onNameDraftChange(event.target.value.replace(/\n/g, ' '));
+          setNameDraft(event.target.value.replace(/\n/g, ' '));
         }}
         onBlur={(event) => {
-          focusedDraftsRef.current.canonicalName = false;
           const value = event.target.value.trim();
-          if (value === '') {
-            onNameDraftChange(editableObjectName(detail));
-            return;
-          }
-          onNameDraftChange(value);
-          if (value === editableObjectName(detail)) return;
-          onNameCommit(value);
+          setNameDraft(null);
+          if (value !== '' && value !== editableObjectName(detail)) onNameCommit(value);
         }}
         className={cn(
           OBJECT_TITLE_CLASS,
@@ -1765,12 +1701,7 @@ function ObjectStatusField({
 }
 function ObjectEditableFields({
   detail,
-  aliasesDraft,
-  stageDraft,
-  dueDraft,
-  focusedDraftsRef,
   patch,
-  dispatchObjectUi,
   projects = EMPTY_PROJECT_OPTIONS,
   companies = EMPTY_COMPANY_OPTIONS,
   members = EMPTY_MEMBER_OPTIONS,
@@ -1778,18 +1709,15 @@ function ObjectEditableFields({
   primaryCompany = null,
 }: {
   detail: ObjectDetail;
-  aliasesDraft: string;
-  stageDraft: string;
-  dueDraft: string;
-  focusedDraftsRef: RefObject<Record<DraftField, boolean>>;
   patch: (field: EditableField, value: EditableValue) => void;
-  dispatchObjectUi: Dispatch<ObjectDetailUiAction>;
   projects?: { id: string; label: string }[];
   companies?: { id: string; label: string }[];
   members?: { id: string; label: string }[];
   primaryProject?: objects.TaskPrimaryProjectRow | null;
   primaryCompany?: objects.PersonPrimaryCompanyRow | null;
 }) {
+  const [stageDraft, setStageDraft] = useState<string | null>(null);
+  const [aliasesDraft, setAliasesDraft] = useState<string | null>(null);
   const assignee = members.find((member) => member.id === detail.assigneeUserId);
   const title = displayObjectTitle(detail);
   return (
@@ -1819,14 +1747,10 @@ function ObjectEditableFields({
               />
             </EditableMetadata.Value>
             <EditableMetadata.Editor>
-              <MetadataDateEditor
-                defaultValue={dueDraft}
+              <MetadataDueDateEditor
+                value={detail.dueAt}
                 onApply={(value) => {
-                  focusedDraftsRef.current.dueAt = false;
-                  dispatchObjectUi({ dueDraft: value });
-                  if (value !== dueDraft) {
-                    patch('dueAt', value === '' ? null : new Date(`${value}T00:00:00.000Z`));
-                  }
+                  patch('dueAt', value);
                 }}
               />
             </EditableMetadata.Editor>
@@ -1877,17 +1801,13 @@ function ObjectEditableFields({
       <ObjectRailRow label="Stage">
         <input
           aria-label="Stage"
-          value={stageDraft}
-          onFocus={() => {
-            focusedDraftsRef.current.stage = true;
-          }}
+          value={stageDraft ?? detail.stage ?? ''}
           onChange={(event) => {
-            dispatchObjectUi({ stageDraft: event.target.value });
+            setStageDraft(event.target.value);
           }}
           onBlur={(event) => {
-            focusedDraftsRef.current.stage = false;
             const value = event.target.value.trim();
-            dispatchObjectUi({ stageDraft: value });
+            setStageDraft(null);
             patch('stage', value === '' ? null : value);
           }}
           className={RAIL_FIELD_VALUE}
@@ -1898,17 +1818,13 @@ function ObjectEditableFields({
         <textarea
           rows={1}
           aria-label="Aliases"
-          value={aliasesDraft}
-          onFocus={() => {
-            focusedDraftsRef.current.aliases = true;
-          }}
+          value={aliasesDraft ?? detail.aliases.join(', ')}
           onChange={(event) => {
-            dispatchObjectUi({ aliasesDraft: event.target.value });
+            setAliasesDraft(event.target.value);
           }}
           onBlur={(event) => {
-            focusedDraftsRef.current.aliases = false;
             const aliases = parseAliases(event.target.value, editableObjectName(detail));
-            dispatchObjectUi({ aliasesDraft: aliases.join(', ') });
+            setAliasesDraft(null);
             patch('aliases', aliases);
           }}
           placeholder="No aliases"
@@ -2939,9 +2855,4 @@ function toDateOrNull(value: unknown): Date | null {
   if (typeof value !== 'string') return null;
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? null : d;
-}
-
-function toLocalInputValue(value: unknown, timezone: string): string {
-  const d = toDateOrNull(value);
-  return d ? (presentDueDate(d, { timezone }).dateKey ?? '') : '';
 }

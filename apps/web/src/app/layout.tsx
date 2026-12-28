@@ -119,22 +119,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       className={`${switzer.variable} ${commitMono.variable}`}
       suppressHydrationWarning
     >
-      <head>
-        <link
-          rel="preload"
-          href="/fonts/switzer/Switzer-Variable.woff2"
-          as="font"
-          type="font/woff2"
-          crossOrigin="anonymous"
-        />
-        <link
-          rel="preload"
-          href="/fonts/switzer/Switzer-VariableItalic.woff2"
-          as="font"
-          type="font/woff2"
-          crossOrigin="anonymous"
-        />
-      </head>
       <body
         className="min-h-screen bg-background text-foreground antialiased"
         data-task-categories-enabled="true"

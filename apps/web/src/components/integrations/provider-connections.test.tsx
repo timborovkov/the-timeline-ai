@@ -633,6 +633,62 @@ describe('PersonalConnectionsUi', () => {
     expect(await screen.findByText('SOW')).toBeTruthy();
   });
 
+  it('searches Drive once typing pauses and keeps the last results until new ones arrive', async () => {
+    const user = userEvent.setup();
+    const searches: string[] = [];
+    let finishSecond: () => void = () => undefined;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const query = new URL(fetchHref(input), 'https://app.test').searchParams.get('query');
+      if (query) searches.push(query);
+      if (query === 'plan 2') {
+        await new Promise<void>((resolve) => {
+          finishSecond = resolve;
+        });
+      }
+      const resources = query
+        ? [
+            {
+              kind: 'drive.file',
+              externalId: query,
+              label: query === 'plan' ? 'Plan 2026' : 'Plan 2 draft',
+            },
+          ]
+        : [{ kind: 'drive.folder', externalId: 'folder-1', label: 'Clients' }];
+      return new Response(JSON.stringify({ resources, shares: [] }), { status: 200 });
+    });
+    renderWithQueryClient(
+      <PersonalConnectionsUi
+        connections={[
+          {
+            id: 'conn-drive',
+            provider: 'google_drive',
+            displayName: 'Google Drive — Taylor',
+            lastError: null,
+            lastConnectedAt: '2026-06-01T00:00:00.000Z',
+          },
+        ]}
+      />,
+    );
+    expect(await screen.findByText('Clients')).toBeTruthy();
+    const search = screen.getByRole('textbox', { name: 'Search sources' });
+
+    await user.type(search, 'plan');
+    expect(await screen.findByText('Plan 2026')).toBeTruthy();
+    expect(searches).toEqual(['plan']);
+
+    await user.type(search, ' 2');
+    await waitFor(() => {
+      expect(searches).toEqual(['plan', 'plan 2']);
+    });
+    expect(screen.getByText('Plan 2026')).toBeTruthy();
+    finishSecond();
+    expect(await screen.findByText('Plan 2 draft')).toBeTruthy();
+    expect(screen.queryByText('Plan 2026')).toBeNull();
+
+    await user.clear(search);
+    expect(await screen.findByText('Clients')).toBeTruthy();
+  });
+
   it('keeps an unsaved Drive folder selection after opening another folder', async () => {
     const user = userEvent.setup();
     const requests: { method: string; url: string; body: unknown }[] = [];

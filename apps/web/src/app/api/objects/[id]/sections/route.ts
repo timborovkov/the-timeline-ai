@@ -1,5 +1,6 @@
 import { cacheKey, cachedJson } from '@timeline/shared/cache';
 import { UUID_RE } from '@timeline/shared/identifiers';
+import type { ObjectSection } from '@timeline/shared/objects/types';
 import { withTeam } from '@timeline/shared/team-scope';
 
 import { resolveActiveTeam } from '@/lib/active-team';
@@ -9,8 +10,14 @@ import { db } from '@/lib/db';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const SECTIONS = new Set(['events', 'facts', 'changes', 'tasks', 'relationships']);
-type Section = 'events' | 'facts' | 'changes' | 'tasks' | 'relationships';
+const SECTIONS = new Set<string>([
+  'events',
+  'facts',
+  'changes',
+  'tasks',
+  'relationships',
+  'notes',
+] satisfies ObjectSection[]);
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -35,7 +42,7 @@ export async function GET(req: Request, { params }: Props): Promise<Response> {
   await scope.requireMembership();
   const key = cacheKey(['object-section', active.teamId, session.user.id, id, section, cursor]);
   const page = await cachedJson(key, 30, async () => {
-    const result = await scope.objects.getObjectSectionPage(id, section as Section, {
+    const result = await scope.objects.getObjectSectionPage(id, section as ObjectSection, {
       cursor,
       limit: 20,
     });

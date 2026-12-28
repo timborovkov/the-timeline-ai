@@ -6,6 +6,11 @@ import { beforeEach, describe, it } from 'bun:test';
 import type { ReactNode } from 'react';
 // Test environment: happy-dom
 
+const fakes = vi.hoisted(() => ({
+  updateBoardItemAction: vi.fn(),
+  bulkUpdateBoardItemsAction: vi.fn(),
+}));
+
 await vi.mock(
   import.meta.resolve('next/navigation'),
   async () => ({
@@ -19,9 +24,14 @@ await vi.mock(
   () => ({
     previewBoardMatchesAction: vi.fn(() => Promise.resolve({ matches: [] })),
     scanBoardMatchesAction: vi.fn(() => Promise.resolve({ count: 0, nextCursor: null })),
-    updateBoardItemAction: vi.fn(() => Promise.resolve({ ok: true })),
+    updateBoardItemAction: fakes.updateBoardItemAction,
   }),
   () => import('@/app/actions/boards'),
+);
+await vi.mock(
+  import.meta.resolve('@/app/actions/bulk-updates'),
+  () => ({ bulkUpdateBoardItemsAction: fakes.bulkUpdateBoardItemsAction }),
+  () => import('@/app/actions/bulk-updates'),
 );
 await vi.mock(
   import.meta.resolve('@/app/actions/objects'),
@@ -354,6 +364,8 @@ function renderClient(
 
 describe('BoardDetailClient', () => {
   beforeEach(() => {
+    fakes.updateBoardItemAction.mockReset();
+    fakes.updateBoardItemAction.mockResolvedValue({ ok: true });
     cleanup();
   });
 
@@ -552,6 +564,64 @@ describe('BoardDetailClient', () => {
       expect(
         screen.getByRole('button', { name: 'Priority for Alpha', hidden: true }).textContent,
       ).toContain('P2');
+    });
+  });
+
+  it('shows a list edit before the server answers and restores it when the request is lost', async () => {
+    let fail!: (reason: Error) => void;
+    fakes.updateBoardItemAction.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    render(
+      renderClient(
+        [boardItem({ id: 'item-1', entityId: 'object-1', canonicalName: 'Alpha', priority: 3 })],
+        { view: 'list' },
+      ),
+    );
+    const priority = () => screen.getByRole('button', { name: 'Priority for Alpha' }).textContent;
+
+    await userEvent.click(screen.getByRole('button', { name: 'Priority for Alpha' }));
+    await userEvent.selectOptions(screen.getByRole('combobox'), '1');
+    await waitFor(() => {
+      expect(priority()).toContain('P1');
+    });
+
+    fail(new Error('offline'));
+    await waitFor(() => {
+      expect(priority()).toContain('P3');
+    });
+  });
+
+  it('restores only the items a bulk edit could not save', async () => {
+    fakes.bulkUpdateBoardItemsAction.mockResolvedValueOnce({
+      error: '1 of 2 updates failed.',
+      failedItemIds: ['item-2'],
+    });
+    render(
+      renderClient(
+        [
+          boardItem({ id: 'item-1', entityId: 'object-1', canonicalName: 'Alpha', priority: 3 }),
+          boardItem({ id: 'item-2', entityId: 'object-2', canonicalName: 'Beta', priority: 3 }),
+        ],
+        { view: 'list' },
+      ),
+    );
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select Alpha' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select Beta' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Set priority' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'P1' }));
+
+    await waitFor(() => {
+      expect(fakes.bulkUpdateBoardItemsAction.mock.calls).toEqual([
+        [{ ids: ['item-1', 'item-2'], patch: { priority: 1 } }],
+      ]);
+      expect(screen.getByRole('button', { name: 'Priority for Alpha' }).textContent).toContain(
+        'P1',
+      );
+      expect(screen.getByRole('button', { name: 'Priority for Beta' }).textContent).toContain('P3');
     });
   });
 
