@@ -418,21 +418,21 @@ function useConnectionResources(connectionId: string, search: string, driveParen
   }, [typedQuery]);
   // Clearing the search returns to the folder at once; only typing waits.
   const driveQuery = typedQuery && settledQuery;
-  const { data, error, isLoading, isFetching, isPlaceholderData, refetch } = useQuery({
-    queryKey: queryKeys.providerConnectionResources(connectionId, {
-      ...(driveQuery ? { query: driveQuery } : driveParentId ? { parentId: driveParentId } : {}),
-    }),
-    placeholderData: (previous: ConnectionResourcesPayload | undefined) =>
-      driveQuery ? previous : undefined,
-    queryFn: async ({ signal }) => {
-      const params = new URLSearchParams();
-      if (driveQuery) params.set('query', driveQuery);
-      else if (driveParentId) params.set('parentId', driveParentId);
-      const suffix = params.size > 0 ? `?${params.toString()}` : '';
-      const res = await fetch(`/api/connections/${connectionId}/resources${suffix}`, { signal });
-      return readJson<ConnectionResourcesPayload>(res);
-    },
-  });
+  const { data, error, isLoading, isFetching, isPlaceholderData, refetch } =
+    useQuery<ConnectionResourcesPayload>({
+      queryKey: queryKeys.providerConnectionResources(connectionId, {
+        ...(driveQuery ? { query: driveQuery } : driveParentId ? { parentId: driveParentId } : {}),
+      }),
+      placeholderData: (previous) => (driveQuery ? previous : undefined),
+      queryFn: async ({ signal }) => {
+        const params = new URLSearchParams();
+        if (driveQuery) params.set('query', driveQuery);
+        else if (driveParentId) params.set('parentId', driveParentId);
+        const suffix = params.size > 0 ? `?${params.toString()}` : '';
+        const res = await fetch(`/api/connections/${connectionId}/resources${suffix}`, { signal });
+        return readJson<ConnectionResourcesPayload>(res);
+      },
+    });
   const searching = typedQuery !== driveQuery || isPlaceholderData;
   return { data, error, isLoading, isFetching, searching, refetch };
 }

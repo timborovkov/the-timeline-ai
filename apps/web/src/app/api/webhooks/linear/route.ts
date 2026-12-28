@@ -19,7 +19,7 @@ function record(value: unknown): Record<string, unknown> | null {
 // Linear puts the owning team at a different path per entity: Issue and Cycle
 // name one, Comment nests it under the issue, and Project lists every team in
 // `teamIds`. An empty result matches no selection.
-function linearTeamIds(payload: unknown): string[] {
+function linearTeamIds(payload: unknown): Set<string> {
   const data = record(record(payload)?.data);
   const issue = record(data?.issue);
   const candidates = [
@@ -29,7 +29,7 @@ function linearTeamIds(payload: unknown): string[] {
     issue?.teamId,
     record(issue?.team)?.id,
   ];
-  return [...new Set(candidates.filter((id): id is string => typeof id === 'string'))];
+  return new Set(candidates.filter((id): id is string => typeof id === 'string'));
 }
 
 function stringField(record: Record<string, unknown>, key: string): string | null {
@@ -129,7 +129,7 @@ export async function POST(req: Request): Promise<Response> {
         ),
       ),
     );
-  const matched = selectionRows.filter((row) => payloadTeamIds.includes(row.externalId));
+  const matched = selectionRows.filter((row) => payloadTeamIds.has(row.externalId));
   const matchingRows = rows.filter((integration) =>
     matched.some((row) => row.integrationId === integration.id),
   );
