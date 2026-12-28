@@ -212,6 +212,7 @@ describe('ObjectDetailPage', () => {
               localRef: 'riley-example',
             },
             failureReason: null,
+            createdAt: new Date('2026-06-01T10:00:00.000Z'),
           },
           {
             id: 'item-relationship',
@@ -228,6 +229,7 @@ describe('ObjectDetailPage', () => {
               kind: 'related',
             },
             failureReason: null,
+            createdAt: new Date('2026-06-01T10:00:00.000Z'),
           },
           {
             id: 'item-unrelated-task',
@@ -243,6 +245,7 @@ describe('ObjectDetailPage', () => {
               canonicalName: 'Prepare unrelated board update',
             },
             failureReason: null,
+            createdAt: new Date('2026-06-01T10:00:00.000Z'),
           },
         ],
       },
@@ -290,6 +293,7 @@ describe('ObjectDetailPage', () => {
               localRef: 'riley-example',
             },
             failureReason: 'Needs retry',
+            createdAt: new Date('2026-06-01T10:00:00.000Z'),
           },
           {
             id: 'item-relationship',
@@ -306,6 +310,7 @@ describe('ObjectDetailPage', () => {
               kind: 'related',
             },
             failureReason: null,
+            createdAt: new Date('2026-06-01T10:00:00.000Z'),
           },
         ],
       },
@@ -350,6 +355,7 @@ describe('ObjectDetailPage', () => {
               localRef: 'riley-example',
             },
             failureReason: null,
+            createdAt: new Date('2026-06-01T10:00:00.000Z'),
           },
           {
             id: 'item-relationship',
@@ -366,6 +372,7 @@ describe('ObjectDetailPage', () => {
               kind: 'related',
             },
             failureReason: null,
+            createdAt: new Date('2026-06-01T10:00:00.000Z'),
           },
         ],
       },

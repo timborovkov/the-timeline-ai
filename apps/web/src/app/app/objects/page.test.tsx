@@ -214,6 +214,7 @@ function mergeSuggestion(index: number) {
     description: null,
     proposedPayload: { objectIds: [survivorId, duplicateId], survivorId },
     failureReason: null,
+    createdAt: new Date('2026-06-01T10:00:00.000Z'),
   };
 }
 

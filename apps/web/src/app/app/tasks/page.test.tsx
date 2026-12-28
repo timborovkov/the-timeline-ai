@@ -275,6 +275,7 @@ describe('TasksPage', () => {
             description: null,
             proposedPayload: { canonicalName: 'Send proposal' },
             failureReason: null,
+            createdAt: new Date('2026-06-01T10:00:00.000Z'),
           },
           {
             id: 'item-2',
@@ -287,6 +288,7 @@ describe('TasksPage', () => {
             description: null,
             proposedPayload: { canonicalName: 'Retry failed task' },
             failureReason: 'Needs retry',
+            createdAt: new Date('2026-06-01T10:00:00.000Z'),
           },
           {
             id: 'item-3',
@@ -299,6 +301,7 @@ describe('TasksPage', () => {
             description: null,
             proposedPayload: { title: 'Send proposal' },
             failureReason: null,
+            createdAt: new Date('2026-06-01T10:00:00.000Z'),
           },
         ],
       },
@@ -342,6 +345,7 @@ describe('TasksPage', () => {
             description: null,
             proposedPayload: { canonicalName: 'Send proposal' },
             failureReason: null,
+            createdAt: new Date('2026-06-01T10:00:00.000Z'),
           },
         ],
       },
