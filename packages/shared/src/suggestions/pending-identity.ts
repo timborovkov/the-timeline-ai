@@ -18,6 +18,8 @@ import {
   objectTypeFromValue,
 } from '#src/suggestions/lifecycle-payload.js';
 import type { SuggestionItemInput } from '#src/suggestions/types.js';
+import { isRecordUpdatePair } from '#src/suggestions/update-overlap.js';
+import { audienceKey } from '#src/suggestions/versions.js';
 import { localDateFromInstant } from '#src/time/index.js';
 
 export function itemPayloadKeys(item: typeof agentSuggestionItems.$inferSelect): Set<string> {
@@ -659,13 +661,7 @@ export function sameAudience(
   left: typeof agentSuggestions.$inferSelect,
   right: typeof agentSuggestions.$inferSelect,
 ): boolean {
-  const normalizeVisibilityUserIds = (ids: string[] | null) => [...(ids ?? [])].sort();
-  return (
-    left.visibility === right.visibility &&
-    left.visibilityOwnerUserId === right.visibilityOwnerUserId &&
-    stableStringify(normalizeVisibilityUserIds(left.visibilityUserIds)) ===
-      stableStringify(normalizeVisibilityUserIds(right.visibilityUserIds))
-  );
+  return audienceKey(left) === audienceKey(right);
 }
 
 function sameConversationReview(
@@ -718,7 +714,12 @@ export function shouldSupersedePendingItem(args: {
     (newerItem.targetKind === 'object' || newerItem.targetKind === 'task') &&
     olderItem.operation === 'create' &&
     newerItem.operation === 'create';
-  if (olderItem.targetKind !== newerItem.targetKind && !isObjectTaskCreatePair) return false;
+  if (
+    olderItem.targetKind !== newerItem.targetKind &&
+    !isObjectTaskCreatePair &&
+    !isRecordUpdatePair(olderItem, newerItem)
+  )
+    return false;
   if (isObjectTaskCreatePair && pendingCreateIdentitiesConflict(olderItem, newerItem)) return false;
 
   if (olderItem.targetKind === 'board_membership' && newerItem.targetKind === 'board_membership')

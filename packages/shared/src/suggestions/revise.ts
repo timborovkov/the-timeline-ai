@@ -272,7 +272,7 @@ ${JSON.stringify(evidence)}`,
           proposedPayload: normalized.proposedPayload,
           failureReason: null,
           metadata: {
-            ...metadata,
+            ...withoutApplyFailure(metadata),
             proposal_edited_by_user_id: ctx.userId,
             proposal_edited_at: revisedAt.toISOString(),
             proposal_revision_history: [...existingHistory, revision],
@@ -307,6 +307,90 @@ ${JSON.stringify(evidence)}`,
     if (applied.kind === 'missing') return null;
   }
   throw new ProposalRevisionConflictError();
+}
+
+function withoutApplyFailure(metadata: Record<string, unknown>): Record<string, unknown> {
+  const { apply_failure: _resolved, ...rest } = metadata;
+  return rest;
+}
+
+async function editActionableRecordProposal(
+  ctx: SuggestionContext,
+  itemId: string,
+  edit: (item: typeof agentSuggestionItems.$inferSelect) => {
+    proposedPayload?: Record<string, unknown>;
+    metadata?: Record<string, unknown>;
+  } | null,
+): Promise<boolean> {
+  await ctx.ensureMember();
+  return ctx.db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ item: agentSuggestionItems })
+      .from(agentSuggestionItems)
+      .innerJoin(agentSuggestions, eq(agentSuggestions.id, agentSuggestionItems.suggestionId))
+      .where(
+        and(
+          eq(agentSuggestionItems.id, itemId),
+          inArray(agentSuggestionItems.targetKind, ['object', 'task']),
+          inArray(agentSuggestionItems.operation, ['create', 'update']),
+          inArray(agentSuggestionItems.status, ['pending', 'failed']),
+          isNull(agentSuggestionItems.resolvedAt),
+          suggestionVisibilityPredicate(ctx.teamId, ctx.userId),
+        ),
+      )
+      .for('update', { of: agentSuggestionItems })
+      .limit(1);
+    const changes = row ? edit(row.item) : null;
+    if (!row || !changes) return false;
+    const editedAt = new Date();
+    await tx
+      .update(agentSuggestionItems)
+      .set({
+        ...(changes.proposedPayload ? { proposedPayload: changes.proposedPayload } : {}),
+        failureReason: null,
+        metadata: {
+          ...withoutApplyFailure(recordFromUnknown(row.item.metadata)),
+          ...changes.metadata,
+          proposal_edited_by_user_id: ctx.userId,
+          proposal_edited_at: editedAt.toISOString(),
+        },
+        updatedAt: editedAt,
+      })
+      .where(eq(agentSuggestionItems.id, itemId));
+    return true;
+  });
+}
+
+/** Replaces an assignee or owner the proposal named with the member a reviewer picked. */
+export async function setProposalMember(
+  ctx: SuggestionContext,
+  input: { itemId: string; field: 'assignee' | 'owner'; userId: string },
+): Promise<boolean> {
+  await ctx.requireTeamMember(input.userId);
+  return editActionableRecordProposal(ctx, input.itemId, (item) => {
+    const proposedPayload = Object.fromEntries(
+      Object.entries(recordFromUnknown(item.proposedPayload)).filter(
+        ([key]) => key !== `${input.field}Name`,
+      ),
+    );
+    return { proposedPayload: { ...proposedPayload, [`${input.field}UserId`]: input.userId } };
+  });
+}
+
+/**
+ * A reviewer confirms that a proposed task is the one that already exists. Acceptance
+ * then applies the proposed values to it instead of asking again.
+ */
+export async function confirmExistingTaskUpdate(
+  ctx: SuggestionContext,
+  itemId: string,
+): Promise<boolean> {
+  return editActionableRecordProposal(ctx, itemId, (item) => {
+    const failure = recordFromUnknown(recordFromUnknown(item.metadata).apply_failure);
+    return failure.kind === 'existing_record' && typeof failure.recordId === 'string'
+      ? { metadata: { update_existing_record_id: failure.recordId } }
+      : null;
+  });
 }
 
 export async function reviseTaskSuggestionItem(
@@ -419,7 +503,7 @@ export async function reviseTaskSuggestionItem(
       .set({
         proposedPayload: payload,
         failureReason: null,
-        metadata: sql`${agentSuggestionItems.metadata} || ${JSON.stringify({
+        metadata: sql`(${agentSuggestionItems.metadata} - 'apply_failure') || ${JSON.stringify({
           proposal_edited_by_user_id: ctx.userId,
           proposal_edited_at: editedAt,
           ...(input.category ? { proposal_category_edited_at: editedAt } : {}),

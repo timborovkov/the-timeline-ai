@@ -36,7 +36,12 @@ import {
 } from '#src/suggestions/record-maintenance.js';
 import { rejectSuggestionItem } from '#src/suggestions/reject.js';
 import { uniqueActiveObjectByName } from '#src/suggestions/relationship-endpoints.js';
-import { reviseSuggestionItem, reviseTaskSuggestionItem } from '#src/suggestions/revise.js';
+import {
+  confirmExistingTaskUpdate,
+  reviseSuggestionItem,
+  reviseTaskSuggestionItem,
+  setProposalMember,
+} from '#src/suggestions/revise.js';
 import { reconcileStaleSuggestionItem } from '#src/suggestions/stale.js';
 import { acceptedConversationTaskEvidence } from '#src/suggestions/task-evidence.js';
 
@@ -123,6 +128,8 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     acceptSelected: acceptSelected.bind(null, ctx),
     reviseSuggestionItem: reviseSuggestionItem.bind(null, ctx),
     reviseTaskSuggestionItem: reviseTaskSuggestionItem.bind(null, ctx),
+    setProposalMember: setProposalMember.bind(null, ctx),
+    confirmExistingTaskUpdate: confirmExistingTaskUpdate.bind(null, ctx),
   };
 }
 

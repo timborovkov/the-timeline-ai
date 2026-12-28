@@ -15,6 +15,8 @@ const fakes = vi.hoisted(() => ({
   rejectVisibleSuggestionsAction: vi.fn(),
   reviseSuggestionItemAction: vi.fn(),
   reviseTaskSuggestionItemAction: vi.fn(),
+  setProposalMemberAction: vi.fn(),
+  updateExistingTaskAction: vi.fn(),
   searchObjectsAction: vi.fn(),
   getApprovalTargetSnapshotAction: vi.fn(),
   inspectSuggestionEvidenceAction: vi.fn(),
@@ -40,6 +42,8 @@ await vi.mock(
     rejectVisibleSuggestionsAction: fakes.rejectVisibleSuggestionsAction,
     reviseSuggestionItemAction: fakes.reviseSuggestionItemAction,
     reviseTaskSuggestionItemAction: fakes.reviseTaskSuggestionItemAction,
+    setProposalMemberAction: fakes.setProposalMemberAction,
+    updateExistingTaskAction: fakes.updateExistingTaskAction,
   }),
   () => import('@/app/actions/suggestions'),
 );
@@ -120,6 +124,8 @@ beforeEach(() => {
   fakes.rejectVisibleSuggestionsAction.mockResolvedValue({ ok: true });
   fakes.reviseSuggestionItemAction.mockResolvedValue({ ok: true });
   fakes.reviseTaskSuggestionItemAction.mockResolvedValue({ ok: true });
+  fakes.setProposalMemberAction.mockResolvedValue({ ok: true });
+  fakes.updateExistingTaskAction.mockResolvedValue({ ok: true, merged: 1 });
   fakes.searchObjectsAction.mockResolvedValue({ results: [] });
   fakes.getApprovalTargetSnapshotAction.mockResolvedValue({
     ok: true,
@@ -1407,7 +1413,7 @@ describe('ApprovalsClient', () => {
     expect(html).toContain('Select Send proposal');
     expect(html).toContain('Send proposal');
     expect(html).toContain('Proposal meeting');
-    expect(html).toContain('needs retry');
+    expect(html).toContain('needs you');
     expect(html).toContain('Select all visible proposals');
     expect(html).not.toContain('Accept all visible');
     expect(html).not.toContain('border-x border-border');
@@ -2315,7 +2321,9 @@ describe('ApprovalsClient', () => {
   it('restores failed bulk rows before refreshing their final server status', async () => {
     const user = userEvent.setup();
     fakes.acceptVisibleSuggestionsAction.mockResolvedValue({
-      error: '1 item(s) failed to apply',
+      ok: true,
+      accepted: 1,
+      merged: 0,
       failedItemIds: ['item-calendar'],
     });
 
@@ -2368,7 +2376,7 @@ describe('ApprovalsClient', () => {
     await waitFor(() => {
       expect(screen.queryByText('Send renewal packet')).toBeNull();
       expect(screen.getByText('Book renewal call')).toBeTruthy();
-      expect(screen.getByText('1 item(s) failed to apply')).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
     });
     expect(fakes.refresh).toHaveBeenCalledTimes(1);
   });
@@ -2376,7 +2384,9 @@ describe('ApprovalsClient', () => {
   it('restores failed bundle rows before refreshing their final server status', async () => {
     const user = userEvent.setup();
     fakes.acceptVisibleSuggestionsAction.mockResolvedValue({
-      error: '1 item(s) failed to apply',
+      ok: true,
+      accepted: 1,
+      merged: 0,
       failedItemIds: ['item-calendar'],
     });
 
@@ -2437,9 +2447,171 @@ describe('ApprovalsClient', () => {
       });
       expect(screen.queryByText('Send renewal packet')).toBeNull();
       expect(screen.getByText('Book renewal call')).toBeTruthy();
-      expect(screen.getByText('1 item(s) failed to apply')).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
     });
     expect(fakes.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  describe('proposals that need a decision', () => {
+    type Suggestion = ComponentProps<typeof ApprovalsClient>['suggestions'][number];
+
+    function taskProposal(
+      id: string,
+      proposedPayload: Record<string, unknown>,
+      overrides: Partial<Suggestion['items'][number]> & { audienceKey?: string } = {},
+    ): Suggestion {
+      const { audienceKey = 'team', ...item } = overrides;
+      return {
+        id: `bundle-${id}`,
+        source: 'chat',
+        status: 'pending',
+        title: 'Send the launch brief',
+        summary: null,
+        reason: null,
+        confidence: 'high',
+        createdAt: '2026-06-01T10:00:00.000Z',
+        audienceKey,
+        evidence: [],
+        items: [
+          {
+            id,
+            status: 'pending',
+            operation: 'create',
+            targetKind: 'task',
+            targetId: null,
+            title: 'Send the launch brief',
+            description: null,
+            proposedPayload: { canonicalName: 'Send the launch brief', ...proposedPayload },
+            failureReason: null,
+            createdAt: '2026-06-01T10:00:00.000Z',
+            ...item,
+          },
+        ],
+      };
+    }
+
+    const older = taskProposal('older', { priority: 1 });
+    const newer = taskProposal('newer', { priority: 3 }, { createdAt: '2026-06-02T10:00:00.000Z' });
+
+    it('shows versions of one task as one row and decides them together', async () => {
+      const user = userEvent.setup();
+      render(createElement(ApprovalsClient, { suggestions: [older, newer] }));
+
+      const row = screen.getByRole('checkbox', { name: 'Select Send the launch brief' });
+      expect(screen.getByText('2 versions · Priority: 3 / 1')).toBeTruthy();
+      await user.click(row);
+      await user.click(screen.getByRole('button', { name: /^Accept$/ }));
+
+      await waitFor(() => {
+        expect(fakes.acceptVisibleSuggestionsAction).toHaveBeenCalledWith({
+          suggestions: [
+            { suggestionId: 'bundle-newer', itemIds: ['newer'] },
+            { suggestionId: 'bundle-older', itemIds: ['older'] },
+          ],
+        });
+      });
+    });
+
+    it('accepts the version the reviewer chooses', async () => {
+      const user = userEvent.setup();
+      render(createElement(ApprovalsClient, { suggestions: [older, newer] }));
+
+      await user.click(screen.getByRole('button', { name: 'Preview Send the launch brief' }));
+      await user.click(await screen.findByRole('radio', { name: /Priority: 1/ }));
+      const dialog = screen.getByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Accept' }));
+
+      expect(fakes.acceptSuggestionItemAction).toHaveBeenCalledWith({ itemId: 'older' });
+    });
+
+    it('brings every version back when accepting one fails', async () => {
+      const user = userEvent.setup();
+      fakes.acceptSuggestionItemAction.mockResolvedValue({
+        error: 'Could not apply',
+        failedItemIds: ['newer'],
+      });
+      render(createElement(ApprovalsClient, { suggestions: [older, newer] }));
+
+      await user.click(screen.getByRole('button', { name: 'Accept Send the launch brief' }));
+
+      await waitFor(() => {
+        expect(fakes.refresh).toHaveBeenCalled();
+      });
+      expect(screen.getByText('2 versions · Priority: 3 / 1')).toBeTruthy();
+    });
+
+    it('keeps proposals with different readers on separate rows', () => {
+      render(
+        createElement(ApprovalsClient, {
+          suggestions: [older, taskProposal('private', {}, { audienceKey: 'private' })],
+        }),
+      );
+
+      expect(
+        screen.getAllByRole('checkbox', { name: 'Select Send the launch brief' }),
+      ).toHaveLength(2);
+    });
+
+    it('lets the reviewer choose a member for a name nobody has', async () => {
+      const user = userEvent.setup();
+      fakes.getApprovalTargetSnapshotAction.mockResolvedValue({
+        ok: true,
+        snapshot: { kind: 'none' },
+        members: { 'member-1': 'River Moss' },
+      });
+      render(
+        createElement(ApprovalsClient, {
+          suggestions: [
+            taskProposal(
+              'unmatched',
+              { assigneeName: 'Someone Else' },
+              {
+                status: 'failed',
+                failureReason: 'assigneeName was not uniquely matched to an active team member',
+              },
+            ),
+          ],
+        }),
+      );
+
+      expect(screen.getByText(/Couldn’t match “Someone Else”/)).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Preview Send the launch brief' }));
+      await waitFor(() => {
+        expect(screen.getByRole('option', { name: 'River Moss' })).toBeTruthy();
+      });
+      await user.selectOptions(screen.getByLabelText('Choose the assignee'), 'member-1');
+
+      expect(fakes.setProposalMemberAction).toHaveBeenCalledWith({
+        itemId: 'unmatched',
+        field: 'assignee',
+        userId: 'member-1',
+      });
+    });
+
+    it('offers to update the task that already exists', async () => {
+      const user = userEvent.setup();
+      render(
+        createElement(ApprovalsClient, {
+          suggestions: [
+            taskProposal(
+              'existing',
+              { priority: 1 },
+              {
+                status: 'failed',
+                failureReason: 'A task with this name already exists with a different priority.',
+                metadata: { apply_failure: { kind: 'existing_record', recordId: PARENT_ID } },
+              },
+            ),
+          ],
+        }),
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Preview Send the launch brief' }));
+      await user.click(await screen.findByRole('button', { name: 'Update existing task' }));
+
+      expect(fakes.updateExistingTaskAction).toHaveBeenCalledWith({ itemId: 'existing' });
+      expect(fakes.acceptSuggestionItemAction).not.toHaveBeenCalled();
+    });
   });
 
   it('keeps a failed row visible when its retry fails on the Failed surface', async () => {
@@ -3072,10 +3244,14 @@ describe('ApprovalsClient', () => {
       expect.objectContaining({
         id: 'approval:item-1:accept',
         loading: 'Accepting proposal…',
-        success: 'Accepted Customer follow-up',
         error: 'Couldn’t finish this action',
       }),
     );
+    const options = fakes.notifyAction.mock.calls[0]?.[0] as unknown as {
+      success: (result: { ok: true; merged?: number }) => string;
+    };
+    expect(options.success({ ok: true })).toBe('Accepted Customer follow-up');
+    expect(options.success({ ok: true, merged: 1 })).toContain('nothing was duplicated');
   });
 
   it('restores failed optimistic actions with row-level retry feedback', async () => {

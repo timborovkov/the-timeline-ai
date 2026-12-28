@@ -4,12 +4,17 @@ import { agentSuggestionItems, agentSuggestions, objectChanges } from '@timeline
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { recordFromUnknown } from '#src/objects/row.js';
+import type { AcceptanceOutcome } from '#src/suggestions/acceptance-transaction.js';
 import { applyItem } from '#src/suggestions/apply/index.js';
 import { automaticApprovalRevision } from '#src/suggestions/auto-approval.js';
 import { reconcileObjectMerge } from '#src/suggestions/canonical-changes.js';
 import { log, type SuggestionContext } from '#src/suggestions/context.js';
-import { reconcileAcceptedItemBestEffort } from '#src/suggestions/dedupe.js';
 import {
+  reconcileAcceptedItemBestEffort,
+  retireOlderTaskVersion,
+} from '#src/suggestions/dedupe.js';
+import {
+  applyFailureDetail,
   ExpectedSuggestionApplyFailure,
   isExpectedApplyFailure,
   suggestionApplyFailureReason,
@@ -36,6 +41,7 @@ import {
 } from '#src/suggestions/stale.js';
 import type { SuggestionItem } from '#src/suggestions/types.js';
 
+const APPLY_FAILURE_METADATA_KEY = 'apply_failure';
 const ACCEPTANCE_HEARTBEAT_INTERVAL_MS = 30 * 1000;
 
 function activeAcceptanceAttempt(itemId: string, attemptId: string) {
@@ -92,7 +98,7 @@ function orderSuggestionItemsForAcceptance(items: SuggestionItem[]): SuggestionI
 export async function acceptSuggestionItemWithOutcome(
   ctx: SuggestionContext,
   itemId: string,
-): Promise<'accepted' | 'superseded' | null> {
+): Promise<AcceptanceOutcome> {
   await ctx.ensureMember();
   await recoverInterruptedTaskCreateAcceptances(ctx);
   const rows = await ctx.db
@@ -170,12 +176,14 @@ export async function acceptSuggestionItemWithOutcome(
       status: 'accepted',
       resolvedAt: acceptanceStartedAt,
       resolvedByUserId: resolutionActor,
-      metadata: sql`${agentSuggestionItems.metadata} || ${JSON.stringify({
-        approval_decision: automaticRevision === null ? 'human' : 'automatic',
-        ...(automaticRevision !== null ? { approval_policy_revision: automaticRevision } : {}),
-        [ACCEPTANCE_ATTEMPT_METADATA_KEY]: acceptanceAttemptId,
-        [ACCEPTANCE_STARTED_AT_METADATA_KEY]: acceptanceStartedAt.toISOString(),
-      })}::jsonb`,
+      metadata: sql`(${agentSuggestionItems.metadata} - ${APPLY_FAILURE_METADATA_KEY}) || ${JSON.stringify(
+        {
+          approval_decision: automaticRevision === null ? 'human' : 'automatic',
+          ...(automaticRevision !== null ? { approval_policy_revision: automaticRevision } : {}),
+          [ACCEPTANCE_ATTEMPT_METADATA_KEY]: acceptanceAttemptId,
+          [ACCEPTANCE_STARTED_AT_METADATA_KEY]: acceptanceStartedAt.toISOString(),
+        },
+      )}::jsonb`,
       updatedAt: acceptanceStartedAt,
       failureReason: null,
     })
@@ -214,7 +222,7 @@ export async function acceptSuggestionItemWithOutcome(
           failureReason,
           resolvedAt: null,
           resolvedByUserId: null,
-          metadata: sql`${agentSuggestionItems.metadata} - ${ACCEPTANCE_ATTEMPT_METADATA_KEY} - ${ACCEPTANCE_STARTED_AT_METADATA_KEY}`,
+          metadata: sql`(${agentSuggestionItems.metadata} - ${ACCEPTANCE_ATTEMPT_METADATA_KEY} - ${ACCEPTANCE_STARTED_AT_METADATA_KEY}) || ${JSON.stringify({ [APPLY_FAILURE_METADATA_KEY]: applyFailureDetail(err) })}::jsonb`,
           updatedAt: new Date(),
         })
         .where(activeAcceptanceAttempt(itemId, acceptanceAttemptId))
@@ -272,12 +280,12 @@ export async function acceptSuggestionItemWithOutcome(
         failureReason: null,
       })
       .where(activeAcceptanceAttempt(itemId, acceptanceAttemptId))
-      .returning({ id: agentSuggestionItems.id });
-    if (!updated) return false;
+      .returning({ metadata: agentSuggestionItems.metadata });
+    if (!updated) return null;
     await writeProjectedOutputStatusForItem(ctx, tx, claimed, 'applied', {
       projection_result_id: resultId,
     });
-    return true;
+    return updated;
   });
   if (!finalized) {
     const [current] = await ctx.db
@@ -291,13 +299,15 @@ export async function acceptSuggestionItemWithOutcome(
     return null;
   }
   await refreshBundleStatus(ctx, row.suggestion.id, resolutionActor);
-  await reconcileAcceptedItemBestEffort(ctx, { ...claimed, resultId });
+  const merged = recordFromUnknown(finalized.metadata).merged_into_existing === true;
+  // A merge only fills gaps in the existing record, so pending updates to it still stand.
+  await reconcileAcceptedItemBestEffort(ctx, { ...claimed, resultId: merged ? null : resultId });
   await reconcileStaleActionableItemsBestEffort(ctx, {
     suggestionItemId: itemId,
     suggestionId: row.suggestion.id,
     op: 'accept',
   });
-  return 'accepted';
+  return merged ? 'merged' : 'accepted';
 }
 
 export async function acceptSuggestionItem(
@@ -315,6 +325,7 @@ async function recordRolledBackApplyFailure(
   const decision = {
     approval_decision: attempted.approval_decision,
     approval_policy_revision: attempted.approval_policy_revision,
+    [APPLY_FAILURE_METADATA_KEY]: applyFailureDetail(failure.applyError),
   };
   const failed = await ctx.db.transaction(async (tx) => {
     const [updated] = await tx
@@ -519,28 +530,62 @@ export async function acceptObjectMergeSuggestionItem(
   return { survivorId };
 }
 
+export interface BulkAcceptanceResult {
+  accepted: number;
+  /** Retired in favour of another version, or folded into a record that already exists. */
+  merged: number;
+  failed: number;
+  failedItemIds: string[];
+}
+
+async function acceptItems(
+  ctx: SuggestionContext,
+  items: SuggestionItem[],
+): Promise<BulkAcceptanceResult> {
+  const result: BulkAcceptanceResult = { accepted: 0, merged: 0, failed: 0, failedItemIds: [] };
+  for (const item of orderSuggestionItemsForAcceptance(items)) {
+    let outcome: AcceptanceOutcome = null;
+    try {
+      outcome = (await retireOlderTaskVersion(ctx, item.id))
+        ? 'superseded'
+        : await acceptSuggestionItemWithOutcome(ctx, item.id);
+    } catch {
+      // The failure and its reason are already stored on the item.
+      result.failedItemIds.push(item.id);
+      continue;
+    }
+    if (outcome === null) {
+      // Accepting an earlier item can settle this one before its turn.
+      const [current] = await ctx.db
+        .select({ status: agentSuggestionItems.status })
+        .from(agentSuggestionItems)
+        .where(
+          and(eq(agentSuggestionItems.teamId, ctx.teamId), eq(agentSuggestionItems.id, item.id)),
+        )
+        .limit(1);
+      if (current?.status === 'superseded') outcome = 'superseded';
+      else if (current?.status === 'accepted' || current?.status === 'rejected') continue;
+    }
+    if (outcome === 'accepted') result.accepted += 1;
+    else if (outcome === null) result.failedItemIds.push(item.id);
+    else result.merged += 1;
+  }
+  result.failed = result.failedItemIds.length;
+  return result;
+}
+
+function isBulkAcceptable(item: SuggestionItem): boolean {
+  return (
+    (item.status === 'pending' || item.status === 'failed') && item.targetKind !== 'object_merge'
+  );
+}
+
 export async function acceptAll(
   ctx: SuggestionContext,
   suggestionId: string,
-): Promise<{ accepted: number; failed: number; failedItemIds: string[] }> {
+): Promise<BulkAcceptanceResult> {
   const bundle = await loadBundle(ctx, suggestionId);
-  if (!bundle) return { accepted: 0, failed: 0, failedItemIds: [] };
-  let accepted = 0;
-  const failedItemIds: string[] = [];
-  for (const item of orderSuggestionItemsForAcceptance(
-    bundle.items.filter(
-      (i) => (i.status === 'pending' || i.status === 'failed') && i.targetKind !== 'object_merge',
-    ),
-  )) {
-    try {
-      const outcome = await acceptSuggestionItemWithOutcome(ctx, item.id);
-      if (outcome === 'accepted') accepted += 1;
-      else if (outcome === null) failedItemIds.push(item.id);
-    } catch {
-      failedItemIds.push(item.id);
-    }
-  }
-  return { accepted, failed: failedItemIds.length, failedItemIds };
+  return acceptItems(ctx, bundle?.items.filter(isBulkAcceptable) ?? []);
 }
 
 export async function acceptSelected(
@@ -549,33 +594,21 @@ export async function acceptSelected(
     suggestionId: string;
     itemIds: string[];
   },
-): Promise<{ accepted: number; failed: number; failedItemIds: string[] }> {
+): Promise<BulkAcceptanceResult> {
   const itemIds = [...new Set(input.itemIds)];
   const bundle = await loadBundle(ctx, input.suggestionId);
-  if (!bundle) return { accepted: 0, failed: itemIds.length, failedItemIds: itemIds };
-  const selectedIds = new Set(itemIds);
-  let accepted = 0;
-  const processedItemIds = new Set<string>();
-  const failedItemIds: string[] = [];
-  for (const item of orderSuggestionItemsForAcceptance(
-    bundle.items.filter(
-      (i) =>
-        selectedIds.has(i.id) &&
-        (i.status === 'pending' || i.status === 'failed') &&
-        i.targetKind !== 'object_merge',
-    ),
-  )) {
-    processedItemIds.add(item.id);
-    try {
-      const outcome = await acceptSuggestionItemWithOutcome(ctx, item.id);
-      if (outcome === 'accepted') accepted += 1;
-      else if (outcome === null) failedItemIds.push(item.id);
-    } catch {
-      failedItemIds.push(item.id);
-    }
-  }
-  for (const itemId of itemIds) {
-    if (!processedItemIds.has(itemId)) failedItemIds.push(itemId);
-  }
-  return { accepted, failed: failedItemIds.length, failedItemIds };
+  if (!bundle) return { accepted: 0, merged: 0, failed: itemIds.length, failedItemIds: itemIds };
+  const itemsById = new Map(bundle.items.map((item) => [item.id, item]));
+  const selected = itemIds.flatMap((id) => itemsById.get(id) ?? []);
+  const result = await acceptItems(ctx, selected.filter(isBulkAcceptable));
+  // Another version or another reviewer may have settled an item since the list loaded.
+  result.merged += selected.filter((item) => item.status === 'superseded').length;
+  result.failedItemIds.push(
+    ...itemIds.filter((id) => {
+      const item = itemsById.get(id);
+      return !item || (item.targetKind === 'object_merge' && item.status !== 'accepted');
+    }),
+  );
+  result.failed = result.failedItemIds.length;
+  return result;
 }

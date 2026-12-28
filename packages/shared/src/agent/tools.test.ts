@@ -2959,6 +2959,79 @@ describe('buildAgentTools — team isolation', () => {
     expect(input.items[0]?.proposedPayload).not.toHaveProperty('sourceEventId');
   });
 
+  describe('names given for an assignee', () => {
+    const SPEAKER = '11111111-1111-4111-8111-111111111111';
+    const COLLEAGUE = '22222222-2222-4222-8222-222222222222';
+
+    function setup(options: Parameters<typeof buildAgentTools>[1] = {}) {
+      const scope = Object.assign(makeFakeScope(), { userId: SPEAKER });
+      scope.timeline.listMembers.mockResolvedValue([
+        { userId: SPEAKER, role: 'owner', name: 'Cameron Vale', email: 'cameron@example.test' },
+        { userId: COLLEAGUE, role: 'member', name: 'River Moss', email: 'river@example.test' },
+      ]);
+      scope.suggestions.createOrMergeSuggestionBundle.mockResolvedValue({ id: 'suggestion-1' });
+      const tools = buildAgentTools(scope as unknown as TeamScope, {
+        classifyTaskCategory: vi
+          .fn()
+          .mockResolvedValue({ category: 'sales', confidence: 0.9, model: 'test' }),
+        ...options,
+      });
+      return { scope, tools };
+    }
+
+    function run(tool: { execute?: unknown } | undefined, input: unknown): Promise<unknown> {
+      return (tool?.execute as (input: unknown, opts: unknown) => Promise<unknown>)(input, {});
+    }
+
+    it.each([
+      ['me', SPEAKER],
+      ['River', COLLEAGUE],
+    ])('proposes %s by member ID', async (assigneeName, assigneeUserId) => {
+      const { scope, tools } = setup();
+
+      await run(tools.suggest_task, { title: 'Send the deck', assigneeName });
+
+      expect(scope.suggestions.createOrMergeSuggestionBundle.mock.calls[0]?.[0]).toMatchObject({
+        items: [{ proposedPayload: { assigneeUserId, assigneeName: null } }],
+      });
+    });
+
+    it('returns the member list instead of recording a name nobody has', async () => {
+      const { scope, tools } = setup();
+
+      const results = await Promise.all([
+        run(tools.suggest_task, { title: 'Send the deck', assigneeName: 'Someone Else' }),
+        run(tools.suggest_object_memory, {
+          title: 'Deck',
+          confidence: 'medium',
+          items: [
+            {
+              kind: 'create_object',
+              type: 'task',
+              canonicalName: 'Send the deck',
+              ownerName: 'Someone Else',
+            },
+          ],
+        }),
+      ]);
+
+      for (const result of results)
+        expect(result).toMatchObject({
+          ok: false,
+          members: [{ user_id: SPEAKER }, { user_id: COLLEAGUE }],
+        });
+      expect(scope.suggestions.createOrMergeSuggestionBundle).not.toHaveBeenCalled();
+    });
+
+    it('does not guess who "me" is for a team agent', async () => {
+      const { tools } = setup({ toolMode: 'proposal_only' });
+
+      await expect(
+        run(tools.suggest_task, { title: 'Send the deck', assigneeName: 'me' }),
+      ).resolves.toMatchObject({ ok: false });
+    });
+  });
+
   it('previews only an active project as the task parent and includes its readable name', async () => {
     const scope = makeFakeScope();
     const projectId = '44444444-4444-4444-8444-444444444444';

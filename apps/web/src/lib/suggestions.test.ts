@@ -33,6 +33,7 @@ describe('serializeSuggestionBundle', () => {
           proposedPayload: { canonicalName: 'Create Acme implementation task' },
           metadata: { reconciliation_output_id: 'output-1' },
           failureReason: null,
+          createdAt: new Date('2026-06-20T10:00:00.000Z'),
           supersededByItemId: null,
           supersededReason: null,
         },

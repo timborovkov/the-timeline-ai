@@ -30,6 +30,20 @@ export class ExpectedSuggestionApplyFailure extends Error {
   }
 }
 
+/** What a reviewer has to settle before a failed proposal can apply. */
+export type ApplyFailureDetail =
+  | { kind: 'assignee' | 'owner' | 'review' | 'system' }
+  | { kind: 'existing_record'; recordId: string };
+
+export class SuggestionNeedsReviewError extends ExpectedSuggestionApplyFailure {
+  readonly detail: ApplyFailureDetail;
+
+  constructor(message: string, detail: ApplyFailureDetail) {
+    super(message);
+    this.detail = detail;
+  }
+}
+
 export class ProposalRevisionConflictError extends Error {
   readonly code = PROPOSAL_REVISION_CONFLICT_CODE;
 
@@ -90,8 +104,28 @@ function isEntityCanonicalNameDuplicate(err: unknown): boolean {
 
 export function isExpectedApplyFailure(err: unknown): boolean {
   return (
-    err instanceof z.ZodError || isEntityCanonicalNameDuplicate(err) || isObjectNotFoundError(err)
+    err instanceof ExpectedSuggestionApplyFailure ||
+    err instanceof z.ZodError ||
+    isEntityCanonicalNameDuplicate(err) ||
+    isObjectNotFoundError(err)
   );
+}
+
+/** Database, network and programming errors, whose text means nothing to a reviewer. */
+function isSystemFailure(err: unknown): boolean {
+  let current = err;
+  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth += 1) {
+    if (current instanceof TypeError || current instanceof RangeError) return true;
+    const code = errorCode(current);
+    if (typeof code === 'string' && /^(?:[0-9A-Z]{5}|E[A-Z]+)$/.test(code)) return true;
+    current = errorCause(current);
+  }
+  return false;
+}
+
+export function applyFailureDetail(err: unknown): ApplyFailureDetail {
+  if (err instanceof SuggestionNeedsReviewError) return err.detail;
+  return { kind: !isExpectedApplyFailure(err) && isSystemFailure(err) ? 'system' : 'review' };
 }
 
 export function suggestionApplyFailureReason(err: unknown): string {
@@ -99,7 +133,7 @@ export function suggestionApplyFailureReason(err: unknown): string {
     return 'The target workspace object no longer exists. Reject this proposal or recreate it against a current object.';
   }
   if (isEntityCanonicalNameDuplicate(err)) {
-    return 'A workspace object with this name already exists. Reject this proposal or update the existing object instead.';
+    return 'A record with this name already exists. Reject this proposal, or change its name.';
   }
   if (err instanceof z.ZodError) {
     const missingPaths = new Set(
@@ -129,5 +163,7 @@ export function suggestionApplyFailureReason(err: unknown): string {
       .join('; ');
     return `Invalid suggestion payload: ${issueText}`;
   }
+  if (applyFailureDetail(err).kind === 'system')
+    return 'Something went wrong while applying this change. Try accepting it again.';
   return err instanceof Error ? err.message : 'Failed to apply suggestion';
 }

@@ -54,6 +54,20 @@ function errorMessage(err: unknown, fallback: string): string {
     : fallback;
 }
 
+/** A proposal that needs its reviewer is an outcome of bulk acceptance, not an error. */
+function bulkAcceptanceResult(result: {
+  accepted: number;
+  merged: number;
+  failedItemIds: string[];
+}): SuggestionActionState {
+  return {
+    ok: true,
+    accepted: result.accepted,
+    merged: result.merged,
+    ...(result.failedItemIds.length > 0 ? { failedItemIds: result.failedItemIds } : {}),
+  };
+}
+
 export async function acceptSuggestionItemAction(input: unknown): Promise<SuggestionActionState> {
   return runSentryServerAction('accept_suggestion_item', async () => {
     const parsed = z.object({ itemId: uuidSchema }).safeParse(input);
@@ -63,9 +77,9 @@ export async function acceptSuggestionItemAction(input: unknown): Promise<Sugges
     try {
       const outcome = await r.scope.suggestions.acceptSuggestionItemWithOutcome(parsed.data.itemId);
       if (!outcome) return { error: 'Suggestion item no longer pending' };
-      if (outcome === 'accepted') trackApprovalDecision(r, 'accepted', 1);
+      if (outcome !== 'superseded') trackApprovalDecision(r, 'accepted', 1);
       refreshMutation({ kind: 'suggestions-changed' }, 'revalidate_suggestion_surfaces');
-      return { ok: true };
+      return { ok: true, ...(outcome === 'accepted' ? {} : { merged: 1 }) };
     } catch (err) {
       const failedSuggestions = await r.scope.suggestions
         .listSuggestions({ status: 'failed' })
@@ -259,6 +273,51 @@ export async function reviseTaskSuggestionItemAction(
   });
 }
 
+export async function setProposalMemberAction(input: unknown): Promise<SuggestionActionState> {
+  return runSentryServerAction('set_proposal_member', async () => {
+    const parsed = z
+      .object({ itemId: uuidSchema, field: z.enum(['assignee', 'owner']), userId: uuidSchema })
+      .safeParse(input);
+    if (!parsed.success) return { error: 'Choose a team member' };
+    const r = await resolveScope();
+    if (!r.ok) return { error: r.error };
+    try {
+      const ok = await r.scope.suggestions.setProposalMember(parsed.data);
+      if (!ok) return { error: 'This proposal was already handled.' };
+      trackApprovalDecision(r, 'revised', 1);
+      refreshMutation({ kind: 'suggestions-changed' }, 'revalidate_suggestion_surfaces');
+      return { ok: true };
+    } catch (err) {
+      return {
+        error: publicActionError(err, {
+          operation: 'set_proposal_member',
+          fallback: 'Failed to update proposal.',
+        }),
+      };
+    }
+  });
+}
+
+/** The reviewer confirms that a proposed task is the existing one, so its values replace it. */
+export async function updateExistingTaskAction(input: unknown): Promise<SuggestionActionState> {
+  const parsed = z.object({ itemId: uuidSchema }).safeParse(input);
+  if (!parsed.success) return { error: 'Invalid suggestion item id' };
+  const r = await resolveScope();
+  if (!r.ok) return { error: r.error };
+  try {
+    if (!(await r.scope.suggestions.confirmExistingTaskUpdate(parsed.data.itemId)))
+      return { error: 'This proposal was already handled.' };
+  } catch (err) {
+    return {
+      error: publicActionError(err, {
+        operation: 'confirm_existing_task_update',
+        fallback: 'Failed to update the existing task.',
+      }),
+    };
+  }
+  return acceptSuggestionItemAction(parsed.data);
+}
+
 export async function rejectVisibleSuggestionsAction(
   input: unknown,
 ): Promise<SuggestionActionState> {
@@ -344,9 +403,7 @@ export async function acceptAllSuggestionAction(input: unknown): Promise<Suggest
         : await r.scope.suggestions.acceptAll(parsed.data.suggestionId);
       refreshMutation({ kind: 'suggestions-changed' }, 'revalidate_suggestion_surfaces');
       if (result.failed === 0) trackApprovalDecision(r, 'accepted', result.accepted, true);
-      return result.failed > 0
-        ? { error: `${result.failed} item(s) failed to apply`, failedItemIds: result.failedItemIds }
-        : { ok: true };
+      return bulkAcceptanceResult(result);
     } catch (err) {
       refreshMutation({ kind: 'suggestions-changed' }, 'revalidate_suggestion_surfaces');
       return {
@@ -396,8 +453,9 @@ export async function acceptVisibleSuggestionsAction(
         itemIds: [...ids],
       }));
       let accepted = 0;
-      let failed = 0;
+      let merged = 0;
       const failedItemIds: string[] = [];
+      const unprocessedItemIds: string[] = [];
       for (let i = 0; i < bundles.length; i += ACCEPT_BUNDLE_CONCURRENCY) {
         const batch = bundles.slice(i, i + ACCEPT_BUNDLE_CONCURRENCY);
         const results = await Promise.all(
@@ -409,23 +467,29 @@ export async function acceptVisibleSuggestionsAction(
                 operation: 'accept_visible_suggestion_bundle',
                 fallback: 'Failed to accept proposal bundle.',
               });
-              return { accepted: 0, failed: bundle.itemIds.length, failedItemIds: bundle.itemIds };
+              unprocessedItemIds.push(...bundle.itemIds);
+              return { accepted: 0, merged: 0, failedItemIds: [] };
             }
           }),
         );
         for (const result of results) {
           accepted += result.accepted;
-          failed += result.failed;
+          merged += result.merged;
           failedItemIds.push(...result.failedItemIds);
         }
       }
       refreshMutation({ kind: 'suggestions-changed' }, 'revalidate_suggestion_surfaces');
-      if (failed === 0) {
+      if (failedItemIds.length === 0 && unprocessedItemIds.length === 0) {
         trackApprovalDecision(r, 'accepted', accepted, true);
       }
-      return failed > 0
-        ? { error: `${failed} item(s) failed to apply`, failedItemIds }
-        : { ok: true };
+      if (unprocessedItemIds.length > 0)
+        return {
+          error: `Couldn’t update ${unprocessedItemIds.length} ${unprocessedItemIds.length === 1 ? 'proposal' : 'proposals'}. Try again.`,
+          accepted,
+          merged,
+          failedItemIds: [...failedItemIds, ...unprocessedItemIds],
+        };
+      return bulkAcceptanceResult({ accepted, merged, failedItemIds });
     } catch (err) {
       refreshMutation({ kind: 'suggestions-changed' }, 'revalidate_suggestion_surfaces');
       return {

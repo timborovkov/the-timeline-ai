@@ -1,15 +1,15 @@
 import { type agentSuggestionItems, entities, objectChanges } from '@timeline/db';
-import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 
+import { UUID_RE } from '#src/identifiers.js';
 import { StaleWorkspaceStateError } from '#src/mutation-errors.js';
 import type { CreateObjectInput, ObjectPatch } from '#src/objects/index.js';
 import { recordFromUnknown } from '#src/objects/row.js';
-import { suggestedProjectIsUnusedCondition } from '#src/objects/suggested-projects.js';
 import { maintainedRecordFields } from '#src/objects/types.js';
+import { mergeIntoExistingTask, taskHoldingName } from '#src/suggestions/apply/existing-task.js';
 import { acceptedProjectSibling } from '#src/suggestions/apply/results.js';
 import type { SuggestionContext } from '#src/suggestions/context.js';
-import { isCanonicalObjectNameConflict } from '#src/suggestions/errors.js';
 import { stringArrayFromUnknown } from '#src/suggestions/evidence.js';
 import { objectCreatePayload } from '#src/suggestions/kinds/object.js';
 import {
@@ -18,15 +18,33 @@ import {
   objectTypeFromValue,
 } from '#src/suggestions/lifecycle-payload.js';
 import { lockAcceptanceProject } from '#src/suggestions/locks.js';
-import { resolvePayloadMemberRefs } from '#src/suggestions/payload-refs.js';
+import { resolvePayloadMemberRefs, teamMemberDirectory } from '#src/suggestions/payload-refs.js';
 import { recordApprovalProof } from '#src/suggestions/projection.js';
 import {
   archiveOrphanedSuggestedProjects,
   archiveSuggestedProjectAfterFailure,
+  resolveSuggestedTaskProject,
 } from '#src/suggestions/suggested-projects.js';
 import { getPlannedDateEvidence, getTaskFieldEvidence } from '#src/suggestions/task-evidence.js';
 import type { AutomaticApproval } from '#src/suggestions/types.js';
 import { TASK_CATEGORY_TAXONOMY_VERSION } from '#src/task-categories/types.js';
+
+/** A reviewer accepts the record even when nobody fits the proposed name; it stays unassigned. */
+async function resolveCreateMembers(
+  ctx: SuggestionContext,
+  payload: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const resolved = await resolvePayloadMemberRefs(ctx, payload, {
+    requireUnique: ctx.recordMaintenanceWorker === true,
+  });
+  if (ctx.recordMaintenanceWorker) return resolved;
+  const { labelsById } = await teamMemberDirectory(ctx);
+  for (const key of ['ownerUserId', 'assigneeUserId'] as const) {
+    const id = resolved[key];
+    if (typeof id === 'string' && UUID_RE.test(id) && !labelsById.has(id)) resolved[key] = null;
+  }
+  return resolved;
+}
 
 export async function applyObjectCreateItem(
   ctx: SuggestionContext,
@@ -35,15 +53,17 @@ export async function applyObjectCreateItem(
   automatic: AutomaticApproval | null,
 ): Promise<string> {
   const parsed = objectCreatePayload.parse(
-    await resolvePayloadMemberRefs(ctx, normalizeSuggestionSourceEventPayload(payload), {
-      requireUnique: true,
-    }),
+    await resolveCreateMembers(ctx, normalizeSuggestionSourceEventPayload(payload)),
   );
   const canonicalName =
     parsed.canonicalName !== undefined && parsed.canonicalName.length > 0
       ? parsed.canonicalName
       : item.title;
   const type = item.targetKind === 'task' ? 'task' : (objectTypeFromValue(parsed.type) ?? 'other');
+  if (type === 'task' && !ctx.recordMaintenanceWorker) {
+    const existingTask = await taskHoldingName(ctx, item, canonicalName);
+    if (existingTask) return mergeIntoExistingTask(ctx, item, parsed, existingTask);
+  }
   const approvedProject =
     ctx.recordMaintenanceWorker && parsed.createProjectName
       ? await acceptedProjectSibling(ctx, item.suggestionId, parsed.createProjectName)
@@ -274,153 +294,6 @@ export function taskProposalFieldRevisionBoundary(
   return typeof value === 'string' && !Number.isNaN(Date.parse(value))
     ? new Date(value)
     : item.createdAt;
-}
-
-async function resolveSuggestedTaskProject(
-  ctx: SuggestionContext,
-  item: typeof agentSuggestionItems.$inferSelect,
-  payload: z.infer<typeof objectCreatePayload>,
-): Promise<{ id: string; name: string; createdForSuggestion: boolean } | null> {
-  if (payload.parentObjectId) {
-    const [parent] = await ctx.db
-      .select({ id: entities.id, name: entities.canonicalName, type: entities.type })
-      .from(entities)
-      .where(
-        and(
-          eq(entities.teamId, ctx.teamId),
-          eq(entities.id, payload.parentObjectId),
-          isNull(entities.archivedAt),
-          isNull(entities.mergedIntoId),
-        ),
-      )
-      .limit(1);
-    if (!parent) throw new Error('Proposed task relation is no longer available');
-    return parent.type === 'project' ? { ...parent, createdForSuggestion: false } : null;
-  }
-  if (!payload.createProjectName) return null;
-
-  const [createdForSuggestion] = await ctx.db
-    .select({
-      id: entities.id,
-      name: entities.canonicalName,
-      archivedAt: entities.archivedAt,
-    })
-    .from(entities)
-    .where(
-      and(
-        eq(entities.teamId, ctx.teamId),
-        eq(entities.type, 'project'),
-        isNull(entities.mergedIntoId),
-        sql`${entities.metadata} ->> 'agent_suggestion_project_for_item_id' = ${item.id}`,
-      ),
-    )
-    .limit(1);
-  if (createdForSuggestion?.name.toLowerCase() === payload.createProjectName.toLowerCase()) {
-    const projectName = createdForSuggestion.archivedAt
-      ? (
-          await ctx.objects.unarchiveObject(createdForSuggestion.id, {
-            kind: 'agent',
-            userId: null,
-          })
-        ).canonicalName
-      : createdForSuggestion.name;
-    return {
-      id: createdForSuggestion.id,
-      name: projectName,
-      createdForSuggestion: true,
-    };
-  }
-
-  const normalizedProjectName = payload.createProjectName.toLowerCase();
-  const findMatchingProjects = () =>
-    ctx.db
-      .select({ id: entities.id, name: entities.canonicalName })
-      .from(entities)
-      .where(
-        and(
-          eq(entities.teamId, ctx.teamId),
-          eq(entities.type, 'project'),
-          isNull(entities.archivedAt),
-          isNull(entities.mergedIntoId),
-          or(
-            sql`lower(${entities.canonicalName}) = ${normalizedProjectName}`,
-            sql`EXISTS (
-                SELECT 1
-                FROM jsonb_array_elements_text(${entities.aliases}) AS alias(value)
-                WHERE lower(alias.value) = ${normalizedProjectName}
-              )`,
-          ),
-        ),
-      )
-      .limit(2);
-  const matchingProjects = await findMatchingProjects();
-  if (matchingProjects.length > 1) throw new Error('Proposed project name is ambiguous');
-  if (matchingProjects[0]) return { ...matchingProjects[0], createdForSuggestion: false };
-
-  const archivedSuggestedProjects = await ctx.db
-    .select({ id: entities.id, name: entities.canonicalName, metadata: entities.metadata })
-    .from(entities)
-    .where(
-      and(
-        eq(entities.teamId, ctx.teamId),
-        eq(entities.type, 'project'),
-        isNotNull(entities.archivedAt),
-        isNull(entities.mergedIntoId),
-        sql`lower(${entities.canonicalName}) = ${normalizedProjectName}`,
-        sql`COALESCE(${entities.metadata} ->> 'agent_suggestion_project_for_item_id', '') <> ''`,
-        suggestedProjectIsUnusedCondition(ctx.teamId, entities.id),
-      ),
-    )
-    .limit(2);
-  if (archivedSuggestedProjects.length > 1) {
-    throw new Error('Proposed project name is ambiguous');
-  }
-  if (archivedSuggestedProjects[0]) {
-    const archivedProject = archivedSuggestedProjects[0];
-    const project = await ctx.objects.unarchiveObject(archivedProject.id, {
-      kind: 'agent',
-      userId: null,
-    });
-    try {
-      const updated = await ctx.objects.updateObject(
-        project.id,
-        {
-          metadata: {
-            ...recordFromUnknown(archivedProject.metadata),
-            agent_suggestion_project_for_item_id: item.id,
-          },
-        },
-        { kind: 'agent', userId: null },
-      );
-      return {
-        id: updated.object.id,
-        name: updated.object.canonicalName,
-        createdForSuggestion: true,
-      };
-    } catch (error) {
-      await ctx.objects.archiveObject(project.id, { kind: 'agent', userId: null });
-      throw error;
-    }
-  }
-
-  try {
-    const project = await ctx.objects.createObject({
-      type: 'project',
-      canonicalName: payload.createProjectName,
-      status: 'planning',
-      metadata: { agent_suggestion_project_for_item_id: item.id },
-      actor: { kind: 'agent', userId: null },
-    });
-    return { id: project.id, name: project.canonicalName, createdForSuggestion: true };
-  } catch (error) {
-    if (!isCanonicalObjectNameConflict(error)) throw error;
-    const concurrentProjects = await findMatchingProjects();
-    if (concurrentProjects.length > 1) throw new Error('Proposed project name is ambiguous');
-    if (concurrentProjects[0]) {
-      return { ...concurrentProjects[0], createdForSuggestion: false };
-    }
-    throw error;
-  }
 }
 
 async function ensureLegacySuggestedTaskRelationship(

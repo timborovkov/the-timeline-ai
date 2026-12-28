@@ -20,6 +20,8 @@ const fakes = vi.hoisted(() => ({
     acceptSelected: vi.fn(),
     reviseSuggestionItem: vi.fn(),
     reviseTaskSuggestionItem: vi.fn(),
+    setProposalMember: vi.fn(),
+    confirmExistingTaskUpdate: vi.fn(),
     listSuggestions: vi.fn(),
     setRecordMaintenancePolicy: vi.fn(),
   },
@@ -69,6 +71,8 @@ const {
   rejectVisibleSuggestionsAction,
   reviseSuggestionItemAction,
   reviseTaskSuggestionItemAction,
+  setProposalMemberAction,
+  updateExistingTaskAction,
   setRecordMaintenancePolicyAction,
 } = await import('@/app/actions/suggestions');
 
@@ -100,9 +104,15 @@ beforeEach(() => {
   });
   fakes.fakeSuggestions.acceptSuggestionItemWithOutcome.mockResolvedValue('accepted');
   fakes.fakeSuggestions.rejectSuggestionItem.mockResolvedValue(true);
-  fakes.fakeSuggestions.acceptAll.mockResolvedValue({ accepted: 2, failed: 0 });
+  fakes.fakeSuggestions.acceptAll.mockResolvedValue({
+    accepted: 2,
+    merged: 0,
+    failed: 0,
+    failedItemIds: [],
+  });
   fakes.fakeSuggestions.acceptSelected.mockResolvedValue({
     accepted: 2,
+    merged: 0,
     failed: 0,
     failedItemIds: [],
   });
@@ -358,7 +368,10 @@ describe('suggestion item actions', () => {
   it('resolves a stale item without recording it as accepted', async () => {
     fakes.fakeSuggestions.acceptSuggestionItemWithOutcome.mockResolvedValue('superseded');
 
-    await expect(acceptSuggestionItemAction({ itemId: ITEM_ID })).resolves.toEqual({ ok: true });
+    await expect(acceptSuggestionItemAction({ itemId: ITEM_ID })).resolves.toEqual({
+      ok: true,
+      merged: 1,
+    });
 
     expect(fakes.trackProductEventBestEffort).not.toHaveBeenCalled();
     expectSuggestionSurfacesRevalidated();
@@ -485,10 +498,37 @@ describe('suggestion item actions', () => {
   });
 });
 
+describe('resolving a proposal that needs its reviewer', () => {
+  it('saves the chosen member', async () => {
+    fakes.fakeSuggestions.setProposalMember.mockResolvedValue(true);
+    const input = { itemId: ITEM_ID, field: 'assignee', userId: SUGGESTION_ID };
+
+    await expect(setProposalMemberAction(input)).resolves.toEqual({ ok: true });
+
+    expect(fakes.fakeSuggestions.setProposalMember).toHaveBeenCalledWith(input);
+    expectSuggestionSurfacesRevalidated();
+  });
+
+  it('accepts into the existing task only after the update is confirmed', async () => {
+    fakes.fakeSuggestions.confirmExistingTaskUpdate.mockResolvedValueOnce(false);
+    await expect(updateExistingTaskAction({ itemId: ITEM_ID })).resolves.toHaveProperty('error');
+    expect(fakes.fakeSuggestions.acceptSuggestionItemWithOutcome).not.toHaveBeenCalled();
+
+    fakes.fakeSuggestions.confirmExistingTaskUpdate.mockResolvedValueOnce(true);
+    fakes.fakeSuggestions.acceptSuggestionItemWithOutcome.mockResolvedValue('merged');
+    await expect(updateExistingTaskAction({ itemId: ITEM_ID })).resolves.toEqual({
+      ok: true,
+      merged: 1,
+    });
+  });
+});
+
 describe('accept-all suggestion action', () => {
   it('accepts all items and revalidates every approval-dependent surface', async () => {
     await expect(acceptAllSuggestionAction({ suggestionId: SUGGESTION_ID })).resolves.toEqual({
       ok: true,
+      accepted: 2,
+      merged: 0,
     });
 
     expect(fakes.fakeSuggestions.acceptAll).toHaveBeenCalledWith(SUGGESTION_ID);
@@ -509,6 +549,7 @@ describe('accept-all suggestion action', () => {
     const secondItemId = '44444444-4444-4444-8444-444444444444';
     fakes.fakeSuggestions.acceptSelected.mockResolvedValue({
       accepted: 1,
+      merged: 0,
       failed: 1,
       failedItemIds: [secondItemId],
     });
@@ -519,7 +560,9 @@ describe('accept-all suggestion action', () => {
         itemIds: [ITEM_ID, secondItemId],
       }),
     ).resolves.toEqual({
-      error: '1 item(s) failed to apply',
+      ok: true,
+      accepted: 1,
+      merged: 0,
       failedItemIds: [secondItemId],
     });
 
@@ -535,22 +578,32 @@ describe('accept-all suggestion action', () => {
   it('surfaces partial failure count and revalidates count-bearing surfaces', async () => {
     fakes.fakeSuggestions.acceptAll.mockResolvedValue({
       accepted: 1,
+      merged: 3,
       failed: 2,
       failedItemIds: [ITEM_ID, '44444444-4444-4444-8444-444444444444'],
     });
 
     await expect(acceptAllSuggestionAction({ suggestionId: SUGGESTION_ID })).resolves.toEqual({
-      error: '2 item(s) failed to apply',
+      ok: true,
+      accepted: 1,
+      merged: 3,
       failedItemIds: [ITEM_ID, '44444444-4444-4444-8444-444444444444'],
     });
     expectSuggestionSurfacesRevalidated();
   });
 
   it('does not emit an approval event when no item was changed', async () => {
-    fakes.fakeSuggestions.acceptAll.mockResolvedValue({ accepted: 0, failed: 0 });
+    fakes.fakeSuggestions.acceptAll.mockResolvedValue({
+      accepted: 0,
+      merged: 0,
+      failed: 0,
+      failedItemIds: [],
+    });
 
     await expect(acceptAllSuggestionAction({ suggestionId: SUGGESTION_ID })).resolves.toEqual({
       ok: true,
+      accepted: 0,
+      merged: 0,
     });
 
     expect(fakes.trackProductEventBestEffort).not.toHaveBeenCalled();
@@ -575,7 +628,7 @@ describe('accept-visible suggestions action', () => {
       acceptVisibleSuggestionsAction({
         suggestions: [{ suggestionId: SUGGESTION_ID, itemIds: [ITEM_ID, secondItemId] }],
       }),
-    ).resolves.toEqual({ ok: true });
+    ).resolves.toEqual({ ok: true, accepted: 2, merged: 0 });
 
     expect(fakes.fakeSuggestions.acceptSelected).toHaveBeenCalledWith({
       suggestionId: SUGGESTION_ID,
@@ -599,11 +652,13 @@ describe('accept-visible suggestions action', () => {
     fakes.fakeSuggestions.acceptSelected
       .mockResolvedValueOnce({
         accepted: 1,
+        merged: 2,
         failed: 1,
         failedItemIds: ['44444444-4444-4444-8444-444444444444'],
       })
       .mockResolvedValueOnce({
         accepted: 0,
+        merged: 1,
         failed: 1,
         failedItemIds: ['66666666-6666-4666-8666-666666666666'],
       });
@@ -622,7 +677,9 @@ describe('accept-visible suggestions action', () => {
         ],
       }),
     ).resolves.toEqual({
-      error: '2 item(s) failed to apply',
+      ok: true,
+      accepted: 1,
+      merged: 3,
       failedItemIds: [
         '44444444-4444-4444-8444-444444444444',
         '66666666-6666-4666-8666-666666666666',
@@ -643,7 +700,7 @@ describe('accept-visible suggestions action', () => {
     fakes.fakeSuggestions.acceptSelected
       .mockImplementationOnce(async () => {
         await gate;
-        return { accepted: 1, failed: 0, failedItemIds: [] };
+        return { accepted: 1, merged: 0, failed: 0, failedItemIds: [] };
       })
       .mockRejectedValueOnce(new Error('bundle unavailable'));
 
@@ -655,7 +712,9 @@ describe('accept-visible suggestions action', () => {
     release();
 
     await expect(action).resolves.toEqual({
-      error: '1 item(s) failed to apply',
+      error: 'Couldn’t update 1 proposal. Try again.',
+      accepted: 7,
+      merged: 0,
       failedItemIds: groups[1]?.itemIds,
     });
     expect(fakes.fakeSuggestions.acceptSelected).toHaveBeenCalledTimes(5);
