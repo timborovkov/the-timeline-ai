@@ -55,8 +55,6 @@ export const rawEvents = pgTable(
     sourceMetadata: jsonb('source_metadata').notNull().default({}),
   },
   (table) => [
-    index('raw_events_team_idx').on(table.teamId),
-    index('raw_events_team_occurred_idx').on(table.teamId, table.occurredAt),
     index('raw_events_team_occurred_id_idx').on(table.teamId, table.occurredAt, table.id),
     index('raw_events_team_author_occurred_id_idx').on(
       table.teamId,

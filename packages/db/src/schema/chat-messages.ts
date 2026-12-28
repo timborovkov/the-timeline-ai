@@ -25,5 +25,8 @@ export const chatMessages = pgTable(
     sequence: bigserial('sequence', { mode: 'number' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index('chat_messages_session_sequence_idx').on(table.sessionId, table.sequence)],
+  (table) => [
+    index('chat_messages_session_sequence_idx').on(table.sessionId, table.sequence),
+    index('chat_messages_team_role_idx').on(table.teamId, table.role),
+  ],
 );

@@ -46,8 +46,6 @@ export const entityRelationships = pgTable(
       table.toEntityId,
       table.kind,
     ),
-    index('entity_relationships_team_idx').on(table.teamId),
-    index('entity_relationships_from_idx').on(table.fromEntityId),
     index('entity_relationships_to_idx').on(table.toEntityId),
     index('entity_relationships_team_from_created_idx').on(
       table.teamId,
