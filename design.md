@@ -231,7 +231,8 @@ Ask, Work, Documents, Meetings, Connections, Usage, and Team.
   toolbar or group; Calendar uses 24px below tabs before its standalone controls,
   and creation and merge forms retain breathing room. Loading states mirror the
   same header alignment, tab spacing, toolbars, and row geometry.
-- Approvals supports selecting visible proposals or all matching pages. Bulk decisions show the processed count while the queue updates.
+- Approvals supports selecting visible proposals or all matching pages. Bulk decisions show the processed count while the queue updates, then one summary of what was accepted, merged and still needs a decision.
+- Competing versions of one task share a row led by the newest, and the preview offers the choice between them. A proposal that cannot apply without a decision sits under Needs you with a plain reason and its fix in the preview. Danger color is only for faults on our side.
 - Bulk editing in a selection bar offers every field a row can edit, each as its own menu in the row's field order. Picking a value applies it to the selection at once; do not pair a property picker with a value picker and an Apply button. A field that does not fit the whole selection stays openable and says why. Task lists order groups by urgency: In progress, Blocked, Open, Backlog, then closed work.
 - Objects cleanup is a quiet toolbar action beside New object. It opens a review
   dialog with a pending count and an explicit empty state, rather than adding

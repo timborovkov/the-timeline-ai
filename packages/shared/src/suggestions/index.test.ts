@@ -73,6 +73,8 @@ const PSEUDO_USER = '00000000-0000-0000-0000-000000000000';
 const OTHER_RAW_EVENT_ID = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
 const TEAM_RAW_EVENT_ID = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
 const TEAM_SUPPORT_EVENT_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+const UNMATCHED_REVIEWER =
+  '“Missing Reviewer” does not match one person on the team. Choose the assignee to continue.';
 const ORIGINAL_ENV = { ...process.env };
 
 function adjudicationStub(object: {
@@ -141,6 +143,18 @@ describe('suggestion scope', () => {
   let pg: PGlite;
   let db: ReturnType<typeof drizzle>;
   let testDb: ResettablePGliteTestDb;
+
+  /** Projects still get created, so a failed task leaves one behind to compensate. */
+  function failTaskCreation(scope: ReturnType<typeof withTeam>) {
+    const create = scope.objects.createObject;
+    return vi
+      .spyOn(scope.objects, 'createObject')
+      .mockImplementation((input) =>
+        input.type === 'task'
+          ? Promise.reject(new Error('Task creation unavailable'))
+          : create(input),
+      );
+  }
 
   async function documentProposalFixture() {
     const documentId = crypto.randomUUID(),
@@ -3060,7 +3074,7 @@ describe('suggestion scope', () => {
 
     await expect(
       scope.suggestions.acceptSelected({ suggestionId: bundle.id, itemIds: [itemId] }),
-    ).resolves.toEqual({ accepted: 0, failed: 1, failedItemIds: [itemId] });
+    ).resolves.toEqual({ accepted: 0, merged: 0, failed: 1, failedItemIds: [itemId] });
 
     const [item] = await db
       .select()
@@ -5740,7 +5754,7 @@ describe('suggestion scope', () => {
     expect(loaded?.items.map((item) => item.status).sort()).toEqual(['pending', 'superseded']);
 
     const accepted = await scope.suggestions.acceptAll(oldBundle.id);
-    expect(accepted).toEqual({ accepted: 1, failed: 0, failedItemIds: [] });
+    expect(accepted).toEqual({ accepted: 1, merged: 0, failed: 0, failedItemIds: [] });
     const after = await scope.suggestions.getSuggestion(oldBundle.id);
     expect(after?.status).toBe('partially_resolved');
     expect(after?.items.map((item) => item.status).sort()).toEqual(['accepted', 'superseded']);
@@ -6321,7 +6335,7 @@ describe('suggestion scope', () => {
         suggestionId: bundle.id,
         itemIds: [pendingItemId],
       }),
-    ).resolves.toEqual({ accepted: 0, failed: 0, failedItemIds: [] });
+    ).resolves.toEqual({ accepted: 0, merged: 1, failed: 0, failedItemIds: [] });
 
     const loaded = await scope.suggestions.getSuggestion(bundle.id);
     expect(loaded).toMatchObject({ status: 'superseded' });
@@ -7230,11 +7244,7 @@ describe('suggestion scope', () => {
 
   it('archives a newly proposed project when task creation cannot complete', async () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
-    const conflictingTask = await scope.objects.createObject({
-      type: 'task',
-      canonicalName: 'Prepare duplicate wireframes',
-      actor: { kind: 'user', userId: USER_ID },
-    });
+    const taskCreation = failTaskCreation(scope);
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
       title: 'Create duplicate task with project',
@@ -7277,7 +7287,7 @@ describe('suggestion scope', () => {
       ]),
     );
 
-    await db.delete(entities).where(eq(entities.id, conflictingTask.id));
+    taskCreation.mockRestore();
     await expect(scope.suggestions.acceptSuggestionItem(bundle.items[0]?.id ?? '')).resolves.toBe(
       true,
     );
@@ -7291,11 +7301,7 @@ describe('suggestion scope', () => {
 
   it('reuses an unused suggestion-created project archived by another failed acceptance', async () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
-    const conflictingTask = await scope.objects.createObject({
-      type: 'task',
-      canonicalName: 'Prepare blocked launch brief',
-      actor: { kind: 'user', userId: USER_ID },
-    });
+    const taskCreation = failTaskCreation(scope);
     const firstBundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
       title: 'First launch suggestion',
@@ -7322,7 +7328,7 @@ describe('suggestion scope', () => {
       archived: true,
     });
     expect(archivedProject).toBeDefined();
-    await db.delete(entities).where(eq(entities.id, conflictingTask.id));
+    taskCreation.mockRestore();
 
     const secondBundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
@@ -8207,11 +8213,7 @@ describe('suggestion scope', () => {
 
   it('honors a revised project name after compensating a failed task acceptance', async () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
-    const conflictingTask = await scope.objects.createObject({
-      type: 'task',
-      canonicalName: 'Prepare revised project task',
-      actor: { kind: 'user', userId: USER_ID },
-    });
+    const taskCreation = failTaskCreation(scope);
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
       title: 'Create task with editable project',
@@ -8239,7 +8241,7 @@ describe('suggestion scope', () => {
         project: { kind: 'create', projectName: 'Revised proposed project' },
       }),
     ).resolves.toBe(true);
-    await db.delete(entities).where(eq(entities.id, conflictingTask.id));
+    taskCreation.mockRestore();
     await expect(scope.suggestions.acceptSuggestionItem(itemId)).resolves.toBe(true);
 
     const projects = await db.select().from(entities).where(eq(entities.type, 'project'));
@@ -9673,7 +9675,7 @@ describe('suggestion scope', () => {
     const itemId = updateBundle.items[0]?.id ?? '';
 
     await expect(scope.suggestions.acceptSuggestionItem(itemId)).rejects.toThrow(
-      'assigneeName was not uniquely matched to an active team member',
+      UNMATCHED_REVIEWER,
     );
 
     const result = await pg.query<{
@@ -9691,129 +9693,349 @@ describe('suggestion scope', () => {
     );
     expect(result.rows[0]).toEqual({
       item_status: 'failed',
-      failure_reason: 'assigneeName was not uniquely matched to an active team member',
+      failure_reason: UNMATCHED_REVIEWER,
       assignee_user_id: USER_ID,
     });
   });
 
-  it('does not treat an unrelated exact existing create task as already represented', async () => {
-    const scope = withTeam(db as never, TEAM_ID, USER_ID);
-    const existing = await scope.objects.createObject({
-      type: 'task',
-      canonicalName: 'Schedule follow-up meeting with Digital Audit Company',
-      status: 'todo',
-      actor: { kind: 'user', userId: USER_ID },
-    });
-    const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
-      source: 'background',
-      title: 'Create duplicate task',
-      dedupeKey: 'create-duplicate-task',
-      items: [
-        {
-          operation: 'create',
-          targetKind: 'task',
-          title: 'Schedule follow-up meeting with Digital Audit Company',
-          dedupeKey: 'create-duplicate-task:item',
-          proposedPayload: {
-            canonicalName: 'Schedule follow-up meeting with Digital Audit Company',
-            status: 'proposed',
+  describe('accepting a task whose name is taken', () => {
+    const NAME = 'Schedule follow-up meeting with Digital Audit Company';
+
+    async function propose(
+      scope: ReturnType<typeof withTeam>,
+      proposedPayload: Record<string, unknown> = {},
+    ): Promise<{ bundleId: string; itemId: string }> {
+      const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
+        source: 'background',
+        title: 'Create duplicate task',
+        dedupeKey: 'create-duplicate-task',
+        items: [
+          {
+            operation: 'create',
+            targetKind: 'task',
+            title: NAME,
+            dedupeKey: 'create-duplicate-task:item',
+            proposedPayload: { canonicalName: NAME, ...proposedPayload },
           },
-        },
-      ],
-    });
-    const itemId = bundle.items[0]?.id;
-    expect(itemId).toBeDefined();
+        ],
+      });
+      return { bundleId: bundle.id, itemId: bundle.items[0]?.id ?? '' };
+    }
 
-    await expect(scope.suggestions.acceptSuggestionItem(itemId ?? '')).rejects.toMatchObject({
-      name: 'ExpectedSuggestionApplyFailure',
-      code: 'TIMELINE_EXPECTED_SUGGESTION_APPLY_FAILURE',
+    async function itemRow(itemId: string) {
+      const [row] = await db
+        .select()
+        .from(agentSuggestionItems)
+        .where(eq(agentSuggestionItems.id, itemId));
+      if (!row) throw new Error('missing item');
+      return row;
+    }
+
+    async function tasksNamed(name = NAME) {
+      return (await db.select().from(entities).where(eq(entities.type, 'task'))).filter(
+        (task) => task.canonicalName.toLowerCase() === name.toLowerCase(),
+      );
+    }
+
+    it('keeps the existing task and fills only its empty fields', async () => {
+      const scope = withTeam(db as never, TEAM_ID, USER_ID);
+      const existing = await scope.objects.createObject({
+        type: 'task',
+        canonicalName: NAME.toLowerCase(),
+        aliases: ['Digital Audit follow-up'],
+        status: 'doing',
+        assigneeUserId: USER_ID,
+        metadata: { existing: true },
+        actor: { kind: 'user', userId: USER_ID },
+      });
+      const { bundleId, itemId } = await propose(scope, {
+        status: 'proposed',
+        assigneeUserId: USER_ID,
+        dueAt: '2026-08-01T10:00:00.000Z',
+        aliases: ['DAC follow-up'],
+      });
+
+      await expect(scope.suggestions.acceptAll(bundleId)).resolves.toEqual({
+        accepted: 0,
+        merged: 1,
+        failed: 0,
+        failedItemIds: [],
+      });
+
+      const tasks = await tasksNamed();
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]).toMatchObject({
+        id: existing.id,
+        canonicalName: NAME.toLowerCase(),
+        status: 'doing',
+        assigneeUserId: USER_ID,
+        dueAt: new Date('2026-08-01T10:00:00.000Z'),
+        aliases: ['Digital Audit follow-up', 'DAC follow-up'],
+        metadata: { existing: true },
+      });
+      expect(await itemRow(itemId)).toMatchObject({ status: 'accepted', resultId: existing.id });
     });
 
-    const rows = await pg.query<{
-      id: string;
-      count: string;
-      result_id: string | null;
-      status: string;
-      failure_reason: string | null;
-    }>(
-      `SELECT max(e.id::text) AS id,
-              count(e.id)::text,
-              max(asi.result_id::text) AS result_id,
-              max(asi.status::text) AS status,
-              max(asi.failure_reason) AS failure_reason
-       FROM entities e
-       LEFT JOIN agent_suggestion_items asi ON asi.id = '${itemId}'
-       WHERE e.team_id = '${TEAM_ID}'
-         AND e.type = 'task'
-         AND e.canonical_name = 'Schedule follow-up meeting with Digital Audit Company'`,
-    );
-    expect(rows.rows[0]).toEqual({
-      id: existing.id,
-      count: '1',
-      result_id: null,
-      status: 'failed',
-      failure_reason:
-        'A workspace object with this name already exists. Reject this proposal or update the existing object instead.',
+    it('asks before replacing a value, then applies it once confirmed', async () => {
+      const scope = withTeam(db as never, TEAM_ID, USER_ID);
+      const existing = await scope.objects.createObject({
+        type: 'task',
+        canonicalName: NAME,
+        dueAt: new Date('2026-07-01T10:00:00.000Z'),
+        actor: { kind: 'user', userId: USER_ID },
+      });
+      const { bundleId, itemId } = await propose(scope, { dueAt: '2026-08-01T10:00:00.000Z' });
+
+      await expect(scope.suggestions.acceptAll(bundleId)).resolves.toMatchObject({
+        accepted: 0,
+        merged: 0,
+        failedItemIds: [itemId],
+      });
+      expect((await tasksNamed())[0]?.dueAt).toEqual(new Date('2026-07-01T10:00:00.000Z'));
+      expect(await itemRow(itemId)).toMatchObject({
+        status: 'failed',
+        metadata: { apply_failure: { kind: 'existing_record', recordId: existing.id } },
+      });
+
+      await expect(scope.suggestions.confirmExistingTaskUpdate(itemId)).resolves.toBe(true);
+      await expect(scope.suggestions.acceptSuggestionItem(itemId)).resolves.toBe(true);
+
+      const tasks = await tasksNamed();
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]).toMatchObject({
+        id: existing.id,
+        dueAt: new Date('2026-08-01T10:00:00.000Z'),
+      });
+    });
+
+    it.each(['archived', 'done'])('leaves an %s task alone', async (state) => {
+      const scope = withTeam(db as never, TEAM_ID, USER_ID);
+      const existing = await scope.objects.createObject({
+        type: 'task',
+        canonicalName: NAME,
+        status: state === 'done' ? 'done' : 'todo',
+        actor: { kind: 'user', userId: USER_ID },
+      });
+      if (state === 'archived')
+        await scope.objects.archiveObject(existing.id, { kind: 'user', userId: USER_ID });
+      const [before] = await tasksNamed();
+      const { itemId } = await propose(scope, { dueAt: '2026-08-01T10:00:00.000Z' });
+
+      await expect(scope.suggestions.acceptSuggestionItem(itemId)).rejects.toMatchObject({
+        code: 'TIMELINE_EXPECTED_SUGGESTION_APPLY_FAILURE',
+      });
+
+      expect(await tasksNamed()).toEqual([before]);
+      expect((await itemRow(itemId)).status).toBe('failed');
+    });
+
+    it('does not merge into a task that a connected tool owns', async () => {
+      const scope = withTeam(db as never, TEAM_ID, USER_ID);
+      await scope.objects.createObject({
+        type: 'task',
+        canonicalName: NAME,
+        metadata: { integration_provider: 'linear', integration_external_id: 'synthetic-1' },
+        actor: { kind: 'system', userId: null },
+      });
+      const { itemId } = await propose(scope);
+
+      await expect(scope.suggestions.acceptSuggestionItem(itemId)).rejects.toMatchObject({
+        code: 'TIMELINE_EXPECTED_SUGGESTION_APPLY_FAILURE',
+      });
+      expect((await itemRow(itemId)).resultId).toBeNull();
     });
   });
 
-  it('does not apply create task proposal fields to an unrelated duplicate existing task', async () => {
+  describe('versions of one task', () => {
+    async function proposeVersion(
+      scope: ReturnType<typeof withTeam>,
+      version: string,
+      proposedPayload: Record<string, unknown>,
+      visibility: 'team' | 'private' = 'team',
+    ): Promise<{ bundleId: string; itemId: string }> {
+      const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
+        source: 'chat',
+        title: `Version ${version}`,
+        dedupeKey: `task-version-${version}`,
+        visibility,
+        ...(visibility === 'private' ? { visibilityOwnerUserId: USER_ID } : {}),
+        items: [
+          {
+            operation: 'create',
+            targetKind: 'task',
+            title: 'Send the launch brief',
+            dedupeKey: `task-version-${version}:item`,
+            proposedPayload: { canonicalName: 'Send the launch brief', ...proposedPayload },
+          },
+        ],
+      });
+      return { bundleId: bundle.id, itemId: bundle.items[0]?.id ?? '' };
+    }
+
+    async function statuses() {
+      const rows = await db.select().from(agentSuggestionItems);
+      return Object.fromEntries(rows.map((row) => [row.id, row.status]));
+    }
+
+    it.each(['older first', 'newer first'])(
+      'keeps the newest when both are accepted in bulk, %s',
+      async (order) => {
+        const scope = withTeam(db as never, TEAM_ID, USER_ID);
+        const older = await proposeVersion(scope, 'a', { dueAt: '2026-08-03T10:00:00.000Z' });
+        const newer = await proposeVersion(scope, 'b', { dueAt: '2026-08-05T10:00:00.000Z' });
+        expect(await statuses()).toEqual({ [older.itemId]: 'pending', [newer.itemId]: 'pending' });
+
+        const results = [];
+        for (const version of order === 'older first' ? [older, newer] : [newer, older])
+          results.push(
+            await scope.suggestions.acceptSelected({
+              suggestionId: version.bundleId,
+              itemIds: [version.itemId],
+            }),
+          );
+
+        expect(results.map((result) => result.failed)).toEqual([0, 0]);
+        expect(results.map((result) => result.accepted + result.merged)).toEqual([1, 1]);
+        const tasks = await scope.objects.listObjects({
+          type: 'task',
+          query: 'Send the launch brief',
+        });
+        expect(tasks).toHaveLength(1);
+        expect(tasks[0]?.dueAt).toEqual(new Date('2026-08-05T10:00:00.000Z'));
+        expect(await statuses()).toEqual({
+          [older.itemId]: 'superseded',
+          [newer.itemId]: 'accepted',
+        });
+      },
+    );
+
+    it('leaves no failure when both are accepted at the same time', async () => {
+      const scope = withTeam(db as never, TEAM_ID, USER_ID);
+      const versions = [
+        await proposeVersion(scope, 'a', { dueAt: '2026-08-03T10:00:00.000Z' }),
+        await proposeVersion(scope, 'b', { dueAt: '2026-08-05T10:00:00.000Z' }),
+      ];
+
+      const results = await Promise.all(
+        versions.map(({ bundleId, itemId }) =>
+          scope.suggestions.acceptSelected({ suggestionId: bundleId, itemIds: [itemId] }),
+        ),
+      );
+
+      expect(results.map((result) => result.failed)).toEqual([0, 0]);
+      expect(Object.values(await statuses()).sort()).toEqual(['accepted', 'superseded']);
+    });
+
+    it('honours an older version the reviewer picks and retires the newer one', async () => {
+      const scope = withTeam(db as never, TEAM_ID, USER_ID);
+      const older = await proposeVersion(scope, 'a', { dueAt: '2026-08-03T10:00:00.000Z' });
+      const newer = await proposeVersion(scope, 'b', { dueAt: '2026-08-05T10:00:00.000Z' });
+
+      await expect(scope.suggestions.acceptSuggestionItem(older.itemId)).resolves.toBe(true);
+
+      expect(await statuses()).toEqual({
+        [older.itemId]: 'accepted',
+        [newer.itemId]: 'superseded',
+      });
+    });
+
+    it('keeps proposals with different readers apart', async () => {
+      const scope = withTeam(db as never, TEAM_ID, USER_ID);
+      const shared = await proposeVersion(scope, 'a', { dueAt: '2026-08-03T10:00:00.000Z' });
+      const restricted = await proposeVersion(
+        scope,
+        'b',
+        { dueAt: '2026-08-05T10:00:00.000Z' },
+        'private',
+      );
+
+      await expect(
+        scope.suggestions.acceptSelected({
+          suggestionId: shared.bundleId,
+          itemIds: [shared.itemId],
+        }),
+      ).resolves.toMatchObject({ accepted: 1, merged: 0, failed: 0 });
+
+      expect((await statuses())[restricted.itemId]).toBe('pending');
+    });
+  });
+
+  it('keeps the other changes of an older update when a newer one replaces one field', async () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
-    const existing = await scope.objects.createObject({
+    const task = await scope.objects.createObject({
       type: 'task',
-      canonicalName: 'Schedule follow-up meeting with Digital Audit Company',
-      status: 'todo',
-      aliases: ['Digital Audit follow-up'],
-      metadata: { existing: true },
+      canonicalName: 'Prepare board pack',
+      actor: { kind: 'user', userId: USER_ID },
+    });
+    const update = (key: string, proposedPayload: Record<string, unknown>) =>
+      scope.suggestions.createOrMergeSuggestionBundle({
+        source: 'chat',
+        title: `Update ${key}`,
+        dedupeKey: `narrow-${key}`,
+        items: [
+          {
+            operation: 'update',
+            targetKind: 'task',
+            targetId: task.id,
+            title: 'Prepare board pack',
+            dedupeKey: `narrow-${key}:item`,
+            proposedPayload,
+          },
+        ],
+      });
+    const older = await update('older', { priority: 1, dueAt: '2026-08-03T10:00:00.000Z' });
+    const newer = await update('newer', { priority: 3 });
+
+    for (const bundle of [older, newer])
+      await expect(scope.suggestions.acceptAll(bundle.id)).resolves.toMatchObject({
+        accepted: 1,
+        failed: 0,
+      });
+
+    await expect(scope.objects.getObject(task.id)).resolves.toMatchObject({
+      priority: 3,
+      dueAt: new Date('2026-08-03T10:00:00.000Z'),
+    });
+  });
+
+  it('lets a reviewer pick the person an update could not match', async () => {
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const task = await scope.objects.createObject({
+      type: 'task',
+      canonicalName: 'Review the deck',
       actor: { kind: 'user', userId: USER_ID },
     });
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
-      source: 'background',
-      title: 'Create enriched duplicate task',
-      dedupeKey: 'create-enriched-duplicate-task',
+      source: 'chat',
+      title: 'Assign the deck',
+      dedupeKey: 'pick-member',
       items: [
         {
-          operation: 'create',
+          operation: 'update',
           targetKind: 'task',
-          title: 'Schedule follow-up meeting with Digital Audit Company',
-          dedupeKey: 'create-enriched-duplicate-task:item',
-          proposedPayload: {
-            canonicalName: 'Schedule follow-up meeting with Digital Audit Company',
-            aliases: ['DAC follow-up'],
-            dueAt: '2026-08-01T10:00:00.000Z',
-            metadata: { source: 'proposal' },
-          },
+          targetId: task.id,
+          title: 'Review the deck',
+          dedupeKey: 'pick-member:item',
+          proposedPayload: { assigneeName: 'Missing Reviewer' },
         },
       ],
     });
-    const itemId = bundle.items[0]?.id;
-    expect(itemId).toBeDefined();
-
-    await expect(scope.suggestions.acceptSuggestionItem(itemId ?? '')).rejects.toMatchObject({
-      name: 'ExpectedSuggestionApplyFailure',
-      code: 'TIMELINE_EXPECTED_SUGGESTION_APPLY_FAILURE',
-    });
-
-    const rows = await pg.query<{
-      id: string;
-      aliases: string[];
-      due_at: Date | null;
-      metadata: Record<string, unknown>;
-    }>(
-      `SELECT id::text,
-              aliases::text::jsonb AS aliases,
-              due_at,
-              metadata::text::jsonb AS metadata
-       FROM entities
-       WHERE team_id = '${TEAM_ID}'
-         AND type = 'task'
-         AND canonical_name = 'Schedule follow-up meeting with Digital Audit Company'`,
+    const itemId = bundle.items[0]?.id ?? '';
+    await expect(scope.suggestions.acceptSuggestionItem(itemId)).rejects.toThrow(
+      UNMATCHED_REVIEWER,
     );
-    expect(rows.rows[0]?.id).toBe(existing.id);
-    expect(rows.rows).toHaveLength(1);
-    expect(rows.rows[0]?.aliases).toEqual(['Digital Audit follow-up']);
-    expect(rows.rows[0]?.due_at).toBeNull();
-    expect(rows.rows[0]?.metadata).toEqual({ existing: true });
+    await expect(
+      scope.suggestions.setProposalMember({ itemId, field: 'assignee', userId: OTHER_USER_ID }),
+    ).rejects.toThrow();
+
+    await expect(
+      scope.suggestions.setProposalMember({ itemId, field: 'assignee', userId: REVIEWER_ID }),
+    ).resolves.toBe(true);
+    await expect(scope.suggestions.acceptSuggestionItem(itemId)).resolves.toBe(true);
+
+    await expect(scope.objects.getObject(task.id)).resolves.toMatchObject({
+      assigneeUserId: REVIEWER_ID,
+    });
   });
 
   it('supersedes a referenced identity facet when its accepted person was archived', async () => {
@@ -10073,54 +10295,6 @@ describe('suggestion scope', () => {
       `SELECT count(*)::text FROM entities WHERE team_id = '${TEAM_ID}' AND canonical_name = 'Task with marker'`,
     );
     expect(result.rows[0]?.count).toBe('1');
-  });
-
-  it('does not claim an unrelated same-name object when a failed create is retried', async () => {
-    const scope = withTeam(db as never, TEAM_ID, USER_ID);
-    const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
-      source: 'chat',
-      title: 'Retry duplicate create task',
-      dedupeKey: 'retry-with-canonical-duplicate',
-      items: [
-        {
-          operation: 'create',
-          targetKind: 'task',
-          title: 'Schedule follow-up meeting with Digital Audit Company',
-          dedupeKey: 'retry-with-canonical-duplicate:item',
-          proposedPayload: {
-            canonicalName: 'Schedule follow-up meeting with Digital Audit Company',
-          },
-        },
-      ],
-    });
-    const itemId = bundle.items[0]?.id;
-    expect(itemId).toBeDefined();
-    await scope.objects.createObject({
-      type: 'task',
-      canonicalName: 'schedule follow-up meeting with digital audit company',
-      actor: { kind: 'user', userId: USER_ID },
-    });
-    await pg.query(
-      `UPDATE agent_suggestion_items SET status = 'failed', result_id = NULL WHERE id = $1`,
-      [itemId],
-    );
-
-    await expect(scope.suggestions.acceptSuggestionItem(itemId ?? '')).rejects.toMatchObject({
-      name: 'ExpectedSuggestionApplyFailure',
-      code: 'TIMELINE_EXPECTED_SUGGESTION_APPLY_FAILURE',
-    });
-
-    const result = await pg.query<{ count: string; result_id: string | null; status: string }>(
-      `SELECT count(*)::text, max(asi.result_id::text) AS result_id, max(asi.status::text) AS status
-       FROM entities e
-       LEFT JOIN agent_suggestion_items asi ON asi.id = '${itemId}'
-       WHERE e.team_id = '${TEAM_ID}'
-         AND e.type = 'task'
-         AND lower(e.canonical_name) = lower('Schedule follow-up meeting with Digital Audit Company')`,
-    );
-    expect(result.rows[0]?.count).toBe('1');
-    expect(result.rows[0]?.result_id).toBeNull();
-    expect(result.rows[0]?.status).toBe('failed');
   });
 
   it('supersedes pending updates that target an accepted create result', async () => {
@@ -10483,6 +10657,7 @@ describe('suggestion scope', () => {
     });
 
     await expect(scope.suggestions.acceptAll(bundle.id)).resolves.toEqual({
+      merged: 0,
       accepted: 2,
       failed: 0,
       failedItemIds: [],
@@ -10541,6 +10716,7 @@ describe('suggestion scope', () => {
     if (!topicItemId || !noteItemId) throw new Error('expected topic and note items');
 
     await expect(scope.suggestions.acceptAll(bundle.id)).resolves.toEqual({
+      merged: 0,
       accepted: 0,
       failed: 2,
       failedItemIds: [topicItemId, noteItemId],
@@ -10973,6 +11149,7 @@ describe('suggestion scope', () => {
     });
 
     await expect(scope.suggestions.acceptAll(bundle.id)).resolves.toEqual({
+      merged: 0,
       accepted: 2,
       failed: 0,
       failedItemIds: [],
@@ -13160,50 +13337,37 @@ describe('suggestion scope', () => {
     await expect(scope.suggestions.acceptSuggestionItem(item?.id ?? '')).resolves.toBe(true);
   });
 
-  it('fails task create assignment names that do not resolve uniquely', async () => {
+  it.each([
+    ['a name nobody on the team has', { assigneeName: 'Missing Reviewer' }],
+    ['a person who is no longer on the team', { assigneeUserId: OTHER_USER_ID }],
+  ])('creates a proposed task unassigned for %s', async (_case, assignee) => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
       source: 'background',
       title: 'Create task for missing member',
-      dedupeKey: 'task-create-assignee-name-missing',
+      dedupeKey: 'task-create-assignee-missing',
       items: [
         {
           operation: 'create',
           targetKind: 'task',
           title: 'Review unresolved deck',
-          dedupeKey: 'task-create-assignee-name-missing:item',
-          proposedPayload: {
-            canonicalName: 'Review unresolved deck',
-            assigneeName: 'Missing Reviewer',
-          },
+          dedupeKey: 'task-create-assignee-missing:item',
+          proposedPayload: { canonicalName: 'Review unresolved deck', ...assignee },
         },
       ],
     });
-    const itemId = bundle.items[0]?.id ?? '';
 
-    await expect(scope.suggestions.acceptSuggestionItem(itemId)).rejects.toThrow(
-      'assigneeName was not uniquely matched to an active team member',
-    );
-
-    const result = await pg.query<{
-      item_status: string;
-      failure_reason: string | null;
-      entity_count: string;
-    }>(
-      `SELECT i.status AS item_status,
-              i.failure_reason,
-              (SELECT count(*)::text
-               FROM entities
-               WHERE team_id = '${TEAM_ID}'
-                 AND canonical_name = 'Review unresolved deck') AS entity_count
-       FROM agent_suggestion_items i
-       WHERE i.id = '${itemId}'`,
-    );
-    expect(result.rows[0]).toEqual({
-      item_status: 'failed',
-      failure_reason: 'assigneeName was not uniquely matched to an active team member',
-      entity_count: '0',
+    await expect(scope.suggestions.acceptAll(bundle.id)).resolves.toEqual({
+      accepted: 1,
+      merged: 0,
+      failed: 0,
+      failedItemIds: [],
     });
+    const [task] = await scope.objects.listObjects({
+      type: 'task',
+      query: 'Review unresolved deck',
+    });
+    expect(task?.assigneeUserId).toBeNull();
   });
 
   it('resolves board item responsible names to active team member ids', async () => {

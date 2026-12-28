@@ -1,10 +1,15 @@
 import { IDENTITY_FACET_KINDS, RELATIONSHIP_KINDS } from '@timeline/db/contracts/object-kinds';
 import { z } from 'zod';
 
-import { proposalMetadata, defineAgentTool } from '#src/agent/tools/define.js';
+import {
+  type AgentToolContext,
+  proposalMetadata,
+  defineAgentTool,
+} from '#src/agent/tools/define.js';
 import { objectTypeSchema } from '#src/agent/tools/objects.js';
 import { UUID_RE } from '#src/identifiers.js';
 import { suggestionDedupeKey, type CreateSuggestionInput } from '#src/suggestions/index.js';
+import { createMemberMatcher } from '#src/suggestions/member-match.js';
 import {
   enrichTaskProposalCategories,
   enrichTaskProposalCategory,
@@ -152,6 +157,62 @@ const suggestObjectMemoryInput = z
     });
   });
 
+interface ProposedPeople {
+  ownerUserId?: string | null | undefined;
+  ownerName?: string | undefined;
+  assigneeUserId?: string | null | undefined;
+  assigneeName?: string | undefined;
+}
+
+/**
+ * Turns names into member IDs while the agent can still correct them. A name nobody
+ * fits would otherwise surface to the reviewer as a failed approval.
+ */
+async function resolveProposedPeople<T extends ProposedPeople>(
+  { scope, options }: Pick<AgentToolContext, 'scope' | 'options'>,
+  proposals: readonly T[],
+): Promise<
+  | { ok: true; proposals: T[] }
+  | { ok: false; message: string; members: { user_id: string; name: string }[] }
+> {
+  const wanted = proposals.some(
+    (item) =>
+      (!item.ownerUserId && Boolean(item.ownerName)) ||
+      (!item.assigneeUserId && Boolean(item.assigneeName)),
+  );
+  if (!wanted) return { ok: true, proposals: [...proposals] };
+  const members = await scope.timeline.listMembers();
+  const match = createMemberMatcher(members);
+  // A team agent has no single person behind it, so "me" stays unmatched there.
+  const speaker =
+    options.toolMode !== 'proposal_only' && members.some((member) => member.userId === scope.userId)
+      ? scope.userId
+      : null;
+  const unmatched = new Set<string>();
+  const resolve = (name: string | undefined, id: string | null | undefined) => {
+    if (id || !name) return id;
+    const resolved = /^@?(?:me|myself)$/i.test(name) ? speaker : match(name);
+    if (!resolved) unmatched.add(name);
+    return resolved ?? undefined;
+  };
+  const resolved = proposals.map((item) => ({
+    ...item,
+    ownerUserId: resolve(item.ownerName, item.ownerUserId),
+    ownerName: undefined,
+    assigneeUserId: resolve(item.assigneeName, item.assigneeUserId),
+    assigneeName: undefined,
+  }));
+  if (unmatched.size === 0) return { ok: true, proposals: resolved };
+  return {
+    ok: false,
+    message: `Nothing was recorded. These names do not match exactly one team member: ${[...unmatched].join(', ')}. Call this tool again with the member's user_id. If the person is not in the list, leave the owner or assignee out and mention them in the note or title instead.`,
+    members: members.map((member) => ({
+      user_id: member.userId,
+      name: member.name?.trim() ? member.name : member.email,
+    })),
+  };
+}
+
 async function resolveTaskProposalProject(
   scope: TeamScope,
   input: {
@@ -286,7 +347,10 @@ export const proposalsTools = [
       'Propose a new task with an automatic category preview. Records an approval-queue suggestion only; it does not create the canonical task or project until a human accepts it. Use parentObjectId only when exactly one listed active project clearly owns the task. Use createProjectName only when the evidence clearly names a new client or internal project that should be created with the task. Never use a deal, person, company, title match, co-mention, or ambiguous project; omit project fields instead of guessing.',
     inputSchema: suggestTaskInput,
     groups: ['suggestions', 'actions'],
-    run: async ({ scope, options }, input) => {
+    run: async ({ scope, options }, requested) => {
+      const people = await resolveProposedPeople({ scope, options }, [requested]);
+      if (!people.ok) return people;
+      const input = people.proposals[0] ?? requested;
       const { parentObjectId, projectName, createProjectName } = await resolveTaskProposalProject(
         scope,
         input,
@@ -414,8 +478,13 @@ export const proposalsTools = [
     inputSchema: suggestObjectMemoryInput,
     groups: ['objectMemory', 'suggestions', 'actions'],
     run: async ({ scope, options }, input) => {
+      const people = await resolveProposedPeople<(typeof input.items)[number] & ProposedPeople>(
+        { scope, options },
+        input.items,
+      );
+      if (!people.ok) return people;
       const items: CreateSuggestionInput['items'] = await Promise.all(
-        input.items.map(async (item) => {
+        people.proposals.map(async (item) => {
           if (item.kind === 'create_object') {
             const project =
               item.type === 'task'

@@ -170,8 +170,8 @@ describe('ApprovalsPage', () => {
       await ApprovalsPage({ searchParams: Promise.resolve({ status: 'pending' }) }),
     );
 
-    expect(html).toContain('pending 0');
-    expect(html).toContain('failed 4');
+    expect(html).toContain('Pending 0');
+    expect(html).toContain('Needs you 4');
     expect(html).toContain('No proposals to review');
     expect(html).not.toMatch(/<output\b[^>]*>\s*\d+\s*<\/output>/);
   });
@@ -181,11 +181,11 @@ describe('ApprovalsPage', () => {
       await ApprovalsPage({ searchParams: Promise.resolve({ status: 'failed' }) }),
     );
     const failedFilter =
-      /<a[^>]*href="\/app\/approvals\?status=failed"[^>]*>failed 4(?:<span[^>]*><\/span>)?<\/a>/.exec(
+      /<a[^>]*href="\/app\/approvals\?status=failed"[^>]*>Needs you 4(?:<span[^>]*><\/span>)?<\/a>/.exec(
         html,
       )?.[0];
     const pendingFilter =
-      /<a[^>]*href="\/app\/approvals\?status=pending"[^>]*>pending 0(?:<span[^>]*><\/span>)?<\/a>/.exec(
+      /<a[^>]*href="\/app\/approvals\?status=pending"[^>]*>Pending 0(?:<span[^>]*><\/span>)?<\/a>/.exec(
         html,
       )?.[0];
 
@@ -225,7 +225,7 @@ describe('ApprovalsPage', () => {
       await ApprovalsPage({ searchParams: Promise.resolve({ status: 'failed' }) }),
     );
 
-    expect(html).toContain('No failed approvals');
+    expect(html).toContain('Nothing needs you');
   });
 });
 

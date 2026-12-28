@@ -35,7 +35,7 @@ export interface SuggestionContext extends SuggestionScopeDeps {
   chatStructured: typeof defaultChatStructured;
   teamMemberDirectoryPromise: Promise<{
     labelsById: Map<string, string>;
-    refs: Map<string, Set<string>>;
+    match: (value: unknown) => string | null;
   }> | null;
   boardLaneLabelsByBoardId: Map<string, Promise<Map<string, string>>>;
   /** Accepts a prerequisite sibling item while another item is being applied. */

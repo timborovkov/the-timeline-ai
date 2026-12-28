@@ -26,6 +26,7 @@ import type { JSX } from 'react';
 import { loadSuggestionsPageAction } from '@/app/actions/collection-pages';
 import {
   acceptSuggestionItemAction,
+  updateExistingTaskAction,
   undoAutomaticTaskUpdateAction,
   acceptVisibleSuggestionsAction,
   rejectSuggestionItemAction,
@@ -44,7 +45,13 @@ import { EvidenceLink } from '@/components/evidence-link';
 import { Button } from '@/components/ui/button';
 import { ItemActionGroup, ItemIconButton } from '@/components/ui/item-actions';
 import { useRegionalFormat, useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import {
+  approvalAttention,
+  existingRecordId,
+  type ProposalPersonField,
+} from '@/lib/approval-attention';
 import { automaticApprovalOutcome } from '@/lib/approval-preview';
+import { foldTaskVersions, type ProposalVersion } from '@/lib/approval-versions';
 import {
   displayText,
   formatAllDayCalendarDate,
@@ -56,6 +63,7 @@ import { humanizeToken } from '@/lib/humanize';
 import { notifyAction } from '@/lib/notify';
 import { formatDisplayNumber, type RegionalFormat } from '@/lib/regional-format';
 import { statusLabel } from '@/lib/status-labels';
+import type { SuggestionActionState } from '@/lib/suggestion-action-result';
 import { isActionableSuggestionStatus } from '@/lib/suggestion-status';
 
 function stableJson(value: unknown): string {
@@ -87,6 +95,7 @@ interface SuggestionItem {
   calendarResolutionHint?: CalendarResolutionHint | null;
   evidence?: SuggestionEvidence[];
   evidenceStatus?: 'legacy' | 'current' | 'stale';
+  createdAt?: string;
 }
 
 interface SuggestionEvidence {
@@ -134,15 +143,31 @@ interface SuggestionBundle {
   confidence: string;
   metadata?: Record<string, unknown>;
   createdAt: string;
+  audienceKey?: string;
   items: SuggestionItem[];
   evidence: SuggestionEvidence[];
 }
 
+interface DecisionMessages {
+  id: string;
+  loading: string;
+  success: string | ((result: SuggestionActionState) => string);
+  error?: string;
+}
+
 type ApprovalAction = (
-  action: () => Promise<{ ok?: boolean; error?: string; failedItemIds?: string[] }>,
+  action: () => Promise<SuggestionActionState>,
   optimisticItemIds: string[],
-  messages: { id: string; loading: string; success: string; error?: string },
+  messages: DecisionMessages,
 ) => void;
+
+type Version = ProposalVersion<SuggestionBundle, SuggestionItem>;
+const VersionsContext = createContext<ReadonlyMap<string, Version[]>>(new Map());
+
+/** Every proposal that one decision on this row settles. */
+function decidedItemIds(item: SuggestionItem, versions: ReadonlyMap<string, Version[]>): string[] {
+  return versions.get(item.id)?.map((version) => version.item.id) ?? [item.id];
+}
 
 interface ApprovalsQueueState {
   error: string | null;
@@ -476,7 +501,7 @@ function approvalHistoryStatus(item: SuggestionItem): string {
 }
 
 function itemStatusLabel(status: string): string {
-  if (status === 'failed') return 'needs retry';
+  if (status === 'failed') return 'needs you';
   return status.replace(/_/g, ' ');
 }
 
@@ -720,6 +745,42 @@ function foldedSummaryText(
   return `${count} ${count === 1 ? summary.singular : summary.plural}`;
 }
 
+/** The rows still open to a decision, with versions of one task folded together. */
+function useApprovalRows(
+  loadedSuggestions: SuggestionBundle[],
+  resolvedItemSignatures: ReadonlyMap<string, string>,
+) {
+  const serverItemSignatures = useMemo(
+    () =>
+      new Map(
+        loadedSuggestions.flatMap((bundle) =>
+          bundle.items.map((item) => [item.id, suggestionItemSignature(item)] as const),
+        ),
+      ),
+    [loadedSuggestions],
+  );
+  const effectiveResolvedItemIds = useMemo(() => {
+    const next = new Set<string>();
+    for (const [id, signature] of resolvedItemSignatures) {
+      if (serverItemSignatures.get(id) === signature) next.add(id);
+    }
+    return next;
+  }, [resolvedItemSignatures, serverItemSignatures]);
+  const visibleSuggestions = useMemo(
+    () =>
+      loadedSuggestions.flatMap((bundle) => {
+        const items = bundle.items.filter((item) => !effectiveResolvedItemIds.has(item.id));
+        return items.length > 0 ? [{ ...bundle, items }] : [];
+      }),
+    [effectiveResolvedItemIds, loadedSuggestions],
+  );
+  const { bundles: rows, versions } = useMemo(
+    () => foldTaskVersions<SuggestionItem, SuggestionBundle>(visibleSuggestions),
+    [visibleSuggestions],
+  );
+  return { serverItemSignatures, visibleSuggestions, rows, versions };
+}
+
 export function ApprovalsClient({
   layout = 'list',
   boardId,
@@ -765,31 +826,11 @@ export function ApprovalsClient({
   ] = useReducer(approvalsQueueReducer, INITIAL_APPROVALS_QUEUE);
   const inFlightItemIdsRef = useRef<Set<string> | null>(null);
   inFlightItemIdsRef.current ??= new Set();
-  const serverItemSignatures = useMemo(
-    () =>
-      new Map(
-        loadedSuggestions.flatMap((bundle) =>
-          bundle.items.map((item) => [item.id, suggestionItemSignature(item)] as const),
-        ),
-      ),
-    [loadedSuggestions],
+  const { serverItemSignatures, visibleSuggestions, rows, versions } = useApprovalRows(
+    loadedSuggestions,
+    resolvedItemSignatures,
   );
-  const effectiveResolvedItemIds = useMemo(() => {
-    const next = new Set<string>();
-    for (const [id, signature] of resolvedItemSignatures) {
-      if (serverItemSignatures.get(id) === signature) next.add(id);
-    }
-    return next;
-  }, [resolvedItemSignatures, serverItemSignatures]);
-  const visibleSuggestions = useMemo(
-    () =>
-      loadedSuggestions.flatMap((bundle) => {
-        const items = bundle.items.filter((item) => !effectiveResolvedItemIds.has(item.id));
-        return items.length > 0 ? [{ ...bundle, items }] : [];
-      }),
-    [effectiveResolvedItemIds, loadedSuggestions],
-  );
-  const visiblePendingItemCount = visibleSuggestions.reduce(
+  const visiblePendingItemCount = rows.reduce(
     (sum, bundle) =>
       sum + bundle.items.filter((item) => isActionableSuggestionStatus(item.status)).length,
     0,
@@ -811,9 +852,9 @@ export function ApprovalsClient({
   }
 
   function run(
-    action: () => Promise<{ ok?: boolean; error?: string; failedItemIds?: string[] }>,
+    action: () => Promise<SuggestionActionState>,
     optimisticItemIds: string[],
-    messages: { id: string; loading: string; success: string; error?: string },
+    messages: DecisionMessages,
   ) {
     const inFlightItemIds = inFlightItemIdsRef.current;
     if (!inFlightItemIds) return;
@@ -834,9 +875,14 @@ export function ApprovalsClient({
           loading: messages.loading.endsWith('…') ? messages.loading : `${messages.loading}…`,
           success: messages.success,
           error: messages.error ?? 'Couldn’t finish this action',
+          tone: (outcome) => (outcome.failedItemIds?.length ? 'warning' : 'success'),
           run: action,
         });
-        resync = Boolean(result.error);
+        const needsReviewer =
+          !result.error && 'failedItemIds' in result ? (result.failedItemIds ?? []) : [];
+        resync = Boolean(result.error) || needsReviewer.length > 0;
+        restoreItems(needsReviewer);
+        markActionFailures(needsReviewer);
         if (result.error) {
           const optimisticIds = new Set(optimisticItemIds);
           const failedItemIds =
@@ -900,6 +946,7 @@ export function ApprovalsClient({
           const { actionableIds } = approvalSelection(
             [...visibleSuggestions, ...additional],
             new Set(),
+            new Map(),
           );
           dispatch({ type: 'selectMany', itemIds: actionableIds, checked: true });
         }
@@ -914,83 +961,98 @@ export function ApprovalsClient({
     });
   }
 
-  const firstBundle = visibleSuggestions[0];
-  const activePreview =
-    previewItem ??
-    (inbox && desktopReview && firstBundle?.items[0]
-      ? { bundle: firstBundle, item: firstBundle.items[0] }
-      : null);
+  const activePreview = previewedProposal(
+    visibleSuggestions,
+    previewItem,
+    inbox && desktopReview ? rows[0] : undefined,
+  );
+  const activeId = activePreview?.item.id;
+  const activeRowId = activeId && (versions.get(activeId)?.[0]?.item.id ?? activeId);
   const inboxContext = useMemo(
-    () => ({ enabled: inbox, activeId: activePreview?.item.id }),
-    [inbox, activePreview?.item.id],
+    () => ({ enabled: inbox, activeId: activeRowId }),
+    [inbox, activeRowId],
   );
 
   if (loadedSuggestions.length === 0 && pageCursor === null) {
     return <EmptyApprovals emptyState={emptyState} />;
   }
 
+  function memberChosen(itemId: string, field: ProposalPersonField, userId: string) {
+    // The action refreshes the first page. Pages loaded after it are held here.
+    setPageState((current) => ({
+      ...current,
+      extraSuggestions: withChosenMember(current.extraSuggestions, itemId, field, userId),
+    }));
+  }
+
   const body = (
     <InboxContext value={inboxContext}>
-      <div
-        className={
-          inbox
-            ? 'grid items-start gap-5 lg:grid-cols-[minmax(18rem,0.85fr)_minmax(0,1.15fr)]'
-            : undefined
-        }
-      >
-        <div className="min-w-0">
-          <ApprovalListBody
-            allowBulkAccept={allowBulkAccept}
-            allowBulkReject={allowBulkReject}
-            actionFailedItemIds={actionFailedItemIds}
-            busyItemIds={busyItemIds}
-            error={error}
-            loadError={pageState.loadError}
-            hasMore={pageCursor !== null}
-            loadingMore={loadingMore}
-            onLoadMore={() => {
-              loadMore();
-            }}
-            onSelectAllMatching={() => {
-              loadMore(true);
-            }}
-            pending={pending}
-            run={run}
-            selectedIds={selectedIds}
-            timezone={resolvedTimezone}
-            visibleSuggestions={visibleSuggestions}
-            onPreview={(bundle, item) => {
-              previewTriggerRef.current =
-                document.activeElement instanceof HTMLElement ? document.activeElement : null;
-              dispatch({ type: 'openPreview', bundle, item });
-            }}
-            onSelectedChange={(itemId, checked) => {
-              dispatch({ type: 'selectChange', itemId, checked });
-            }}
-            onSelectedMany={(itemIds, checked) => {
-              dispatch({ type: 'selectMany', itemIds, checked });
-            }}
-            onClearSelection={() => {
-              dispatch({ type: 'clearSelection' });
-            }}
-          />
+      <VersionsContext value={versions}>
+        <div
+          className={
+            inbox
+              ? 'grid items-start gap-5 lg:grid-cols-[minmax(18rem,0.85fr)_minmax(0,1.15fr)]'
+              : undefined
+          }
+        >
+          <div className="min-w-0">
+            <ApprovalListBody
+              allowBulkAccept={allowBulkAccept}
+              allowBulkReject={allowBulkReject}
+              actionFailedItemIds={actionFailedItemIds}
+              busyItemIds={busyItemIds}
+              error={error}
+              loadError={pageState.loadError}
+              hasMore={pageCursor !== null}
+              loadingMore={loadingMore}
+              onLoadMore={() => {
+                loadMore();
+              }}
+              onSelectAllMatching={() => {
+                loadMore(true);
+              }}
+              pending={pending}
+              run={run}
+              selectedIds={selectedIds}
+              timezone={resolvedTimezone}
+              visibleSuggestions={rows}
+              onPreview={(bundle, item) => {
+                previewTriggerRef.current =
+                  document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                dispatch({ type: 'openPreview', bundle, item });
+              }}
+              onSelectedChange={(itemId, checked) => {
+                dispatch({ type: 'selectChange', itemId, checked });
+              }}
+              onSelectedMany={(itemIds, checked) => {
+                dispatch({ type: 'selectMany', itemIds, checked });
+              }}
+              onClearSelection={() => {
+                dispatch({ type: 'clearSelection' });
+              }}
+            />
+          </div>
+          {activePreview ? (
+            <ActiveApprovalPreview
+              activePreview={activePreview}
+              inbox={inbox}
+              desktopReview={desktopReview}
+              returnFocusTo={previewTriggerRef.current}
+              onClose={() => {
+                dispatch({ type: 'closePreview' });
+              }}
+              timezone={resolvedTimezone}
+              busyItemIds={busyItemIds}
+              pending={pending}
+              run={run}
+              onMemberChosen={memberChosen}
+              onVersionChosen={(version) => {
+                dispatch({ type: 'openPreview', ...version });
+              }}
+            />
+          ) : null}
         </div>
-        {activePreview ? (
-          <ActiveApprovalPreview
-            activePreview={activePreview}
-            inbox={inbox}
-            desktopReview={desktopReview}
-            returnFocusTo={previewTriggerRef.current}
-            onClose={() => {
-              dispatch({ type: 'closePreview' });
-            }}
-            timezone={resolvedTimezone}
-            busyItemIds={busyItemIds}
-            pending={pending}
-            run={run}
-          />
-        ) : null}
-      </div>
+      </VersionsContext>
     </InboxContext>
   );
 
@@ -1003,6 +1065,69 @@ export function ApprovalsClient({
       body={body}
     />
   );
+}
+
+/** The open proposal as the list has it now, so an edit shows without reopening it. */
+function previewedProposal(
+  suggestions: SuggestionBundle[],
+  open: Version | null,
+  fallback: SuggestionBundle | undefined,
+): Version | null {
+  if (open) {
+    for (const bundle of suggestions) {
+      const item = bundle.items.find((candidate) => candidate.id === open.item.id);
+      if (item) return { bundle, item };
+    }
+    return open;
+  }
+  const item = fallback?.items[0];
+  return fallback && item ? { bundle: fallback, item } : null;
+}
+
+function withChosenMember(
+  suggestions: SuggestionBundle[],
+  itemId: string,
+  field: ProposalPersonField,
+  userId: string,
+): SuggestionBundle[] {
+  return suggestions.map((bundle) => ({
+    ...bundle,
+    items: bundle.items.map((item) =>
+      item.id === itemId
+        ? {
+            ...item,
+            failureReason: null,
+            proposedPayload: { ...item.proposedPayload, [`${field}UserId`]: userId },
+          }
+        : item,
+    ),
+  }));
+}
+
+/** Names what tells the versions apart, for example "Due: 3 Aug / 5 Aug". */
+function versionDifferences(versions: Version[], region: RegionalFormat): Map<string, string[]> {
+  const fields = versions.map(
+    ({ item }) =>
+      new Map(
+        formatPayloadFields(item.proposedPayload, region, item.title, item.operation).map(
+          (field) => [field.label, field.value],
+        ),
+      ),
+  );
+  const differences = new Map<string, string[]>();
+  for (const label of new Set(fields.flatMap((values) => [...values.keys()]))) {
+    const values = fields.map((field) => field.get(label) ?? 'None');
+    if (new Set(values).size > 1) differences.set(label, values);
+  }
+  return differences;
+}
+
+function versionsLabel(versions: Version[], region: RegionalFormat): string {
+  const [difference] = versionDifferences(versions, region);
+  const count = `${versions.length} versions`;
+  return difference
+    ? `${count} · ${difference[0]}: ${uniqueStrings(difference[1]).join(' / ')}`
+    : count;
 }
 
 function EmptyApprovals({ emptyState }: Pick<Props, 'emptyState'>) {
@@ -1030,8 +1155,10 @@ function ActiveApprovalPreview({
   busyItemIds,
   pending,
   run,
+  onMemberChosen,
+  onVersionChosen,
 }: {
-  activePreview: { bundle: SuggestionBundle; item: SuggestionItem };
+  activePreview: Version;
   inbox: boolean;
   desktopReview: boolean;
   returnFocusTo: HTMLElement | null;
@@ -1040,9 +1167,41 @@ function ActiveApprovalPreview({
   busyItemIds: Set<string>;
   pending: boolean;
   run: ApprovalAction;
+  onMemberChosen: (itemId: string, field: ProposalPersonField, userId: string) => void;
+  onVersionChosen: (version: Version) => void;
 }) {
+  const region = useRegionalFormat();
+  const versionsByItem = useContext(VersionsContext);
+  const versions = versionsByItem.get(activePreview.item.id);
+  const differences = versions ? [...versionDifferences(versions, region)] : [];
+  const decidedIds = decidedItemIds(activePreview.item, versionsByItem);
   return (
     <ApprovalPreviewDialog
+      attention={approvalAttention(activePreview.item)}
+      versions={versions?.map(({ item }, index) => ({
+        id: item.id,
+        summary:
+          differences
+            .map(([label, values]) => `${label}: ${values[index] ?? 'None'}`)
+            .join(' · ') || 'Same details',
+        proposedAt: item.createdAt ? formatDisplayDateTime(item.createdAt, region) : '',
+      }))}
+      onChooseVersion={(itemId) => {
+        const version = versions?.find(({ item }) => item.id === itemId);
+        if (version) onVersionChosen(version);
+      }}
+      onMemberChosen={onMemberChosen}
+      onUpdateExisting={
+        existingRecordId(activePreview.item)
+          ? () => {
+              run(
+                () => updateExistingTaskAction({ itemId: activePreview.item.id }),
+                decidedIds,
+                decisionMessages('accept', 1, activePreview.item.title, activePreview.item.id),
+              );
+            }
+          : undefined
+      }
       presentation={inbox ? (desktopReview ? 'panel' : 'sheet') : 'dialog'}
       reason={[
         activePreview.bundle.reason,
@@ -1100,18 +1259,26 @@ function ActiveApprovalPreview({
       onAccept={() => {
         run(
           () => acceptSuggestionItemAction({ itemId: activePreview.item.id }),
-          [activePreview.item.id],
+          decidedIds,
           decisionMessages('accept', 1, activePreview.item.title, activePreview.item.id),
         );
       }}
       onReject={(reason) => {
         run(
           () =>
-            rejectSuggestionItemAction({
-              itemId: activePreview.item.id,
-              ...(reason && { reason }),
-            }),
-          [activePreview.item.id],
+            versions
+              ? rejectVisibleSuggestionsAction({
+                  suggestions: versions.map(({ bundle, item }) => ({
+                    suggestionId: bundle.id,
+                    itemIds: [item.id],
+                  })),
+                  ...(reason && { reason }),
+                })
+              : rejectSuggestionItemAction({
+                  itemId: activePreview.item.id,
+                  ...(reason && { reason }),
+                }),
+          decidedIds,
           decisionMessages('reject', 1, activePreview.item.title, activePreview.item.id),
         );
       }}
@@ -1162,17 +1329,42 @@ function decisionMessages(
   count: number,
   title?: string,
   itemId?: string,
-): { id: string; loading: string; success: string } {
+): DecisionMessages {
   const id = count === 1 && itemId ? `approval:${itemId}:${kind}` : `approval:bulk-${kind}`;
   if (count === 1) {
     const label = displayText(title ?? 'proposal');
     return kind === 'accept'
-      ? { id, loading: 'Accepting proposal', success: `Accepted ${label}` }
+      ? {
+          id,
+          loading: 'Accepting proposal',
+          success: ({ accepted, merged, failedItemIds }) => {
+            if (failedItemIds?.length) return `${label} needs you`;
+            return merged && !accepted
+              ? `${label} was already covered, so nothing was duplicated`
+              : `Accepted ${label}`;
+          },
+        }
       : { id, loading: 'Rejecting proposal', success: `Rejected ${label}` };
   }
   return kind === 'accept'
-    ? { id, loading: `Accepting ${count} proposals`, success: `Accepted ${count} proposals` }
+    ? {
+        id,
+        loading: `Accepting ${count} proposals`,
+        success: (result) => acceptanceSummary(result, count),
+      }
     : { id, loading: `Rejecting ${count} proposals`, success: `Rejected ${count} proposals` };
+}
+
+function acceptanceSummary(result: SuggestionActionState, count: number): string {
+  const { accepted = count, merged = 0, failedItemIds = [] } = result;
+  const parts = [
+    ...(accepted > 0 ? [`Accepted ${accepted}`] : []),
+    ...(merged > 0 ? [`${merged} merged as ${merged === 1 ? 'a duplicate' : 'duplicates'}`] : []),
+    ...(failedItemIds.length > 0
+      ? [`${failedItemIds.length} ${failedItemIds.length === 1 ? 'needs' : 'need'} you`]
+      : []),
+  ];
+  return parts.length > 0 ? parts.join(' · ') : 'These proposals were already handled';
 }
 
 function ApprovalListSelectionControls({
@@ -1276,7 +1468,7 @@ function ApprovalListBody({
     selectedAcceptByBundle: { suggestionId: string; itemIds: string[] }[];
     actionableIds: string[];
     allVisibleSelected: boolean;
-  } = approvalSelection(visibleSuggestions, selectedIds);
+  } = approvalSelection(visibleSuggestions, selectedIds, useContext(VersionsContext));
 
   return (
     <div className="space-y-0">
@@ -1372,6 +1564,7 @@ function ApprovalSelectionBar({
   selectedAccept: SuggestionItem[];
   selectedAcceptByBundle: { suggestionId: string; itemIds: string[] }[];
 }) {
+  const acceptIds = selectedAcceptByBundle.flatMap((bundle) => bundle.itemIds);
   return (
     <SelectionBar
       className="border-t-0 border-border bg-surface [&>output]:basis-full sm:[&>output]:basis-auto"
@@ -1390,7 +1583,7 @@ function ApprovalSelectionBar({
                     decideInBatches(selectedByBundle, onProgress, (suggestions) =>
                       rejectVisibleSuggestionsAction({ suggestions, ...(reason && { reason }) }),
                     ),
-                  selectedItems.map((item) => item.id),
+                  selectedByBundle.flatMap((bundle) => bundle.itemIds),
                   decisionMessages('reject', selectedItems.length),
                 );
               }}
@@ -1408,8 +1601,8 @@ function ApprovalSelectionBar({
                     decideInBatches(selectedAcceptByBundle, onProgress, (suggestions) =>
                       acceptVisibleSuggestionsAction({ suggestions }),
                     ),
-                  selectedAccept.map((item) => item.id),
-                  decisionMessages('accept', selectedAccept.length),
+                  acceptIds,
+                  decisionMessages('accept', acceptIds.length),
                 );
               }}
             >
@@ -1431,10 +1624,8 @@ interface SelectedBundle {
 async function decideInBatches(
   selected: SelectedBundle[],
   onProgress: (text: string | null) => void,
-  decide: (
-    batch: SelectedBundle[],
-  ) => Promise<{ ok?: boolean; error?: string; failedItemIds?: string[] }>,
-) {
+  decide: (batch: SelectedBundle[]) => Promise<SuggestionActionState>,
+): Promise<SuggestionActionState> {
   const total = selected.reduce((sum, bundle) => sum + bundle.itemIds.length, 0);
   const batches: SelectedBundle[][] = [];
   let current: SelectedBundle[] = [];
@@ -1452,6 +1643,8 @@ async function decideInBatches(
   if (current.length) batches.push(current);
   let processed = 0;
   const failedItemIds: string[] = [];
+  let accepted: number | undefined;
+  let merged = 0;
   let error: string | undefined;
   try {
     for (const batch of batches) {
@@ -1463,7 +1656,11 @@ async function decideInBatches(
         if (result.error) {
           error = result.error;
           failedItemIds.push(...(result.failedItemIds?.length ? result.failedItemIds : ids));
+        } else {
+          failedItemIds.push(...(result.failedItemIds ?? []));
         }
+        if (result.accepted !== undefined) accepted = (accepted ?? 0) + result.accepted;
+        merged += result.merged ?? 0;
       } catch (err) {
         error = err instanceof Error ? err.message : 'Approval action failed';
         failedItemIds.push(...ids);
@@ -1473,7 +1670,13 @@ async function decideInBatches(
   } finally {
     onProgress(null);
   }
-  if (!error) return { ok: true };
+  if (!error)
+    return {
+      ok: true,
+      merged,
+      ...(accepted === undefined ? {} : { accepted }),
+      ...(failedItemIds.length > 0 ? { failedItemIds } : {}),
+    };
   return {
     error:
       batches.length === 1
@@ -1483,33 +1686,37 @@ async function decideInBatches(
   };
 }
 
-function approvalSelection(visibleSuggestions: SuggestionBundle[], selectedIds: Set<string>) {
+function approvalSelection(
+  visibleSuggestions: SuggestionBundle[],
+  selectedIds: Set<string>,
+  versions: ReadonlyMap<string, Version[]>,
+) {
   const selectedItems: SuggestionItem[] = [];
   const selectedAccept: SuggestionItem[] = [];
-  const selectedByBundle: { suggestionId: string; itemIds: string[] }[] = [];
-  const selectedAcceptByBundle: { suggestionId: string; itemIds: string[] }[] = [];
+  const reject = new Map<string, string[]>();
+  const accept = new Map<string, string[]>();
   const actionableIds: string[] = [];
+  const add = (groups: Map<string, string[]>, version: Version) => {
+    groups.set(version.bundle.id, [...(groups.get(version.bundle.id) ?? []), version.item.id]);
+  };
   for (const bundle of visibleSuggestions) {
-    const bundleItemIds: string[] = [];
-    const acceptItemIds: string[] = [];
     for (const item of bundle.items) {
       if (!isActionableSuggestionStatus(item.status)) continue;
       actionableIds.push(item.id);
       if (!selectedIds.has(item.id)) continue;
+      const acceptable = item.targetKind !== 'object_merge' && item.evidenceStatus !== 'stale';
       selectedItems.push(item);
-      bundleItemIds.push(item.id);
-      if (item.targetKind !== 'object_merge' && item.evidenceStatus !== 'stale') {
-        selectedAccept.push(item);
-        acceptItemIds.push(item.id);
+      if (acceptable) selectedAccept.push(item);
+      for (const version of versions.get(item.id) ?? [{ bundle, item }]) {
+        add(reject, version);
+        if (acceptable) add(accept, version);
       }
     }
-    if (bundleItemIds.length > 0) {
-      selectedByBundle.push({ suggestionId: bundle.id, itemIds: bundleItemIds });
-    }
-    if (acceptItemIds.length > 0) {
-      selectedAcceptByBundle.push({ suggestionId: bundle.id, itemIds: acceptItemIds });
-    }
   }
+  const byBundle = (groups: Map<string, string[]>): SelectedBundle[] =>
+    Array.from(groups, ([suggestionId, itemIds]) => ({ suggestionId, itemIds }));
+  const selectedByBundle = byBundle(reject);
+  const selectedAcceptByBundle = byBundle(accept);
   const allVisibleSelected =
     actionableIds.length > 0 && actionableIds.every((id) => selectedIds.has(id));
   return {
@@ -1769,7 +1976,7 @@ function ApprovalItemRow({
         </CollectionRow.Subtitle>
         {item.status === 'failed' ? (
           <CollectionRow.Metadata>
-            <span className="text-xs text-danger">{approvalHistoryStatus(item)}</span>
+            <span className="text-xs text-fg-muted">{approvalHistoryStatus(item)}</span>
           </CollectionRow.Metadata>
         ) : null}
         <CollectionRow.Actions>
@@ -1814,14 +2021,13 @@ function ApprovalRowDetails({
   return (
     <>
       {' '}
-      {actionFailureReason ? (
-        <p className="pb-2 pl-9 pr-3 text-xs text-danger">{actionFailureReason}</p>
-      ) : actionFailed ? (
-        <p className="pb-2 pl-9 pr-3 text-xs text-danger">Needs attention</p>
-      ) : null}
-      {item.failureReason ? (
-        <p className="pb-2 pl-9 pr-3 text-xs text-danger">{displayText(item.failureReason)}</p>
-      ) : null}
+      <ApprovalVersionsLine item={item} className="pb-2 pl-9 pr-3" />
+      <ApprovalAttentionLine
+        item={item}
+        actionFailed={actionFailed}
+        actionFailureReason={actionFailureReason}
+        className="pb-2 pl-9 pr-3"
+      />
       <ApprovalCalendarHint item={item} timezone={timezone} />
       <RejectionReason
         metadata={item.metadata}
@@ -1837,6 +2043,38 @@ function ApprovalRowDetails({
       ) : null}
     </>
   );
+}
+
+function ApprovalVersionsLine({ item, className }: { item: SuggestionItem; className: string }) {
+  const region = useRegionalFormat();
+  const versions = useContext(VersionsContext).get(item.id);
+  return versions ? (
+    <span className={`block text-xs leading-5 text-fg ${className}`}>
+      {versionsLabel(versions, region)}
+    </span>
+  ) : null;
+}
+
+function ApprovalAttentionLine({
+  item,
+  actionFailed,
+  actionFailureReason,
+  className,
+}: {
+  item: SuggestionItem;
+  actionFailed: boolean;
+  actionFailureReason: string | null;
+  className: string;
+}) {
+  const attention = approvalAttention(item);
+  const text = actionFailureReason ?? attention?.text ?? (actionFailed ? 'Needs you' : null);
+  return text ? (
+    <span
+      className={`block text-xs leading-5 ${attention?.system ? 'text-danger' : 'text-fg-muted'} ${className}`}
+    >
+      {displayText(text)}
+    </span>
+  ) : null;
 }
 
 function ApprovalInboxRow({
@@ -1900,11 +2138,13 @@ function ApprovalInboxRow({
             {approvalHistoryStatus(item)}
           </span>
         ) : null}
-        {item.status === 'failed' || actionFailed ? (
-          <span className="mt-1 block text-xs text-danger">
-            {actionFailureReason ?? item.failureReason ?? 'Needs attention'}
-          </span>
-        ) : null}
+        <ApprovalVersionsLine item={item} className="mt-1" />
+        <ApprovalAttentionLine
+          item={item}
+          actionFailed={actionFailed}
+          actionFailureReason={actionFailureReason}
+          className="mt-1"
+        />
         {item.evidenceStatus === 'stale' && isActionableSuggestionStatus(item.status) ? (
           <span className="mt-1 block text-xs text-danger">Source changed · inspect in review</span>
         ) : null}
@@ -2080,6 +2320,7 @@ function ApprovalItemActions({
   onPreview: () => void;
 }) {
   const title = displayText(item.title);
+  const versions = useContext(VersionsContext);
   return (
     <ItemActionGroup label={`Decision actions for ${title}`} className="w-auto flex-wrap gap-1">
       <ItemIconButton
@@ -2106,7 +2347,7 @@ function ApprovalItemActions({
             onClick={() => {
               run(
                 () => acceptSuggestionItemAction({ itemId: item.id }),
-                [item.id],
+                decidedItemIds(item, versions),
                 decisionMessages('accept', 1, item.title, item.id),
               );
             }}

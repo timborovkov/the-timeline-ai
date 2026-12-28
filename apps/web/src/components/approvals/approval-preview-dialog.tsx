@@ -8,6 +8,10 @@ import { useEffect, useState } from 'react';
 import type { ComponentProps } from 'react';
 
 import { getApprovalTargetSnapshotAction } from '@/app/actions/approval-preview';
+import {
+  ProposalMemberPicker,
+  ProposalVersionChooser,
+} from '@/components/approvals/approval-fixes';
 import { RejectionReason, RejectProposal } from '@/components/approvals/reject-proposal';
 import { StaleEvidence } from '@/components/approvals/stale-evidence';
 import { SuggestionChangeDialog } from '@/components/approvals/suggestion-change-dialog';
@@ -31,6 +35,12 @@ import {
   SheetDescription,
 } from '@/components/ui/sheet';
 import { useRegionalFormat } from '@/components/workspace-timezone-context';
+import {
+  type ApprovalAttention,
+  existingRecordId,
+  type ProposalPersonField,
+  unmatchedPerson,
+} from '@/lib/approval-attention';
 import type { ApprovalPreviewTimestamps } from '@/lib/approval-preview';
 import {
   buildApprovalPreviewFields,
@@ -55,6 +65,52 @@ interface PreviewEvidence {
   agent?: AgentIdentity | null;
 }
 
+function useTargetSnapshot(
+  item: ComponentProps<typeof ApprovalPreviewDialog>['item'],
+  targetId: string | null,
+  open: boolean,
+) {
+  const requestKey = `${item.id}:${item.targetKind}:${targetId ?? ''}:${open ? 'open' : 'closed'}`;
+  const [loaded, setLoaded] = useState<{
+    key: string;
+    snapshot: ApprovalTargetSnapshot;
+    members: Record<string, string>;
+    currentEvidence: PreviewEvidence[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const objectIds = Array.isArray(item.proposedPayload.objectIds)
+      ? item.proposedPayload.objectIds.filter((value): value is string => typeof value === 'string')
+      : undefined;
+    void getApprovalTargetSnapshotAction({
+      targetKind: item.targetKind,
+      targetId,
+      objectIds,
+    }).then((result) => {
+      if (cancelled) return;
+      setLoaded({
+        key: requestKey,
+        snapshot: result.snapshot ?? { kind: 'none' },
+        members: result.members ?? {},
+        currentEvidence: result.currentEvidence ?? [],
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [item.id, item.proposedPayload.objectIds, item.targetKind, open, requestKey, targetId]);
+
+  const current = loaded?.key === requestKey ? loaded : null;
+  return {
+    snapshot: current?.snapshot ?? null,
+    members: current?.members ?? {},
+    currentEvidence: current?.currentEvidence ?? [],
+    loadingSnapshot: open && !current,
+  };
+}
+
 export function ApprovalPreviewDialog({
   returnFocusTo,
   presentation = 'dialog',
@@ -68,7 +124,12 @@ export function ApprovalPreviewDialog({
   busy,
   pending,
   mergeHref,
+  attention,
+  versions,
+  onChooseVersion,
+  onMemberChosen,
   onAccept,
+  onUpdateExisting,
   onUndo,
   onReject,
 }: {
@@ -95,49 +156,27 @@ export function ApprovalPreviewDialog({
   busy: boolean;
   pending: boolean;
   mergeHref?: string | null;
+  attention: ApprovalAttention | null;
+  versions?: ComponentProps<typeof ProposalVersionChooser>['versions'] | undefined;
+  onChooseVersion: (itemId: string) => void;
+  onMemberChosen: (itemId: string, field: ProposalPersonField, userId: string) => void;
   onAccept: () => void;
+  onUpdateExisting?: (() => void) | undefined;
   onUndo?: (() => void) | undefined;
   onReject: (reason?: SuggestionRejectionReason) => void;
 }) {
-  const requestKey = `${item.id}:${item.targetKind}:${item.targetId ?? ''}:${open ? 'open' : 'closed'}`;
-  const [loaded, setLoaded] = useState<{
-    key: string;
-    snapshot: ApprovalTargetSnapshot;
-    members: Record<string, string>;
-    currentEvidence: PreviewEvidence[];
-  } | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    const objectIds = Array.isArray(item.proposedPayload.objectIds)
-      ? item.proposedPayload.objectIds.filter((value): value is string => typeof value === 'string')
-      : undefined;
-    void getApprovalTargetSnapshotAction({
-      targetKind: item.targetKind,
-      targetId: item.targetId,
-      objectIds,
-    }).then((result) => {
-      if (cancelled) return;
-      setLoaded({
-        key: requestKey,
-        snapshot: result.snapshot ?? { kind: 'none' },
-        members: result.members ?? {},
-        currentEvidence: result.currentEvidence ?? [],
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [item.id, item.proposedPayload.objectIds, item.targetId, item.targetKind, open, requestKey]);
-
-  const snapshot = loaded?.key === requestKey ? loaded.snapshot : null;
-  const members = loaded?.key === requestKey ? loaded.members : {};
-  const loadingSnapshot = open && loaded?.key !== requestKey;
+  const existingId = existingRecordId(item);
+  const targetId = existingId ?? item.targetId;
+  const operation = existingId ? 'update' : item.operation;
+  const { snapshot, members, loadingSnapshot, currentEvidence } = useTargetSnapshot(
+    item,
+    targetId,
+    open,
+  );
 
   const region = useRegionalFormat();
   const { fields, timestamps } = buildApprovalPreviewFields({
-    operation: item.operation,
+    operation,
     targetKind: item.targetKind,
     title: item.title,
     proposedPayload: item.proposedPayload,
@@ -157,6 +196,7 @@ export function ApprovalPreviewDialog({
       acceptDisabled={acceptDisabled}
       presentation={presentation}
       onAccept={onAccept}
+      onUpdateExisting={onUpdateExisting}
       onUndo={onUndo}
       onReject={onReject}
     />
@@ -164,6 +204,15 @@ export function ApprovalPreviewDialog({
   const content = (
     <>
       <div className="space-y-3">
+        <ProposalResolution
+          item={item}
+          attention={attention}
+          members={members}
+          disabled={loadingSnapshot || pending || busy}
+          versions={versions}
+          onChooseVersion={onChooseVersion}
+          onMemberChosen={onMemberChosen}
+        />
         {acceptDisabled ? <StaleEvidence key={item.id} itemId={item.id} /> : null}
         <RejectionReason
           metadata={item.metadata}
@@ -185,12 +234,12 @@ export function ApprovalPreviewDialog({
           item={item.description?.trim() === reason?.trim() ? { ...item, description: null } : item}
           timezone={timezone}
           evidence={evidence}
-          currentEvidence={loaded?.key === requestKey ? loaded.currentEvidence : []}
+          currentEvidence={currentEvidence}
         />
       </div>
     </>
   );
-  const description = `${actionLabel} · ${item.operation === 'create' ? 'Proposed record' : 'Current record with highlighted changes'}`;
+  const description = `${actionLabel} · ${operation === 'create' ? 'Proposed record' : 'Current record with highlighted changes'}`;
   const restoreFocus = (event: Event) => {
     if (returnFocusTo?.isConnected) {
       event.preventDefault();
@@ -238,6 +287,54 @@ export function ApprovalPreviewDialog({
   );
 }
 
+/** What the proposal is waiting for, with the control that settles it. */
+function ProposalResolution({
+  item,
+  attention,
+  members,
+  disabled,
+  versions,
+  onChooseVersion,
+  onMemberChosen,
+}: Pick<
+  ComponentProps<typeof ApprovalPreviewDialog>,
+  'item' | 'attention' | 'versions' | 'onChooseVersion' | 'onMemberChosen'
+> & { members: Record<string, string>; disabled: boolean }) {
+  const region = useRegionalFormat();
+  const existingId = existingRecordId(item);
+  const person = unmatchedPerson(item);
+  return (
+    <>
+      {attention ? (
+        <p className={cn('text-sm leading-6', attention.system ? 'text-danger' : 'text-fg')}>
+          {displayText(attention.text, region)}
+        </p>
+      ) : null}
+      {existingId ? (
+        <Link
+          href={`/app/objects/${existingId}`}
+          className="block text-sm text-signal hover:underline"
+        >
+          Open the existing task
+        </Link>
+      ) : null}
+      {person ? (
+        <ProposalMemberPicker
+          key={`${item.id}:${person.field}`}
+          itemId={item.id}
+          field={person.field}
+          members={members}
+          disabled={disabled}
+          onChosen={onMemberChosen}
+        />
+      ) : null}
+      {versions ? (
+        <ProposalVersionChooser activeId={item.id} versions={versions} onChoose={onChooseVersion} />
+      ) : null}
+    </>
+  );
+}
+
 function AutomaticApprovalAttribution({
   item,
 }: Pick<ComponentProps<typeof ApprovalPreviewDialog>, 'item'>) {
@@ -262,6 +359,29 @@ function AutomaticApprovalAttribution({
   );
 }
 
+function AcceptProposal({
+  variant,
+  disabled,
+  onAccept,
+  onUpdateExisting,
+}: Pick<ComponentProps<typeof ApprovalPreviewDialog>, 'onAccept' | 'onUpdateExisting'> & {
+  variant: 'ghost' | 'default';
+  disabled: boolean;
+}) {
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={variant}
+      disabled={disabled}
+      onClick={onUpdateExisting ?? onAccept}
+    >
+      <Check className="size-4" />
+      {onUpdateExisting ? 'Update existing task' : 'Accept'}
+    </Button>
+  );
+}
+
 function PreviewDecisionActions({
   item,
   mergeHref,
@@ -270,6 +390,7 @@ function PreviewDecisionActions({
   acceptDisabled,
   presentation,
   onAccept,
+  onUpdateExisting,
   onUndo,
   onReject,
 }: Pick<
@@ -281,6 +402,7 @@ function PreviewDecisionActions({
   | 'acceptDisabled'
   | 'presentation'
   | 'onAccept'
+  | 'onUpdateExisting'
   | 'onUndo'
   | 'onReject'
 >) {
@@ -295,16 +417,12 @@ function PreviewDecisionActions({
         </Button>
       ) : (
         <>
-          <Button
-            type="button"
-            size="sm"
+          <AcceptProposal
             variant={presentation === 'dialog' ? 'ghost' : 'default'}
             disabled={pending || busy || acceptDisabled}
-            onClick={onAccept}
-          >
-            <Check className="size-4" />
-            Accept
-          </Button>
+            onAccept={onAccept}
+            onUpdateExisting={onUpdateExisting}
+          />
           <SuggestionChangeDialog
             itemId={item.id}
             title={displayText(item.title)}
