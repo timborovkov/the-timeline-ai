@@ -212,7 +212,9 @@ function parseMarkdownBlocks(text: string): MarkdownBlock[] {
     }
 
     const start = index;
-    const paragraph: string[] = [];
+    // The first line is always taken: a streamed "## " matches no block above yet.
+    const paragraph = [line];
+    index += 1;
     while (
       index < lines.length &&
       (lines[index] ?? '').trim().length > 0 &&

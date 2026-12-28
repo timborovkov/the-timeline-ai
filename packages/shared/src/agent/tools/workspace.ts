@@ -234,7 +234,7 @@ export const workspaceTools = [
     'Restore an archived object. Resolve it with search_objects archived=true and get_object first.',
     z.object({ entityId: id, expectedUpdatedAt: revision, reason }),
     async ({ scope }, input) => {
-      const current = await scope.objects.getObject(input.entityId);
+      const current = await scope.objects.getObjectRecord(input.entityId);
       if (!current?.archivedAt) throw new Error('Archived object not found');
       const restored = await scope.objects.unarchiveObject(
         input.entityId,

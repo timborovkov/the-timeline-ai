@@ -626,6 +626,9 @@ describe('askAgent', () => {
     expect(settled.rows).toHaveLength(1);
     expect(settled.rows[0]?.state).toBe('settled');
     expect(settled.rows[0]?.metadata?.openrouter_usd).toBe(0.25);
+    const { getTeamCapacityUsage } = await import('#src/billing/capacity-usage.js');
+    const usage = await getTeamCapacityUsage({ db: db as never, teamId: TEAM_ID, planId: 'free' });
+    expect(usage.find((row) => row.kind === 'agent_turns')?.used).toBe(0);
   });
 
   it('settles completed tool-round cost when a later model step fails', async () => {

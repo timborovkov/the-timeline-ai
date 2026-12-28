@@ -67,6 +67,7 @@ interface FakeScope {
     searchObjects: ReturnType<typeof vi.fn>;
     listObjects: ReturnType<typeof vi.fn>;
     getObject: ReturnType<typeof vi.fn>;
+    getObjectRecord: ReturnType<typeof vi.fn>;
     findActiveProjectsByNameOrAlias: ReturnType<typeof vi.fn>;
     createObject: ReturnType<typeof vi.fn>;
     updateObject: ReturnType<typeof vi.fn>;
@@ -137,6 +138,7 @@ function makeFakeScope(): FakeScope {
       searchObjects: vi.fn(),
       listObjects: vi.fn(),
       getObject: vi.fn(),
+      getObjectRecord: vi.fn(),
       findActiveProjectsByNameOrAlias: vi.fn().mockResolvedValue([]),
       createObject: vi.fn(),
       updateObject: vi.fn(),
@@ -791,7 +793,7 @@ describe('buildAgentTools — team isolation', () => {
 
   it('execute_object_update requires approval and applies a direct object update', async () => {
     const scope = makeFakeScope();
-    scope.objects.getObject.mockResolvedValue({
+    scope.objects.getObjectRecord.mockResolvedValue({
       id: OBJECT_ID,
       canonicalName: 'Remy Sampleton',
       status: 'active',
@@ -851,7 +853,7 @@ describe('buildAgentTools — team isolation', () => {
 
   it('execute_object_update rejects stale state before mutating', async () => {
     const scope = makeFakeScope();
-    scope.objects.getObject.mockResolvedValue({
+    scope.objects.getObjectRecord.mockResolvedValue({
       id: OBJECT_ID,
       canonicalName: 'Remy Sampleton',
       status: 'blocked',
@@ -891,7 +893,7 @@ describe('buildAgentTools — team isolation', () => {
 
   it('execute_object_archive requires approval and reconciles pending archive suggestions', async () => {
     const scope = makeFakeScope();
-    scope.objects.getObject.mockResolvedValue({
+    scope.objects.getObjectRecord.mockResolvedValue({
       id: OBJECT_ID,
       type: 'company',
       canonicalName: 'Old vendor',
@@ -932,7 +934,7 @@ describe('buildAgentTools — team isolation', () => {
       {},
     );
 
-    expect(scope.objects.getObject).toHaveBeenCalledWith(OBJECT_ID);
+    expect(scope.objects.getObjectRecord).toHaveBeenCalledWith(OBJECT_ID);
     expect(scope.objects.archiveObject).toHaveBeenCalledWith(OBJECT_ID, {
       kind: 'agent',
       userId: scope.userId,
@@ -2856,7 +2858,7 @@ describe('buildAgentTools — team isolation', () => {
 
   it('suggest_object_memory enriches task proposals with project and category previews', async () => {
     const scope = makeFakeScope();
-    scope.objects.getObject.mockResolvedValue(null);
+    scope.objects.getObjectRecord.mockResolvedValue(null);
     scope.suggestions.createOrMergeSuggestionBundle.mockResolvedValue({ id: 'suggestion-1' });
     const classifyTaskCategories = vi.fn((_items: readonly TaskCategoryBatchItem[]) =>
       Promise.resolve([
@@ -2962,7 +2964,7 @@ describe('buildAgentTools — team isolation', () => {
   it('previews only an active project as the task parent and includes its readable name', async () => {
     const scope = makeFakeScope();
     const projectId = '44444444-4444-4444-8444-444444444444';
-    scope.objects.getObject.mockResolvedValue({
+    scope.objects.getObjectRecord.mockResolvedValue({
       id: projectId,
       type: 'project',
       canonicalName: 'Clover website redesign',
@@ -2989,7 +2991,7 @@ describe('buildAgentTools — team isolation', () => {
       taskCategory: 'design',
     });
 
-    scope.objects.getObject.mockResolvedValue({
+    scope.objects.getObjectRecord.mockResolvedValue({
       id: projectId,
       type: 'company',
       canonicalName: 'Clover',
@@ -3002,7 +3004,7 @@ describe('buildAgentTools — team isolation', () => {
 
   it('suggest_task can propose creating a project and categorizes against that context', async () => {
     const scope = makeFakeScope();
-    scope.objects.getObject.mockResolvedValue(null);
+    scope.objects.getObjectRecord.mockResolvedValue(null);
     scope.suggestions.createOrMergeSuggestionBundle.mockResolvedValue({ id: 'suggestion-1' });
     const classifyTaskCategory = vi.fn().mockResolvedValue({
       category: 'design',

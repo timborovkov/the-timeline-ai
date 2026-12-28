@@ -1438,6 +1438,30 @@ describe('POST /api/chat', () => {
     expect(fakes.fakeSetUniqueChatSessionTitle).not.toHaveBeenCalled();
   });
 
+  it('settles and saves the turn while the title is still being generated', async () => {
+    let finishTitle: (value: unknown) => void = () => undefined;
+    fakes.fakeChatStructured.mockReturnValue(
+      new Promise((resolve) => {
+        finishTitle = resolve;
+      }),
+    );
+    await POST(request(validBody({ startNewSession: true })));
+    await capturedOnFinish?.({ text: 'Answer', finishReason: 'stop', usage: {} });
+    await finishUi();
+
+    expect(settleAskAiFromOpenRouterUsd).toHaveBeenCalledTimes(1);
+    expect(capturedSaveChunks).toContainEqual(
+      matchingObject({ data: { status: 'saved', sessionId: SESSION_ID } }),
+    );
+    expect(fakes.fakeSetUniqueChatSessionTitle).not.toHaveBeenCalled();
+    finishTitle({ object: { title: 'Late title' } });
+    await vi.waitFor(() => {
+      expect(fakes.fakeSetUniqueChatSessionTitle).toHaveBeenCalledWith(SESSION_ID, 'Late title', {
+        touchUpdatedAt: false,
+      });
+    });
+  });
+
   it('retries titling an existing persisted session that still has no title', async () => {
     fakes.fakeChatSessionTitleStatus.mockResolvedValue({ exists: true, needsTitle: true });
     fakes.fakeSafeValidateUIMessages.mockResolvedValue({

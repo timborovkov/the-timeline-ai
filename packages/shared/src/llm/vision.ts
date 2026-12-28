@@ -52,8 +52,8 @@ export interface ExtractTextFromMediaInput {
   pageImages?: Buffer[];
   /** Override the configured vision model for this call. */
   model?: string;
-  /** Hard cap on output tokens to bound cost and runtime. Defaults to
-   *  8000 tokens (~6000 words), enough for ~10 pages of dense text. */
+  /** Hard cap on output tokens per model call. Defaults to 8000 tokens (~6000 words),
+   *  about 10 pages of dense text; a longer document continues in further calls. */
   maxOutputTokens?: number;
 }
 
@@ -61,6 +61,8 @@ export interface ExtractTextFromMediaResult {
   text: string;
   suggestedTitle?: string;
   visualDescription?: string;
+  /** Set when the document was still unread after the last call; `text` ends with a note. */
+  truncated?: true;
   model: string;
 }
 
@@ -109,6 +111,15 @@ Rules:
 - Keep SUGGESTED_TITLE under 12 words.
 - Do not paraphrase source text. Transcribe faithfully.`;
 
+const EXTRACT_PROMPT =
+  'Extract readable text, suggest a concise title, and write a neutral visual description. Follow the section format in the system prompt.';
+const CONTINUE_PROMPT =
+  'Your output stopped at its length limit. Continue with the line after the last one above. Do not repeat text or section labels you already wrote, and do not restart the document. Then write any section that is still missing.';
+/** Bounds the cost of one document; at the default budget this is roughly 60 dense pages. */
+const MAX_VISION_CALLS = 6;
+const TRUNCATED_NOTE =
+  '[Text extraction stopped here. The rest of this document has not been read.]';
+
 /**
  * Send a binary document (PDF, image) to a vision model and get back its
  * text content. Use for documents whose body is not directly readable as
@@ -154,91 +165,117 @@ export async function extractTextFromMedia(
             },
           ];
 
-  const result = await wrapAiFailure(
-    { operation: 'llm.extractTextFromMedia', model: modelId },
-    async () => {
-      const model = deps.model ?? buildDefaultModel(modelId, deps.fetch);
-      const maxOutputTokens = input.maxOutputTokens ?? 8000;
-      return withAiMetering(
-        {
-          operationClass: 'vision',
-          model: modelId,
-          stage: 'vision.extract_text',
-          callMaterial: [
-            modelId,
-            mediaType,
-            input.filename ?? '',
-            String(maxOutputTokens),
-            digestAiBytes(input.body),
-            String(pageImages.length),
-            ...pageImages.map((image) => digestAiBytes(image)),
-            SYSTEM_PROMPT,
-          ],
-        },
-        async (budgetEnforced) => {
-          if (budgetEnforced && (modelId !== resolveVisionModelId() || maxOutputTokens > 8000)) {
-            throw new VisionBudgetDeferredError();
-          }
-          const generated = await generateText({
-            model,
-            instructions: SYSTEM_PROMPT,
-            messages: [
-              {
-                role: 'user',
-                content: [
-                  ...mediaParts,
-                  {
-                    type: 'text',
-                    text: 'Extract readable text, suggest a concise title, and write a neutral visual description. Follow the section format in the system prompt.',
-                  },
-                ],
-              },
-            ],
-            maxOutputTokens,
-            ...(budgetEnforced ? { maxRetries: 0, abortSignal: AbortSignal.timeout(300_000) } : {}),
-            providerOptions: withLangSmithProviderOptions(
-              openRouterPrivateProviderOptions(
-                budgetEnforced ? { provider: { max_price: VISION_BUDGET_PRICE_CEILING } } : {},
-              ),
-              {
-                name: 'llm.extractTextFromMedia',
-                model: modelId,
-                processInputs: sanitizeAiSdkInputs,
-                processChildLLMRunInputs: sanitizeAiSdkInputs,
-                metadata: {
-                  operation: 'extract_text_from_media',
-                  media_type: mediaType,
-                  input_bytes: input.body.byteLength,
-                  page_image_count: pageImages.length,
-                  has_filename: Boolean(input.filename),
-                  max_output_tokens: input.maxOutputTokens ?? 8000,
-                },
-              },
-            ),
-          });
-          // Cache a plain string. GenerateTextResult.text is a prototype getter,
-          // so JSON.stringify of the SDK instance drops it and a later billing
-          // retry replays an empty document.
-          return {
-            value: { text: generated.text },
-            finish: openRouterFinishFromAiResult({
-              usage: generated.usage,
-              providerMetadata: generated.finalStep.providerMetadata,
-              totalUsage: generated.usage,
-            }),
-          };
-        },
-      );
-    },
-  );
+  let output = '';
+  let finished = false;
+  for (let call = 0; call < MAX_VISION_CALLS && !finished; call += 1) {
+    const part = await generateMediaText(
+      { ...input, mediaType, mediaParts, modelId, pageImages, previousOutput: output },
+      deps,
+    );
+    // A cut can fall inside a word, so the next call restarts at the last complete line.
+    const lineEnd = part.truncated ? part.text.lastIndexOf('\n') + 1 : 0;
+    const added = lineEnd > 0 ? part.text.slice(0, lineEnd) : part.text;
+    output += added;
+    finished = !part.truncated;
+    if (!added.trim()) break;
+  }
 
-  const parsed = parseVisionSections(result.text);
+  const parsed = parseVisionSections(output);
   return {
-    text: parsed.text,
+    text: finished ? parsed.text : [parsed.text, TRUNCATED_NOTE].filter(Boolean).join('\n\n'),
     ...(parsed.suggestedTitle ? { suggestedTitle: parsed.suggestedTitle } : {}),
     ...(parsed.visualDescription ? { visualDescription: parsed.visualDescription } : {}),
+    ...(finished ? {} : { truncated: true }),
     model: modelId,
   };
+}
+
+/** One metered vision call, either the first or one that continues `previousOutput`. */
+async function generateMediaText(
+  input: ExtractTextFromMediaInput & {
+    mediaParts: FilePart[];
+    modelId: string;
+    pageImages: Buffer[];
+    previousOutput: string;
+  },
+  deps: VisionDeps,
+): Promise<{ text: string; truncated?: boolean }> {
+  const { mediaParts, mediaType, modelId, pageImages, previousOutput } = input;
+  return wrapAiFailure({ operation: 'llm.extractTextFromMedia', model: modelId }, async () => {
+    const model = deps.model ?? buildDefaultModel(modelId, deps.fetch);
+    const maxOutputTokens = input.maxOutputTokens ?? 8000;
+    return withAiMetering(
+      {
+        operationClass: 'vision',
+        model: modelId,
+        stage: 'vision.extract_text',
+        callMaterial: [
+          modelId,
+          mediaType,
+          input.filename ?? '',
+          String(maxOutputTokens),
+          digestAiBytes(input.body),
+          String(pageImages.length),
+          ...pageImages.map((image) => digestAiBytes(image)),
+          SYSTEM_PROMPT,
+          ...(previousOutput ? [CONTINUE_PROMPT, previousOutput] : []),
+        ],
+      },
+      async (budgetEnforced) => {
+        if (budgetEnforced && (modelId !== resolveVisionModelId() || maxOutputTokens > 8000)) {
+          throw new VisionBudgetDeferredError();
+        }
+        const generated = await generateText({
+          model,
+          instructions: SYSTEM_PROMPT,
+          messages: [
+            {
+              role: 'user',
+              content: [...mediaParts, { type: 'text', text: EXTRACT_PROMPT }],
+            },
+            ...(previousOutput
+              ? [
+                  { role: 'assistant' as const, content: previousOutput },
+                  { role: 'user' as const, content: CONTINUE_PROMPT },
+                ]
+              : []),
+          ],
+          maxOutputTokens,
+          ...(budgetEnforced ? { maxRetries: 0, abortSignal: AbortSignal.timeout(300_000) } : {}),
+          providerOptions: withLangSmithProviderOptions(
+            openRouterPrivateProviderOptions(
+              budgetEnforced ? { provider: { max_price: VISION_BUDGET_PRICE_CEILING } } : {},
+            ),
+            {
+              name: 'llm.extractTextFromMedia',
+              model: modelId,
+              processInputs: sanitizeAiSdkInputs,
+              processChildLLMRunInputs: sanitizeAiSdkInputs,
+              metadata: {
+                operation: 'extract_text_from_media',
+                media_type: mediaType,
+                input_bytes: input.body.byteLength,
+                page_image_count: pageImages.length,
+                has_filename: Boolean(input.filename),
+                max_output_tokens: input.maxOutputTokens ?? 8000,
+              },
+            },
+          ),
+        });
+        // Cache a plain string. GenerateTextResult.text is a prototype getter,
+        // so JSON.stringify of the SDK instance drops it and a later billing
+        // retry replays an empty document.
+        return {
+          value: { text: generated.text, truncated: generated.finishReason === 'length' },
+          finish: openRouterFinishFromAiResult({
+            usage: generated.usage,
+            providerMetadata: generated.finalStep.providerMetadata,
+            totalUsage: generated.usage,
+          }),
+        };
+      },
+    );
+  });
 }
 
 export { resolveVisionModelId };

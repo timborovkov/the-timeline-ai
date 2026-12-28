@@ -74,18 +74,22 @@ export async function enrichEvidenceContext(
     : { objectIds: [], truncated: false };
   const ids = new Set([...(input.objectIds ?? []), ...linked.objectIds]);
   // SQL-hydrated fact associations, never vector payload entity IDs or a semantic top match.
-  const details = await Promise.all(
-    eventIds
-      .slice(0, 20)
-      .map((id) => safe('event_identity', () => scope.timeline.getEventWithFacts(id), null)),
-  );
-  for (const detail of details) {
-    for (const entity of detail?.entities ?? []) ids.add(entity.id);
-  }
+  const factEntityIds = eventIds.length
+    ? await safe(
+        'event_identity',
+        () => scope.timeline.listFactEntityIdsForEvents(eventIds.slice(0, 20)),
+        [],
+      )
+    : [];
+  for (const id of factEntityIds) ids.add(id);
   const objects = [];
   let truncated = linked.truncated || ids.size > 5 || eventIds.length > 20;
   for (const id of [...ids].slice(0, 5)) {
-    const current = await safe('current_record', () => scope.objects.getObject(id), null);
+    const current = await safe(
+      'current_record',
+      () => scope.objects.getObjectWithProposals(id),
+      null,
+    );
     if (!current) continue;
     const bundles = await safe(
       'pending_proposals',
@@ -193,7 +197,7 @@ export async function enrichEvidenceContext(
           eventId: item.itemId,
         }),
       })),
-      currentEvidence: [...current.provenance.whyThisExists, ...current.provenance.whatChangedIt]
+      currentEvidence: [...current.whyThisExists, ...current.whatChangedIt]
         .slice(0, 5)
         .map((entry) => ({
           operation: entry.operation,

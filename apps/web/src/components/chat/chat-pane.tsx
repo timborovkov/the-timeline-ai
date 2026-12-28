@@ -17,11 +17,13 @@ import {
   lastAssistantMessageIsCompleteWithApprovalResponses,
   type UIMessage,
 } from 'ai';
-import { Send, X } from 'lucide-react';
+import { Send, Square, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
+  memo,
   Suspense,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -140,12 +142,21 @@ function ChatSurfaceContent({
     onSessionIdChange,
     updateUrlOnSessionCreate,
   });
-  const { history, messages, setMessages, sendMessage, status, error, isStreaming, approveTool } =
-    useSavedChat(sessionId, transport, initialMessages, () => {
-      router.refresh();
-    });
+  const {
+    history,
+    messages,
+    setMessages,
+    sendMessage,
+    regenerate,
+    stop,
+    status,
+    error,
+    isStreaming,
+    approveTool,
+  } = useSavedChat(sessionId, transport, initialMessages, () => {
+    router.refresh();
+  });
 
-  const [input, setInput] = useState(initialPrompt ?? '');
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const handoffPin = initialSessionId === null ? consumedHandoff : null;
@@ -166,13 +177,19 @@ function ChatSurfaceContent({
   });
   const stickToBottomOnNextMessage = useStickTranscriptToBottom(scrollRef, messages, status);
 
-  function submit(text: string) {
+  function submit(text: string): boolean {
     const t = text.trim();
-    if (!t || isStreaming || history.saveBlocked) return;
+    if (!t || isStreaming || history.saveBlocked) return false;
     history.reset();
-    setInput('');
     stickToBottomOnNextMessage();
     void sendMessage({ text: t });
+    return true;
+  }
+
+  function retryAnswer() {
+    history.reset();
+    stickToBottomOnNextMessage();
+    void regenerate();
   }
 
   return (
@@ -200,16 +217,25 @@ function ChatSurfaceContent({
         scrollRef={scrollRef}
         teamName={teamName}
       />
-      <ChatError error={error} />
+      {isStreaming ? null : (
+        <MissingAnswer
+          error={error}
+          onRetry={
+            !history.saveBlocked && canRetryAnswer(messages.at(-1), error) ? retryAnswer : null
+          }
+        />
+      )}
       <ChatSessionControls
         sessionId={sessionId}
         messages={messages}
         isStreaming={isStreaming}
         history={history}
-        input={input}
-        setInput={setInput}
+        initialPrompt={initialPrompt}
         setMessages={setMessages}
         onSubmit={submit}
+        onStop={() => {
+          void stop();
+        }}
         pinned={Boolean(visiblePinnedEntity)}
       />
     </div>
@@ -300,20 +326,20 @@ function ChatSessionControls({
   messages,
   isStreaming,
   history,
-  input,
-  setInput,
+  initialPrompt,
   setMessages,
   onSubmit,
+  onStop,
   pinned,
 }: {
   sessionId: string | null;
   messages: UIMessage[];
   isStreaming: boolean;
   history: ReturnType<typeof useChatHistorySave>;
-  input: string;
-  setInput: (value: string) => void;
+  initialPrompt: string | null;
   setMessages: (update: (messages: UIMessage[]) => UIMessage[]) => void;
-  onSubmit: (text: string) => void;
+  onSubmit: (text: string) => boolean;
+  onStop: () => void;
   pinned: boolean;
 }) {
   return (
@@ -331,10 +357,11 @@ function ChatSessionControls({
       />
       <div className="flex shrink-0 flex-col gap-1">
         <ChatComposer
-          input={input}
-          isStreaming={isStreaming || history.saveBlocked}
-          onChange={setInput}
+          initialPrompt={initialPrompt}
+          isStreaming={isStreaming}
+          saveBlocked={history.saveBlocked}
           onSubmit={onSubmit}
+          onStop={onStop}
         />
         {sessionId && !isStreaming && messages.length > 0 && (
           <div className="flex items-center justify-end gap-3">
@@ -411,7 +438,16 @@ function useSavedChat(
   refresh: () => void,
 ) {
   const history = useChatHistorySave(sessionId, refresh);
-  const { messages, setMessages, sendMessage, status, error, addToolApprovalResponse } = useChat({
+  const {
+    messages,
+    setMessages,
+    sendMessage,
+    regenerate,
+    stop,
+    status,
+    error,
+    addToolApprovalResponse,
+  } = useChat({
     transport,
     messages: initialMessages,
     onData: history.onData,
@@ -432,17 +468,25 @@ function useSavedChat(
   });
 
   const isStreaming = status === 'streaming' || status === 'submitted';
+  const approvalsBlocked = history.saveBlocked || isStreaming;
+  // Stable between turns, so finished messages skip rendering while an answer streams.
+  const approveTool = useCallback(
+    (approval: Parameters<typeof addToolApprovalResponse>[0]) => {
+      if (!approvalsBlocked) void addToolApprovalResponse(approval);
+    },
+    [addToolApprovalResponse, approvalsBlocked],
+  );
   return {
     history,
     messages,
     setMessages,
     sendMessage,
+    regenerate,
+    stop,
     status,
     error,
     isStreaming,
-    approveTool: (approval: Parameters<typeof addToolApprovalResponse>[0]) => {
-      if (!history.saveBlocked && !isStreaming) void addToolApprovalResponse(approval);
-    },
+    approveTool,
   };
 }
 
@@ -914,7 +958,8 @@ function MessageList({
   );
 }
 
-function ChatMessage({
+/** Memoized: an answer streams by replacing only its own message. */
+const ChatMessage = memo(function ChatMessage({
   message,
   isActive,
   canApprove,
@@ -960,7 +1005,7 @@ function ChatMessage({
       </div>
     </li>
   );
-}
+});
 
 function AnswerEvidence({ metadata }: { metadata: unknown }) {
   const region = useRegionalFormat();
@@ -1069,29 +1114,61 @@ function ChatSaveNotice({
   );
 }
 
-function ChatError({ error }: { error: Error | undefined }) {
-  if (!error) return null;
+/** Asking again would drop an assistant turn's approval decisions, so those are never replayed. */
+function canRetryAnswer(last: UIMessage | undefined, error: Error | undefined): boolean {
+  if (last?.role === 'user') return true;
+  return Boolean(
+    error && last && !last.parts.some((part) => isToolUIPart(part) && part.approval !== undefined),
+  );
+}
+
+function MissingAnswer({
+  error,
+  onRetry,
+}: {
+  error: Error | undefined;
+  onRetry: (() => void) | null;
+}) {
+  if (!error && !onRetry) return null;
   return (
-    <div role="alert" className="min-w-0 shrink-0">
-      <p className="notice-badge">{error.message || 'Unable to answer right now.'}</p>
-      <p className="mt-1 text-xs text-fg-muted">
-        Check your connection and send your question again. Timeline history is still available.
-      </p>
+    <div className="min-w-0 shrink-0">
+      {error ? (
+        <div role="alert">
+          <p className="notice-badge">{error.message || 'Unable to answer right now.'}</p>
+          <p className="mt-1 text-xs text-fg-muted">
+            Your question is still in the conversation. Timeline history is still available.
+          </p>
+        </div>
+      ) : (
+        <p className="text-xs text-fg-muted">Your last question has no answer.</p>
+      )}
+      {onRetry ? (
+        <button type="button" className="min-h-9 text-sm underline" onClick={onRetry}>
+          Try again
+        </button>
+      ) : null}
     </div>
   );
 }
 
+/** Owns the draft, so typing never renders the transcript. */
 function ChatComposer({
-  input,
+  initialPrompt,
   isStreaming,
-  onChange,
+  saveBlocked,
   onSubmit,
+  onStop,
 }: {
-  input: string;
+  initialPrompt: string | null;
   isStreaming: boolean;
-  onChange: (value: string) => void;
-  onSubmit: (text: string) => void;
+  saveBlocked: boolean;
+  onSubmit: (text: string) => boolean;
+  onStop: () => void;
 }) {
+  const [input, setInput] = useState(initialPrompt ?? '');
+  function submit() {
+    if (onSubmit(input)) setInput('');
+  }
   return (
     <div className="shrink-0">
       <div className="relative rounded-sm border border-border bg-surface focus-within:border-border-strong focus-within:ring-2 focus-within:ring-signal/40 focus-within:ring-offset-2 focus-within:ring-offset-bg">
@@ -1109,7 +1186,7 @@ function ChatComposer({
           maxLength={4000}
           value={input}
           onChange={(e) => {
-            onChange(e.target.value);
+            setInput(e.target.value);
           }}
           onKeyDown={(event) => {
             if (
@@ -1123,22 +1200,28 @@ function ChatComposer({
               return;
             }
             event.preventDefault();
-            onSubmit(input);
+            submit();
           }}
           placeholder="Ask the timeline…"
-          disabled={isStreaming}
+          disabled={saveBlocked}
           className="block min-h-10 max-h-[min(10rem,35dvh)] w-full resize-none overflow-y-auto rounded-sm bg-transparent py-2 pr-12 pl-3 text-base leading-6 [field-sizing:content] focus:outline-none sm:text-sm"
         />
         <button
           type="button"
-          onClick={() => {
-            onSubmit(input);
+          onClick={(event) => {
+            if (!isStreaming) submit();
+            // The second click of a double-click on Send must not stop the new answer.
+            else if (event.detail < 2) onStop();
           }}
-          disabled={isStreaming || !input.trim()}
-          aria-label="Send"
+          disabled={!isStreaming && (saveBlocked || !input.trim())}
+          aria-label={isStreaming ? 'Stop' : 'Send'}
           className="absolute right-1 bottom-1 grid size-8 place-items-center rounded-sm bg-signal text-signal-fg transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:opacity-30"
         >
-          <Send aria-hidden="true" className="size-4" />
+          {isStreaming ? (
+            <Square aria-hidden="true" className="size-3.5 fill-current" />
+          ) : (
+            <Send aria-hidden="true" className="size-4" />
+          )}
         </button>
       </div>
     </div>

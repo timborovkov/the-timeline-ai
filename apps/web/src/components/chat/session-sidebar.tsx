@@ -157,9 +157,10 @@ function useChatSessionPages(initialSessions: SessionEntry[], nextCursor: string
   function loadMore(): void {
     if (!cursor || loading) return;
     startLoading(async () => {
-      const page = await loadChatSessionsPageAction({ cursor });
-      if (page.error) {
-        setError(page.error);
+      // A lost connection rejects, which would replace the whole page with its error screen.
+      const page = await loadChatSessionsPageAction({ cursor }).catch(() => null);
+      if (!page || page.error) {
+        setError('Couldn’t load more chats');
         return;
       }
       setError(null);

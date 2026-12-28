@@ -97,6 +97,7 @@ export interface DocumentExtractIO {
     text: string;
     suggestedTitle?: string;
     visualDescription?: string;
+    truncated?: true;
     model: string;
   }>;
   /**
@@ -1020,6 +1021,12 @@ async function extractViaVision(
 ): Promise<RouteResult> {
   io.requireEnv();
   const result = await io.extractFromMedia(input);
+  if (result.truncated) {
+    log.warn(
+      { mediaType: input.mediaType, byteSize: input.body.byteLength },
+      'vision extraction stopped before the end of the document',
+    );
+  }
   return mediaRepresentations(result, true);
 }
 

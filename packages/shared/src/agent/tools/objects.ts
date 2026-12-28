@@ -531,7 +531,7 @@ export const objectsTools = [
     inputSchema: executeObjectUpdateInput,
     groups: ['actions'],
     run: async ({ scope }, input) => {
-      const current = await scope.objects.getObject(input.entityId);
+      const current = await scope.objects.getObjectRecord(input.entityId);
       if (!current) return { ok: false, error: 'not_found' };
       const currentValue = currentObjectValue(current, input.field);
       const normalizedExpected = objects.normalizeObjectPatchValue(
@@ -585,7 +585,7 @@ export const objectsTools = [
     inputSchema: executeObjectArchiveInput,
     groups: ['actions'],
     run: async ({ scope, options }, input) => {
-      const current = await scope.objects.getObject(input.entityId);
+      const current = await scope.objects.getObjectRecord(input.entityId);
       if (!current) return { ok: false, error: 'not_found' };
       const archived = await scope.objects.archiveObject(input.entityId, {
         kind: 'agent',
