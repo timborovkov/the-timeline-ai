@@ -66,24 +66,14 @@ await vi.mock(
 
 const { BillingAdmissionError } = await import('@timeline/shared/billing');
 const { isTerminalJobAttempt } = await import('#src/monitoring.js');
-const {
-  COSTLY_WORKER_BUSY_DELAY_COUNT_KEY,
-  COSTLY_WORKER_BUSY_MAX_DELAYS,
-  COSTLY_WORKER_BUSY_RETRY_MS,
-  clearBusyDelayCount,
-  deferForCostlyWorkerBusy,
-  deferJob,
-  retryAtFromError,
-  startQueueWorker,
-  withWorkerAiBilling,
-} = await import('#src/job-runner.js');
+const { deferJob, retryAtFromError, startQueueWorker, withWorkerAiBilling } =
+  await import('#src/job-runner.js');
 
 const TEAM_ID = '11111111-2222-4333-8444-555555555555';
 const db = {} as never;
 
 function delayableJob(overrides: Record<string, unknown> = {}) {
   const moves: { at: number; token: string | undefined }[] = [];
-  const updates: unknown[] = [];
   const data =
     overrides.data && typeof overrides.data === 'object'
       ? { ...(overrides.data as Record<string, unknown>) }
@@ -91,21 +81,14 @@ function delayableJob(overrides: Record<string, unknown> = {}) {
   const { data: _ignored, ...rest } = overrides;
   return {
     moves,
-    updates,
     job: {
       id: 'job-1',
       data,
       attemptsMade: 1,
+      attemptsStarted: 1,
       opts: { attempts: 3 },
       moveToDelayed(at: number, token?: string) {
         moves.push({ at, token });
-        return Promise.resolve();
-      },
-      updateData(next: unknown) {
-        updates.push(next);
-        if (next && typeof next === 'object' && !Array.isArray(next)) {
-          Object.assign(data, next);
-        }
         return Promise.resolve();
       },
       ...rest,
@@ -146,7 +129,7 @@ describe('withWorkerAiBilling', () => {
         { delayJob },
       ),
     ).rejects.toBeInstanceOf(DelayedError);
-    expect(delayJob).toHaveBeenCalledWith(COSTLY_WORKER_BUSY_RETRY_MS);
+    expect(delayJob).toHaveBeenCalledTimes(1);
   });
 
   it('rethrows costly_worker_busy when no delay hook is provided', async () => {
@@ -191,44 +174,6 @@ describe('withWorkerAiBilling', () => {
   it('runs global ticks without a billing context', async () => {
     expect(await withWorkerAiBilling(db, '__all__', 'embedding', () => Promise.resolve(1))).toBe(1);
     expect(fakes.runWorkerBilling).not.toHaveBeenCalled();
-  });
-});
-
-describe('deferForCostlyWorkerBusy', () => {
-  it('defers without consuming attempts and records consecutive busy delays', async () => {
-    const { job, moves, updates } = delayableJob();
-    const before = Date.now();
-    await expect(deferForCostlyWorkerBusy(job, 'lock')).rejects.toBeInstanceOf(DelayedError);
-    expect(moves).toHaveLength(1);
-    expect(moves[0]?.token).toBe('lock');
-    expect(moves[0]?.at).toBeGreaterThanOrEqual(before + COSTLY_WORKER_BUSY_RETRY_MS);
-    expect(updates).toEqual([{ teamId: TEAM_ID, [COSTLY_WORKER_BUSY_DELAY_COUNT_KEY]: 1 }]);
-    expect(fakes.captureWorkerJobFailure).not.toHaveBeenCalled();
-  });
-
-  it('fails closed after the busy deferral bound and clears the count for a manual retry', async () => {
-    const { job, moves } = delayableJob({
-      data: {
-        teamId: TEAM_ID,
-        [COSTLY_WORKER_BUSY_DELAY_COUNT_KEY]: COSTLY_WORKER_BUSY_MAX_DELAYS,
-      },
-    });
-    await expect(deferForCostlyWorkerBusy(job, 'lock')).rejects.toMatchObject({
-      name: 'UnrecoverableError',
-      message: 'Billing admission failed: costly_worker_busy',
-    });
-    expect(moves).toHaveLength(0);
-    expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(0);
-    await expect(deferForCostlyWorkerBusy(job, 'lock')).rejects.toBeInstanceOf(DelayedError);
-    expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(1);
-  });
-
-  it('clearBusyDelayCount drops a recorded streak', async () => {
-    const { job } = delayableJob({
-      data: { teamId: TEAM_ID, [COSTLY_WORKER_BUSY_DELAY_COUNT_KEY]: 4 },
-    });
-    await clearBusyDelayCount(job);
-    expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(0);
   });
 });
 
@@ -323,62 +268,26 @@ describe('startQueueWorker', () => {
     const { job, moves } = delayableJob();
     await expect(registered(0).processor(job, 'lock')).rejects.toBeInstanceOf(DelayedError);
     expect(moves).toHaveLength(1);
-    expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(1);
     expect(fakes.captureWorkerJobFailure).not.toHaveBeenCalled();
   });
 
-  it('reports costly_worker_busy only after the deferral bound is exhausted', async () => {
-    fakes.runWorkerBilling.mockImplementationOnce(() => {
-      throw new BillingAdmissionError('costly_worker_busy');
-    });
+  it('keeps waiting for a costly-worker slot however long it takes, and reports a stuck one', async () => {
     startQueueWorker({
       queue: 'embed',
       db,
       billing: { operationClass: 'embedding', teamId: (data: { teamId: string }) => data.teamId },
       process: () => Promise.resolve('done'),
     });
-    const { job, moves } = delayableJob({
-      data: {
-        teamId: TEAM_ID,
-        [COSTLY_WORKER_BUSY_DELAY_COUNT_KEY]: COSTLY_WORKER_BUSY_MAX_DELAYS,
-      },
-    });
-    await expect(registered(0).processor(job, 'lock')).rejects.toBeInstanceOf(UnrecoverableError);
-    expect(moves).toHaveLength(0);
-    expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(0);
-    failedHandler()(job, new UnrecoverableError('Billing admission failed: costly_worker_busy'));
-    expect(fakes.captureWorkerJobFailure).toHaveBeenCalledTimes(1);
-  });
-
-  it('clears consecutive busy delays after admission succeeds', async () => {
-    startQueueWorker({
-      queue: 'embed',
-      db,
-      billing: { operationClass: 'embedding', teamId: (data: { teamId: string }) => data.teamId },
-      process: () => Promise.resolve('done'),
-    });
-    const { job } = delayableJob({
-      data: { teamId: TEAM_ID, [COSTLY_WORKER_BUSY_DELAY_COUNT_KEY]: 7 },
-    });
-    expect(await registered(0).processor(job)).toBe('done');
-    expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(0);
-  });
-
-  it('clears consecutive busy delays on a non-busy billing refusal', async () => {
-    fakes.runWorkerBilling.mockImplementationOnce(() => {
-      throw new BillingAdmissionError('usage_limit_reached');
-    });
-    startQueueWorker({
-      queue: 'embed',
-      db,
-      billing: { operationClass: 'embedding', teamId: (data: { teamId: string }) => data.teamId },
-      process: () => Promise.resolve('done'),
-    });
-    const { job } = delayableJob({
-      data: { teamId: TEAM_ID, [COSTLY_WORKER_BUSY_DELAY_COUNT_KEY]: 3 },
-    });
-    await expect(registered(0).processor(job)).rejects.toBeInstanceOf(UnrecoverableError);
-    expect(Reflect.get(job.data, COSTLY_WORKER_BUSY_DELAY_COUNT_KEY)).toBe(0);
+    for (const attemptsStarted of [21, 100]) {
+      fakes.runWorkerBilling.mockImplementationOnce(() => {
+        throw new BillingAdmissionError('costly_worker_busy');
+      });
+      const { job, moves } = delayableJob({ attemptsStarted });
+      const before = Date.now();
+      await expect(registered(0).processor(job, 'lock')).rejects.toBeInstanceOf(DelayedError);
+      expect(moves[0]?.at).toBeGreaterThanOrEqual(before + 2 * 60_000);
+      expect(fakes.captureWorkerException).toHaveBeenCalledTimes(attemptsStarted === 100 ? 1 : 0);
+    }
   });
 
   it('keeps work refused for spent usage queued, and later jobs wait without asking billing', async () => {

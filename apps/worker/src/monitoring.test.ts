@@ -38,6 +38,10 @@ interface WorkerBreadcrumb {
 }
 
 interface WorkerSentryInitOptions {
+  tracesSampler?: (context: {
+    attributes: Record<string, unknown>;
+    inheritOrSampleWith: (rate: number) => number;
+  }) => number;
   beforeSend?: (event: WorkerBeforeSendEvent) => WorkerBeforeSendEvent;
   beforeSendSpan?: (span: { name?: string; attributes?: Record<string, unknown> }) => {
     name?: string;
@@ -95,7 +99,10 @@ describe('worker Sentry monitoring', () => {
     expect(init).toHaveBeenLastCalledWith(expect.objectContaining({ tracesSampleRate: 0 }));
     process.env.SENTRY_TRACES_SAMPLE_RATE = '0.1';
     monitoring.initWorkerSentry();
-    expect(init).toHaveBeenLastCalledWith(expect.objectContaining({ tracesSampleRate: 0.1 }));
+    const options = init.mock.calls.at(-1)?.[0] as WorkerSentryInitOptions | undefined;
+    expect(options?.tracesSampler?.({ attributes: {}, inheritOrSampleWith: (rate) => rate })).toBe(
+      0.1,
+    );
   });
 
   it('captures and flushes when configured', async () => {

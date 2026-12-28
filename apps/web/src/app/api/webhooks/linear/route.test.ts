@@ -70,6 +70,7 @@ await vi.mock(
       getProvider: () => ({ handleWebhook: fakes.handleWebhook }),
       writeIntegrationEvents: fakes.writeIntegrationEvents,
       recordWebhookDeliveryTargets: fakes.recordWebhookDeliveryTargets,
+      webhookDeliveryRecorded: () => Promise.resolve(false),
     };
   },
   () => import('@timeline/shared/integrations'),
@@ -77,6 +78,8 @@ await vi.mock(
 
 const { createHmac } = await import('node:crypto');
 const { resetEnvForTests } = await import('@timeline/shared/env');
+const checkRateLimitMock = (await import('@timeline/shared/rate-limit'))
+  .checkRateLimit as unknown as ReturnType<typeof vi.fn>;
 
 const { POST } = await import('./route.js');
 
@@ -187,7 +190,21 @@ describe('POST /api/webhooks/linear', () => {
     expect(fakes.enqueueWebhookDeliveryJob).toHaveBeenCalledWith({ deliveryId: 'delivery-row-1' });
   });
 
-  it('keeps persisted webhook deliveries when Redis queue acquisition fails', async () => {
+  it('routes a project shared by several teams when any of them is selected', async () => {
+    const project = (teamIds: string[]) =>
+      POST(signedRequest({ organizationId: 'org-1', type: 'Project', data: { teamIds } }));
+
+    expect((await project(['team-linear-9'])).status).toBe(200);
+    expect(fakes.recordWebhookDeliveryTargets).not.toHaveBeenCalled();
+
+    expect((await project(['team-linear-9', 'team-linear-1'])).status).toBe(200);
+    expect(fakes.recordWebhookDeliveryTargets).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventType: 'Project', externalResourceId: 'team-linear-1' }),
+    );
+  });
+
+  it('asks for redelivery of a persisted delivery when the queue is unavailable', async () => {
     fakes.requireRedisQueue.mockRejectedValue(new Error('redis down'));
 
     const response = await POST(
@@ -198,13 +215,25 @@ describe('POST /api/webhooks/linear', () => {
       }),
     );
 
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ ok: true });
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ ok: false, reason: 'enqueue_failed' });
     expect(fakes.handleWebhook).not.toHaveBeenCalled();
     expect(fakes.writeIntegrationEvents).not.toHaveBeenCalled();
     expect(fakes.recordWebhookDeliveryTargets).toHaveBeenCalled();
     expect(fakes.enqueueIntegrationSyncJob).not.toHaveBeenCalled();
     expect(fakes.enqueueWebhookDeliveryJob).not.toHaveBeenCalled();
+  });
+
+  it('asks for redelivery once the tenant spends its quota', async () => {
+    checkRateLimitMock.mockResolvedValueOnce({ ok: false, retryAfterMs: 2_500 });
+
+    const response = await POST(
+      signedRequest({ organizationId: 'org-1', type: 'Issue', data: { teamId: 'team-linear-1' } }),
+    );
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('3');
+    expect(fakes.recordWebhookDeliveryTargets).not.toHaveBeenCalled();
   });
 
   it('asks the provider to retry when delivery persistence fails', async () => {

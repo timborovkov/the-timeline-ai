@@ -30,8 +30,9 @@ export const RATE_LIMITS = {
   /** Telegram /ask: 10/min per tg_user_id. Tighter than the webhook bucket
    *  because each /ask invokes the agent (OpenRouter spend). */
   telegramAsk: { capacity: 10, refillPerSec: 10 / 60 },
-  /** Slack Events API: 300/min per source IP before signature verification. */
-  slackWebhookIp: { capacity: 300, refillPerSec: 300 / 60 },
+  /** Slack requests: 6000/min per source IP before signature verification. Wide
+   *  because Slack sends every workspace's requests from shared IPs. */
+  slackWebhookIp: { capacity: 6000, refillPerSec: 6000 / 60 },
   /** Slack Events API: 120/min per Slack user/team after signature verification. */
   slackWebhookActor: { capacity: 120, refillPerSec: 120 / 60 },
   /** Slack /ask slash command: 10/min per Slack user because it invokes the agent. */
@@ -42,19 +43,12 @@ export const RATE_LIMITS = {
    *  utterance groups; the cap is high to avoid clipping legitimate meetings
    *  but low enough to choke a replay storm. */
   recallTranscript: { capacity: 600, refillPerSec: 600 / 60 },
-  /** Pre-lookup gate on the transcript webhook: 200/min per source IP.
-   *  Sits in front of the meeting lookup so an attacker rotating random
-   *  botIds can't burn DB capacity. Lower than the per-bot bucket because
-   *  Recall delivers from a small IP pool; the per-bot bucket handles
-   *  per-meeting burst. */
-  recallTranscriptIp: { capacity: 200, refillPerSec: 200 / 60 },
-  /** Phase 11 integration webhooks (Linear, Google Drive):
-   *  300/min per source IP. Sits in front of the HMAC verify + DB lookup
-   *  so a bogus-payload flood can't burn the worker's DB capacity. The
-   *  cap is high enough to handle real bursts (a noisy monorepo can emit
-   *  dozens of push events per minute) but low enough to choke a
-   *  replay/forgery storm. */
+  /** Integration webhooks: 300/min per verified tenant (repository, board,
+   *  organization or integration), so one noisy tenant cannot starve another. */
   integrationWebhook: { capacity: 300, refillPerSec: 300 / 60 },
+  /** Integration webhooks: 6000/min per source IP before the signature check.
+   *  Wide because a provider sends every tenant's hooks from shared IPs. */
+  integrationWebhookIp: { capacity: 6000, refillPerSec: 6000 / 60 },
   /** Timeline-as-MCP-server endpoint: 600/min per source IP. */
   mcpServer: { capacity: 600, refillPerSec: 600 / 60 },
   /** Paid Timeline-agent turns through MCP: 10/min per outbound key. */

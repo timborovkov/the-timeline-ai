@@ -773,7 +773,7 @@ async function proposeGithubTaskUpdates(input: {
 async function completedGithubTaskPayload(
   db: Db,
   teamId: string,
-  scope: { objects: Pick<TeamScope['objects'], 'getObject' | 'listObjects'> },
+  scope: { objects: Pick<TeamScope['objects'], 'getObjectRecord' | 'listObjects'> },
   source: GithubProposalSource,
   assigneeUserId: string | null,
   requireExactProject = false,
@@ -824,7 +824,7 @@ async function completedGithubTaskPayload(
       ),
     )
     .limit(1);
-  const linked = link?.id ? await scope.objects.getObject(link.id) : null;
+  const linked = link?.id ? await scope.objects.getObjectRecord(link.id) : null;
   if (link?.id && (!linked || linked.archivedAt || linked.type !== 'project')) return null;
   const projects = linked
     ? [linked]
@@ -974,7 +974,7 @@ async function proposeCompletedGithubTask(
 export async function verifyCompletedGithubTaskCreate(
   db: Db,
   teamId: string,
-  systemObjects: { objects: Pick<TeamScope['objects'], 'getObject' | 'listObjects'> },
+  systemObjects: { objects: Pick<TeamScope['objects'], 'getObjectRecord' | 'listObjects'> },
   source: { id: string; text: string | null; metadata: unknown },
   payload: Record<string, unknown>,
   externalId: unknown,

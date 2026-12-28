@@ -37,7 +37,7 @@ export async function proposeNotionProjectDate(
     (source) => source.selectionKind === 'notion.page' && source.externalId === notion.page_id,
   );
   if (!selection?.linkedObjectId) return;
-  const project = await scope.objects.getObject(selection.linkedObjectId);
+  const project = await scope.objects.getObjectRecord(selection.linkedObjectId);
   if (project?.type !== 'project' || project.archivedAt) return;
   const dateOnly = notion.launch_date.length === 10;
   const timezone = dateOnly ? (await scope.calendar.getCalendarSettings()).defaultTimezone : null;

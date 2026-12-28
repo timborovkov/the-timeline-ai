@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, it } from 'bun:test';
  *   - Unknown botId → 200 with `no_meeting` (no DB write attempt)
  *   - Happy path inserts chunk + enqueues extract / embed / meeting_chunk
  *   - Duplicate `providerChunkId` → 200 with `duplicate`, no enqueues
- *   - Per-IP rate limit DOES NOT prevent the test (we mock it)
  *
  * Real Zod schema runs; auth, scope (appendMeetingChunk), queue, and
  * rate-limit are mocked.
@@ -299,14 +298,13 @@ describe('POST /api/webhooks/recall/transcript — validation', () => {
 });
 
 describe('POST /api/webhooks/recall/transcript — rate limit', () => {
-  it('returns 200 ip_rate_limited when client IP exceeds the bucket', async () => {
-    fakes.fakeRateLimit.mockResolvedValueOnce({ ok: false, retryAfterMs: 1000 });
+  it('asks Recall to resend an utterance past the per-bot rate', async () => {
+    fakes.fakeRateLimit.mockResolvedValueOnce({ ok: false, retryAfterMs: 1500 });
     const r = await POST(
       makeRequest(transcriptBody({ words: [{ text: 'hi', startSec: 0, endSec: 1 }] })),
     );
-    expect(r.status).toBe(200);
-    const json = (await r.json()) as { reason?: string };
-    expect(json.reason).toBe('ip_rate_limited');
+    expect(r.status).toBe(429);
+    expect(r.headers.get('retry-after')).toBe('2');
     expect(fakes.fakeLookup).not.toHaveBeenCalled();
   });
 });

@@ -44,9 +44,9 @@ import { captureWorkerException } from '#src/monitoring.js';
 const log = childLogger('worker:integration-sync');
 type NativeSyncProvider = integrationsLib.NativeProviderId;
 const HARVESTED_DOCUMENT_SOURCE_SNAPSHOT_VERSION = 'integration-document-source-snapshot-2026-07';
-const PAGINATION_LOCK_RETRY_DELAY_MS = 5_000;
-const MAX_PAGINATION_LOCK_RETRY_ATTEMPTS = 3;
-const PAGINATION_LOCK_DURABLE_RETRY_DELAY_MS = 60_000;
+const BUSY_RETRY_DELAY_MS = 30_000;
+const HEALTH_PAUSE_RETRY_DELAY_MS = 60_000;
+const FAILED_RECOVERY_RETRY_MS = 5 * 60_000;
 
 type TargetedIntegrationSyncJob = Extract<queue.IntegrationSyncJobData, { kind: 'targeted' }>;
 interface ContinuationJob {
@@ -82,71 +82,6 @@ function isRetainedWebhookTarget(
   target: TargetedIntegrationSyncJob | undefined,
 ): target is TargetedIntegrationSyncJob {
   return driveSyncIntentKind(target) !== null || isNotionWebhookTarget(target);
-}
-
-// A GitHub delivery names one surface, so the run holding the lock may be
-// syncing a different one and cannot stand in for this delivery.
-function isGithubSurfaceWebhookTarget(
-  target: TargetedIntegrationSyncJob | undefined,
-): target is TargetedIntegrationSyncJob {
-  return (
-    target?.resourceType === 'github.repo' &&
-    target.reason === 'github_repo_webhook' &&
-    target.surface !== undefined
-  );
-}
-
-async function rescheduleLockBlockedTarget(
-  db: Db,
-  integrationId: string,
-  target: TargetedIntegrationSyncJob | undefined,
-): Promise<void> {
-  const retainedWebhook = isRetainedWebhookTarget(target) || isGithubSurfaceWebhookTarget(target);
-  if (!isProviderPaginationContinuation(target) && !retainedWebhook) return;
-  const attempt = target.continuationAttempt ?? 0;
-  const continuationAttempt = attempt < MAX_PAGINATION_LOCK_RETRY_ATTEMPTS ? attempt + 1 : attempt;
-  const retryDelayMs =
-    attempt < MAX_PAGINATION_LOCK_RETRY_ATTEMPTS
-      ? PAGINATION_LOCK_RETRY_DELAY_MS
-      : PAGINATION_LOCK_DURABLE_RETRY_DELAY_MS;
-  // The current job has already acknowledged its prior outbox handoff.
-  // Persist the next target before asking Redis to delay it; otherwise an
-  // enqueue rejection would strand Drive watch work after BullMQ marks this
-  // lock-miss as a successful skip.
-  await integrationsLib.adminRecordPendingIntegrationSyncContinuations(db, integrationId, [
-    {
-      resourceType: target.resourceType,
-      externalId: target.externalId,
-      ...(target.surface ? { surface: target.surface } : {}),
-      retryAt: new Date(Date.now() + retryDelayMs),
-      continuationAttempt,
-    },
-  ]);
-  const claimed = await integrationsLib.adminClaimPendingIntegrationSyncContinuations(
-    db,
-    integrationId,
-  );
-  await handoffClaimedContinuations(
-    db,
-    claimed.map((claim) => {
-      const job = continuationJob(
-        { id: integrationId, teamId: target.teamId },
-        claim.continuation,
-        claim.continuation.retryAt,
-        claim,
-      );
-      if (retainedWebhook && isMatchingContinuation(target, claim.continuation)) {
-        return {
-          ...job,
-          data: {
-            ...job.data,
-            ...(target.triggeredBy ? { triggeredBy: target.triggeredBy } : {}),
-          },
-        };
-      }
-      return job;
-    }),
-  );
 }
 
 function isMatchingContinuation(
@@ -692,19 +627,21 @@ async function loadFirstProviderBudgetPause(
   return null;
 }
 
+/**
+ * Sync one integration. Returns when the same job must run again because this
+ * call could not do its work, or null when the work is done or safely handed on.
+ */
 export async function runOneIntegration(
   db: Db,
   integrationId: string,
   kind: 'backfill' | 'incremental' | 'targeted',
   target?: TargetedIntegrationSyncJob,
   triggeredBy = 'reconcile',
-): Promise<void> {
-  // Per-integration session-scoped advisory lock. With worker
-  // concurrency=2 + no jobId dedup, the 5-min tick can race with a
-  // webhook-triggered enqueue for the same integration. Both runs would
-  // walk the same cursor and burn provider API quota in parallel.
-  // `pg_try_advisory_lock` returns false instantly if another session
-  // holds the lock; we skip this run and let the in-flight one finish.
+): Promise<Date | null> {
+  // Per-integration session-scoped advisory lock: two runs would walk the same
+  // cursor and burn provider API quota in parallel. A scheduled reconciliation
+  // that finds the lock held is covered by the next tick. Any other job carries
+  // work the running sync may already have read past, so it waits its turn.
   //
   // Session locks live on the connection that acquired them. Drizzle's
   // pooled client picks a different connection per query, so a naive
@@ -720,12 +657,21 @@ export async function runOneIntegration(
     }[];
   const lockedRow = lockRows[0];
   if (!lockedRow?.locked) {
-    log.info({ integrationId, kind }, 'integration sync already running — skipping this tick');
+    log.info({ integrationId, kind }, 'integration sync already running');
     reserved.release();
-    await rescheduleLockBlockedTarget(db, integrationId, target);
-    return;
+    return kind === 'incremental' && triggeredBy === 'reconcile'
+      ? null
+      : new Date(Date.now() + BUSY_RETRY_DELAY_MS);
   }
   const continuationJobs: ContinuationJob[] = [];
+  // Backfills and some targets are handed to the durable outbox when this run
+  // cannot start. Everything else keeps its own job and runs it again later.
+  const rerunUnlessRetained = (at: Date | undefined): Date | null => {
+    const retained = target
+      ? continuationJobs.some((job) => isMatchingContinuation(target, job.data))
+      : kind === 'backfill' || triggeredBy === 'reconcile';
+    return retained ? null : (at ?? new Date(Date.now() + BUSY_RETRY_DELAY_MS));
+  };
   const cursorCheckpoints = new Map<string, integrationsLib.IntegrationSyncCursorCheckpoint>();
   const checkpointContinuations: integrationsLib.SyncContinuation[] = [];
   let integrationForHandoff: Pick<integrationsLib.IntegrationRow, 'id' | 'teamId'> | null = null;
@@ -733,14 +679,14 @@ export async function runOneIntegration(
     const integration = await integrationsLib.adminLoadIntegration(db, integrationId);
     if (!integration) {
       log.warn({ integrationId }, 'integration not found');
-      return;
+      return null;
     }
     // Older deployments may already have queued a sync for a retired integration.
-    if (integration.provider === 'mcp') return;
+    if (integration.provider === 'mcp') return null;
     await assertActivePrincipal(db, integration.teamId, integration.connectedByUserId ?? undefined);
     if (!integration.enabled) {
       log.debug({ integrationId }, 'integration disabled — skipping');
-      return;
+      return null;
     }
     if (integration.healthPausedAt) {
       log.info(
@@ -761,9 +707,9 @@ export async function runOneIntegration(
         integration,
         target,
         continuationJobs,
-        new Date(Date.now() + PAGINATION_LOCK_DURABLE_RETRY_DELAY_MS),
+        new Date(Date.now() + HEALTH_PAUSE_RETRY_DELAY_MS),
       );
-      return;
+      return null;
     }
     integrationForHandoff = integration;
     const missingRequiredScopes = integrationsLib.missingRequiredProviderScopes(
@@ -804,7 +750,7 @@ export async function runOneIntegration(
           category: 'needs_new_owner',
           summary: msg,
         });
-        return;
+        return null;
       }
     }
     const tokens = await integrationsLib.adminDecryptIntegrationTokens(db, integration);
@@ -817,7 +763,7 @@ export async function runOneIntegration(
         kind: 'auth',
         error: msg,
       });
-      return;
+      return null;
     }
     const pause = await integrationsLib.adminLoadIntegrationSyncPause(db, integrationId);
     const providerBudgetPause = await loadFirstProviderBudgetPause(db, integration, tokens);
@@ -868,7 +814,7 @@ export async function runOneIntegration(
         continuationJobs,
         latestRetryAt(pause?.retryAt, providerBudgetPause?.retryAt),
       );
-      return;
+      return rerunUnlessRetained(latestRetryAt(pause?.retryAt, providerBudgetPause?.retryAt));
     }
     if (await integrationsLib.adminHasPendingIntegrationSyncContinuations(db, integrationId)) {
       log.info(
@@ -894,7 +840,7 @@ export async function runOneIntegration(
         continuationJobs,
         latestRetryAt(pause?.retryAt, providerBudgetPause?.retryAt),
       );
-      return;
+      return rerunUnlessRetained(latestRetryAt(pause?.retryAt, providerBudgetPause?.retryAt));
     }
     if (pause) {
       log.info({ integrationId, kind, retryAt: pause.retryAt }, 'integration sync paused');
@@ -921,7 +867,7 @@ export async function runOneIntegration(
         });
       }
       retainPausedWebhookTarget(integration, target, continuationJobs, pause.retryAt);
-      return;
+      return rerunUnlessRetained(pause.retryAt);
     }
     if (providerBudgetPause) {
       log.info(
@@ -969,7 +915,7 @@ export async function runOneIntegration(
         });
       }
       retainPausedWebhookTarget(integration, target, continuationJobs, providerBudgetPause.retryAt);
-      return;
+      return rerunUnlessRetained(providerBudgetPause.retryAt);
     }
     if (integration.provider === 'slack') {
       const readiness = (await integrationsLib.adminLoadCursor(
@@ -983,7 +929,7 @@ export async function runOneIntegration(
           integration.id,
           'Slack setup required: enable message and reaction events, reconnect with required permissions, and send a test message in a selected channel.',
         );
-        return;
+        return null;
       }
     }
     const provider = integrationsLib.getProvider(integration.provider);
@@ -1007,7 +953,7 @@ export async function runOneIntegration(
         },
         { integrationId },
       );
-      return;
+      return null;
     }
 
     // Document harvest is opt-in per provider and requires the integration
@@ -1189,16 +1135,25 @@ export async function runOneIntegration(
     // Completed selections remain quiet while larger selections finish their pages.
     const recovery = (await ctx.loadCursor('sync.recovery')) as {
       completed?: Record<string, string>;
-    };
+    } & FailedRecovery;
     const completed = { ...recovery.completed };
+    // Counted for scheduled runs only, so the tick backs off instead of retrying
+    // a resource that keeps failing every five minutes.
+    const isReconciliation = kind === 'incremental' && triggeredBy === 'reconcile';
+    const saveRecovery = (outcome: 'failed' | 'clean' | 'unchanged') => {
+      const failure =
+        outcome === 'failed' && isReconciliation
+          ? { failures: (recovery.failures ?? 0) + 1, failedAt: new Date().toISOString() }
+          : { failures: recovery.failures, failedAt: recovery.failedAt };
+      return ctx.saveCursor('sync.recovery', {
+        completed,
+        ...(outcome !== 'clean' && failure.failures ? failure : {}),
+      });
+    };
     const resourceKey = (selection: (typeof selections)[number]) =>
       `${selection.kind}:${selection.externalId}`;
     const selectedCount = selections.length;
-    if (
-      kind === 'incremental' &&
-      triggeredBy === 'reconcile' &&
-      provider.syncSelectionPolicy.recovery !== 'all'
-    ) {
+    if (isReconciliation && provider.syncSelectionPolicy.recovery !== 'all') {
       const { reconciliationIntervalMs } = integrationsLib.providerSyncPolicy(integration.provider);
       const dueSelections = selections.filter((selection) => {
         const at = completed[resourceKey(selection)];
@@ -1285,14 +1240,27 @@ export async function runOneIntegration(
             : continuation,
       );
       const isRecovery =
-        (kind === 'incremental' && triggeredBy === 'reconcile') ||
+        isReconciliation ||
         (kind === 'targeted' &&
           target?.triggeredBy !== 'webhook' &&
           target?.surface !== 'backfill_restart');
+      const failed = (selection: (typeof selections)[number]) =>
+        partialFailures.filter(
+          ({ resource }) =>
+            resource === selection.externalId ||
+            resource === resourceKey(selection) ||
+            resource.startsWith(`${selection.externalId}/`),
+        );
+      // Healthy selections stay done while one keeps failing, provided every
+      // failure names its own selection and they do not share a feed.
+      const attributed =
+        partialFailures.length === 0 ||
+        (provider.syncSelectionPolicy.recovery === 'per_resource' &&
+          new Set(selections.flatMap(failed)).size === partialFailures.length);
       if (
         isRecovery &&
-        recordsFeedRecoveryCompletion(integration.provider, kind, target) &&
-        partialFailures.length === 0
+        attributed &&
+        recordsFeedRecoveryCompletion(integration.provider, kind, target)
       ) {
         let completedAny = false;
         for (const selection of selections) {
@@ -1302,13 +1270,16 @@ export async function runOneIntegration(
               (continuation.resourceType === selection.kind &&
                 continuation.externalId === selection.externalId),
           );
-          if (!pending) {
+          if (!pending && failed(selection).length === 0) {
             completed[resourceKey(selection)] = new Date().toISOString();
             completedAny = true;
           }
         }
-        if (completedAny) await ctx.saveCursor('sync.recovery', { completed });
+        if (completedAny) await saveRecovery('unchanged');
       }
+      if (partialFailures.length > 0 && isReconciliation) await saveRecovery('failed');
+      else if (partialFailures.length === 0 && kind !== 'targeted' && recovery.failures)
+        await saveRecovery('clean');
       // A targeted job proves only one provider surface is healthy. Preserve
       // integration-wide transient state until an uninterrupted full sync has
       // completed without leaving any durable page checkpoint behind.
@@ -1393,6 +1364,7 @@ export async function runOneIntegration(
         { provider: integration.provider },
         { integrationId },
       );
+      return null;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       log.warn({ err, integrationId }, 'integration sync failed');
@@ -1505,12 +1477,14 @@ export async function runOneIntegration(
         for (const continuation of rateLimitedContinuations) {
           continuationJobs.push({ ...continuationJob(integration, continuation), staged: true });
         }
-        return;
+        return rerunUnlessRetained(rateLimit.retryAt);
       }
       // A provider may carry pages it checkpointed before a later resource
       // fails. Persist both recovery pieces before rethrowing to BullMQ: its
       // retry budget can exhaust, whereas the durable handoff will be picked
       // up by a later scheduled sync. Do not mark the integration healthy.
+      if (isReconciliation && !(err instanceof integrationsLib.ProviderSyncDeferredError))
+        await saveRecovery('failed');
       const errorContinuations = [
         ...checkpointContinuations,
         ...integrationsLib.syncContinuationsFromError(err),
@@ -1533,7 +1507,7 @@ export async function runOneIntegration(
       if (err instanceof integrationsLib.ProviderSyncDeferredError) {
         for (const continuation of errorContinuations)
           continuationJobs.push({ ...continuationJob(integration, continuation), staged: true });
-        return;
+        return null;
       }
       const countedKind = countedHealthKind(msg);
       if (countedKind) {
@@ -1550,13 +1524,13 @@ export async function runOneIntegration(
           { provider: integration.provider, error: msg, healthKind: countedKind },
           { integrationId },
         );
-        if (health.newlyPaused) return;
+        if (health.newlyPaused) return null;
         if (integrationsLib.isReconnectWithoutRetryFailure(msg)) {
           log.warn(
             { err, integrationId, countedKind },
             'integration sync needs reconnect; skipping retries',
           );
-          return;
+          return null;
         }
         throw err;
       }
@@ -1655,7 +1629,7 @@ function recordsFeedRecoveryCompletion(
   kind: 'backfill' | 'incremental' | 'targeted',
   target: TargetedIntegrationSyncJob | undefined,
 ): boolean {
-  if (provider === 'monday') return false;
+  if (provider === 'monday' || target?.resourceType === 'hubspot.deal') return false;
   if (provider === 'github' && kind === 'targeted' && target?.surface) return false;
   if (provider === 'google_drive' && kind === 'targeted') {
     return driveTargetCompletesFeedRecovery(target);
@@ -1682,6 +1656,22 @@ function reconciliationDue(
     ? createHash('sha256').update(integration.accountKey).digest().readUInt32BE(0) % (30 * 60_000)
     : 0;
   return now - lastSyncedAt.getTime() >= policy.reconciliationIntervalMs + stagger;
+}
+
+interface FailedRecovery {
+  failures?: number;
+  failedAt?: string;
+}
+
+/** Doubles from the tick cadence up to the provider's normal interval. */
+function recoveryBackingOff(provider: NativeSyncProvider, recovery: FailedRecovery): boolean {
+  if (!recovery.failures || !recovery.failedAt) return false;
+  const { reconciliationIntervalMs } = integrationsLib.providerSyncPolicy(provider);
+  const waitMs = Math.min(
+    FAILED_RECOVERY_RETRY_MS * 2 ** recovery.failures,
+    reconciliationIntervalMs,
+  );
+  return Date.now() - Date.parse(recovery.failedAt) < waitMs;
 }
 
 export async function handleTick(db: Db): Promise<void> {
@@ -1740,19 +1730,25 @@ export async function handleTick(db: Db): Promise<void> {
     }
     const hasPendingContinuation =
       await integrationsLib.adminHasPendingIntegrationSyncContinuations(db, i.id);
-    if (
-      !hasPendingContinuation &&
-      !reconciliationDue({
+    if (!hasPendingContinuation) {
+      const due = reconciliationDue({
         provider,
         lastSyncedAt: i.lastSyncedAt,
         accountKey: i.externalAccountId ?? i.id,
-      })
-    ) {
-      log.debug(
-        { integrationId: i.id, provider, lastSyncedAt: i.lastSyncedAt },
-        'integration reconciliation not due yet',
-      );
-      continue;
+      });
+      if (
+        !due ||
+        recoveryBackingOff(
+          provider,
+          (await integrationsLib.adminLoadCursor(db, i.id, 'sync.recovery')) as FailedRecovery,
+        )
+      ) {
+        log.debug(
+          { integrationId: i.id, provider, lastSyncedAt: i.lastSyncedAt },
+          'integration reconciliation not due yet',
+        );
+        continue;
+      }
     }
     if (provider === 'monday' || provider === 'google_drive') {
       try {
@@ -1796,20 +1792,21 @@ export function startIntegrationSyncWorker(
       operationClass: 'drive_capture',
       teamId: (data) => (isDriveCaptureJob(data) ? data.teamId : undefined),
     },
-    process: async (job) => {
+    process: async (job, context) => {
       const startedAt = Date.now();
       const data = job.data;
       if (queue.isGlobalTickJob(data)) {
         await handleTick(deps.db);
         return { ticked: true, durationMs: Date.now() - startedAt };
       }
-      await runOneIntegration(
+      const rerunAt = await runOneIntegration(
         deps.db,
         data.integrationId,
         data.kind,
         data.kind === 'targeted' ? data : undefined,
         data.triggeredBy,
       );
+      if (rerunAt) return context.defer(Math.max(1_000, rerunAt.getTime() - Date.now()));
       return {
         integrationId: data.integrationId,
         kind: data.kind,

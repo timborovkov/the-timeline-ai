@@ -317,7 +317,10 @@ async function markWebhookDeliveryTargetDone(
 }
 
 // A signed notification can cover several portals. Resolve each independently before enqueueing.
-export async function recordHubspotWakeup(db: Db, portal: string, key: string) {
+export async function recordHubspotWakeup(
+  db: Db,
+  { portal, key, dealIds }: { portal: string; key: string; dealIds: string[] },
+) {
   const targets = await db
     .select({
       teamId: integrationsTable.teamId,
@@ -336,6 +339,7 @@ export async function recordHubspotWakeup(db: Db, portal: string, key: string) {
     provider: 'hubspot',
     externalAccountId: portal,
     eventType: 'pipeline.refresh',
+    payload: { dealIds },
     dedupKey: portal + ':' + key,
     targets,
   });

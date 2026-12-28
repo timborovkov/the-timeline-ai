@@ -33,7 +33,7 @@ export function verifyHubSpotSignature(
   );
 }
 
-// Retain only portal and event identity. Payload values may describe an unselected pipeline.
+// Retain only portal, event and deal identity. Payload values may describe an unselected pipeline.
 const notification = z.object({
   portalId: z.number().int().positive(),
   objectId: z.number().int().positive().optional(),
@@ -47,10 +47,33 @@ const notification = z.object({
   eventId: z.number().int(),
   propertyName: z.string().optional(),
 });
+type Notification = z.infer<typeof notification>;
+
+/** Past this many deals, one read of the selected pipelines costs less than a job per deal. */
+const MAX_TARGETED_DEALS = 20;
+
+/** The deal a notification names, or null when it can affect several, such as a company rename. */
+function changedDealId(row: Notification): string | null {
+  const id =
+    row.subscriptionType.startsWith('deal.') || row.objectTypeId === '0-3'
+      ? (row.objectId ?? row.fromObjectId)
+      : row.fromObjectTypeId === '0-3'
+        ? row.fromObjectId
+        : row.toObjectTypeId === '0-3'
+          ? row.toObjectId
+          : undefined;
+  return id === undefined ? null : String(id);
+}
+
+function targetedDeals(deals: Set<string | null>): string[] {
+  const ids = [...deals].filter((deal) => deal !== null);
+  return ids.length === deals.size && ids.length <= MAX_TARGETED_DEALS ? ids.sort() : [];
+}
+
 export function hubspotWebhookBatches(payload: unknown) {
   const parsed = z.array(notification).max(1000).safeParse(payload);
   if (!parsed.success) return null;
-  const portals = new Map<string, Set<string>>();
+  const portals = new Map<string, { keys: Set<string>; deals: Set<string | null> }>();
   for (const row of parsed.data) {
     const supported =
       row.subscriptionType.startsWith('deal.') ||
@@ -61,8 +84,9 @@ export function hubspotWebhookBatches(payload: unknown) {
         ));
     if (!supported) continue;
     const portal = String(row.portalId);
-    const keys = portals.get(portal) ?? new Set<string>();
-    keys.add(
+    const batch = portals.get(portal) ?? { keys: new Set(), deals: new Set() };
+    batch.deals.add(changedDealId(row));
+    batch.keys.add(
       JSON.stringify([
         row.objectId,
         row.objectTypeId,
@@ -74,10 +98,12 @@ export function hubspotWebhookBatches(payload: unknown) {
         row.propertyName,
       ]),
     );
-    portals.set(portal, keys);
+    portals.set(portal, batch);
   }
-  return [...portals].map(([portal, keys]) => ({
+  return [...portals].map(([portal, { keys, deals }]) => ({
     portal,
+    /** Empty when the selected pipelines need a full read. */
+    dealIds: targetedDeals(deals),
     key: createHash('sha256')
       .update(JSON.stringify([...keys].sort()))
       .digest('hex'),

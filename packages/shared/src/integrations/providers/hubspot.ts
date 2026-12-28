@@ -10,7 +10,11 @@ import {
   type ResourceAccessContext,
 } from '#src/integrations/resource-access.js';
 import { exactTargetSelections } from '#src/integrations/selection-policy.js';
-import type { IntegrationEvent, OAuthIntegrationProvider } from '#src/integrations/types.js';
+import type {
+  IntegrationEvent,
+  OAuthIntegrationProvider,
+  SyncTarget,
+} from '#src/integrations/types.js';
 import { ProviderAuthorizationError } from '#src/integrations/types.js';
 
 const request = providerFetch('hubspot');
@@ -214,8 +218,12 @@ async function associatedCompanyIds(token: string, record: z.infer<typeof deal>)
   return ids;
 }
 
-type SyncInput = Omit<Parameters<OAuthIntegrationProvider['backfill']>[0], 'purpose'>;
-async function sync({ tokens, integration, selections, ctx }: SyncInput) {
+const DEAL_TARGET = 'hubspot.deal';
+type SyncInput = Omit<Parameters<OAuthIntegrationProvider['backfill']>[0], 'purpose'> & {
+  target?: SyncTarget;
+};
+async function sync({ tokens, integration, selections, ctx, target }: SyncInput) {
+  const changedDeal = target?.resourceType === DEAL_TARGET ? target.externalId : undefined;
   const account = integration.externalAccountId;
   if (!account) throw new Error('hubspot_account_missing');
   const token = await authorized(tokens, account, ctx);
@@ -232,12 +240,13 @@ async function sync({ tokens, integration, selections, ctx }: SyncInput) {
     const missing = new Set(previous.success ? previous.data.ids : []);
     const prior = previous.success ? previous.data : undefined;
     if (prior?.scan && prior.scan.historySince !== ctx.historySince) delete prior.scan;
-    const current = new Set<string>(prior?.scan?.current);
+    const resumed = changedDeal ? undefined : prior?.scan;
+    const current = new Set<string>(resumed?.current);
     for (const seen of current) missing.delete(seen);
-    const revisions = { ...prior?.scan?.revisions };
+    const revisions = { ...(changedDeal ? prior?.revisions : resumed?.revisions) };
     const visits = { ...prior?.visits };
     const stages = Object.fromEntries(source.stages.map((stage) => [stage.id, stage.label]));
-    const startedAt = prior?.scan?.startedAt ?? new Date().toISOString();
+    const startedAt = resumed?.startedAt ?? new Date().toISOString();
     const observe = async (dealId: string): Promise<IntegrationEvent | null> => {
       const raw = await read(
         token,
@@ -371,7 +380,22 @@ async function sync({ tokens, integration, selections, ctx }: SyncInput) {
         },
       };
     };
-    let afterId = prior?.scan?.afterId;
+    if (changedDeal) {
+      const event = await observe(changedDeal);
+      if (event) await ctx.writeEvents([event]);
+      const others = (ids: string[] = []) => ids.filter((dealId) => dealId !== changedDeal);
+      await ctx.saveCursor(cursorKey, {
+        ids: [...others(prior?.ids), ...current],
+        revisions,
+        stages,
+        visits,
+        // An unfinished scan re-reads tracked deals it has not listed, so dropping
+        // this one from its progress keeps both reads consistent.
+        ...(prior?.scan && { scan: { ...prior.scan, current: others(prior.scan.current) } }),
+      });
+      continue;
+    }
+    let afterId = resumed?.afterId;
     let deferred = false;
     for (;;) {
       const filters = [{ propertyName: 'pipeline', operator: 'EQ', value: source.id }];
@@ -436,7 +460,12 @@ async function sync({ tokens, integration, selections, ctx }: SyncInput) {
 
 export const hubspotProvider: OAuthIntegrationProvider = {
   id: 'hubspot',
-  syncSelectionPolicy: { recovery: 'per_resource', resolveTarget: exactTargetSelections },
+  syncSelectionPolicy: {
+    recovery: 'per_resource',
+    // A notification does not say which pipeline its deal is in or has just left.
+    resolveTarget: (selections, target) =>
+      target.resourceType === DEAL_TARGET ? selections : exactTargetSelections(selections, target),
+  },
   startOAuth({ state, redirectUri }) {
     const url = new URL('https://app.hubspot.com/oauth/authorize');
     url.search = new URLSearchParams({
@@ -470,7 +499,19 @@ export const hubspotProvider: OAuthIntegrationProvider = {
   }),
   backfill: sync,
   incrementalSync: sync,
-  handleWebhook() {
-    return Promise.resolve({ events: [], syncTasks: [] });
+  handleWebhook({ integration, payload }) {
+    // Without deal ids the worker reads the selected pipelines in full.
+    const hint = z.object({ dealIds: z.array(id) }).safeParse(payload);
+    return Promise.resolve({
+      events: [],
+      syncTasks: (hint.success ? hint.data.dealIds : []).map((externalId) => ({
+        integrationId: integration.id,
+        teamId: integration.teamId,
+        triggeredBy: 'webhook' as const,
+        resourceType: DEAL_TARGET,
+        externalId,
+        reason: 'hubspot_deal_webhook',
+      })),
+    });
   },
 };

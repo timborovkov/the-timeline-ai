@@ -7,6 +7,7 @@ import { db } from '@/lib/db';
 import { requireRedisQueue } from '@/lib/queue';
 import { readCappedTextBody } from '@/lib/request-body';
 import { reportCaughtError } from '@/lib/sentry-report';
+import { rateLimitedResponse } from '@/lib/webhook-delivery';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,7 +43,7 @@ export async function handleGet(req: Request, pathToken?: string): Promise<Respo
   if (!resolved) {
     const authLimit = await checkInvalidCredentialLimit(req);
     if (!authLimit.ok) {
-      return Response.json({ ok: false, reason: 'rate_limited' }, { status: 429 });
+      return rateLimitedResponse(authLimit.retryAfterMs);
     }
     return Response.json({ ok: false, reason: 'invalid_credential' }, { status: 401 });
   }
@@ -63,7 +64,7 @@ export async function handlePost(req: Request, pathToken?: string): Promise<Resp
   if (!resolved) {
     const authLimit = await checkInvalidCredentialLimit(req);
     if (!authLimit.ok) {
-      return Response.json({ ok: false, reason: 'rate_limited' }, { status: 429 });
+      return rateLimitedResponse(authLimit.retryAfterMs);
     }
     return Response.json({ ok: false, reason: 'invalid_credential' }, { status: 401 });
   }
@@ -73,7 +74,7 @@ export async function handlePost(req: Request, pathToken?: string): Promise<Resp
     ...rateLimit.RATE_LIMITS.ingestWebhook,
   });
   if (!ingestLimit.ok) {
-    return Response.json({ ok: false, reason: 'rate_limited' }, { status: 429 });
+    return rateLimitedResponse(ingestLimit.retryAfterMs);
   }
 
   const contentLength = req.headers.get('content-length');
@@ -179,7 +180,7 @@ function ingestVisibilityFor(
   return { value: visibilityDefault, ownerUserId };
 }
 
-async function checkInvalidCredentialLimit(req: Request): Promise<{ ok: boolean }> {
+function checkInvalidCredentialLimit(req: Request) {
   const clientIp = clientIpFromHeaders(req.headers);
   return rateLimit.checkRateLimit({
     key: rateLimit.rateLimitKey('ingest_webhook', 'auth_ip', clientIp),
