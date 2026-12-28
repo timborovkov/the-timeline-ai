@@ -25,16 +25,29 @@ if (missing.length || stale.length)
   );
 const args = process.argv.slice(2).filter((arg) => arg !== '--');
 const live = args.includes('--live');
+// Opt-in because it needs a disposable server, named by TEST_POSTGRES_URL.
+const postgres = args.includes('--postgres');
+if (live && postgres) throw new Error('--live and --postgres cannot be combined');
 const selectors = args.filter((arg) => !arg.startsWith('--'));
 if (live && !selectors.length) throw new Error('--live requires an explicit file selector');
-const selected = all.filter(
-  (file) =>
-    (manifest[file as keyof typeof manifest].group !== 'live' || live) &&
-    (!selectors.length || selectors.some((selector) => file.includes(selector))),
-);
-const unmatched = selectors.filter((selector) => !selected.some((file) => file.includes(selector)));
+const matching = all.filter((file) => {
+  const group: string = manifest[file as keyof typeof manifest].group;
+  return (
+    (group !== 'live' || live) &&
+    (group === 'postgres') === postgres &&
+    (!selectors.length || selectors.some((selector) => file.includes(selector)))
+  );
+});
+const unmatched = selectors.filter((selector) => !matching.some((file) => file.includes(selector)));
 if (unmatched.length)
   throw new Error(`No eligible tests matched selectors: ${unmatched.join(', ')}`);
+// `--shard=2/4` takes every fourth file, so slow neighbours spread out.
+const shard = /^--shard=(\d+)\/(\d+)$/.exec(args.find((arg) => arg.startsWith('--shard')) ?? '');
+if (!shard && args.some((arg) => arg.startsWith('--shard')))
+  throw new Error('Use --shard=<index>/<total>');
+const [shardIndex, shardTotal] = shard ? [Number(shard[1]), Number(shard[2])] : [1, 1];
+if (shardIndex < 1 || shardIndex > shardTotal) throw new Error('Shard index is out of range');
+const selected = matching.filter((_, position) => position % shardTotal === shardIndex - 1);
 if (!selected.length) throw new Error('No tests matched');
 if (args.includes('--list')) {
   console.log(selected.join('\n'));
@@ -52,6 +65,10 @@ Object.assign(env, {
   AUTH_SECRET: 'test-secret-at-least-sixteen-characters',
   S3_BUCKET_DOCUMENTS: 'test-documents',
 });
+if (postgres) {
+  if (!process.env.TEST_POSTGRES_URL) throw new Error('--postgres requires TEST_POSTGRES_URL');
+  env.TEST_POSTGRES_URL = process.env.TEST_POSTGRES_URL;
+}
 let failed = 0;
 for (const file of selected) {
   const entry = manifest[file as keyof typeof manifest];

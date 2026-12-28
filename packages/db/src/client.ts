@@ -61,3 +61,18 @@ export function buildPgClientOptions(input: BuildPgClientOptionsInput): PgClient
 export function createPgClient(url: string, input: BuildPgClientOptionsInput): PgClient {
   return postgres(url, buildPgClientOptions(input));
 }
+
+const DATE_TIME_OIDS = [1082, 1114, 1184] as const;
+
+/**
+ * Drizzle's postgres-js adapter replaces the driver's date serializers with a
+ * pass-through on construction, so a `Date` inside a `sql` template reaches the
+ * socket unencoded and throws. PGlite accepts it, which hides the failure from
+ * most tests. Call this after `drizzle(client)`.
+ */
+export function restoreDateSerializers(client: PgClient): void {
+  for (const oid of DATE_TIME_OIDS) {
+    client.options.serializers[oid] = (value: unknown) =>
+      value instanceof Date ? value.toISOString() : value;
+  }
+}
