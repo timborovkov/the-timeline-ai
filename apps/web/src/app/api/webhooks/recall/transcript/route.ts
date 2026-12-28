@@ -1,5 +1,4 @@
 import { admitMeetingSourceEnrichment } from '@timeline/shared/billing';
-import * as email from '@timeline/shared/email';
 import { getEnv } from '@timeline/shared/env';
 import { childLogger } from '@timeline/shared/logger';
 import * as meetingBots from '@timeline/shared/meeting-bots';
@@ -16,6 +15,7 @@ import {
   REQUEST_BODY_LIMITS,
 } from '@/lib/request-body';
 import { reportCaughtError, reportHandledEvent } from '@/lib/sentry-report';
+import { rateLimitedResponse } from '@/lib/webhook-delivery';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,6 +33,7 @@ const TERMINAL_MEETING_STATUSES = new Set(['failed', 'skipped', 'no_show', 'canc
 //   - 401 on a missing, stale, malformed, or invalid signature.
 //   - 200 on bad payload, unknown bot, dedup — Recall must not retry.
 //   - 200 on successful chunk insert.
+//   - 429 past the per-bot rate, which Recall retries.
 //   - 503 only on top-level handler crash.
 
 const transcriptSchema = z
@@ -162,22 +163,6 @@ export async function POST(req: Request): Promise<Response> {
   }
   const providerChunkId = signedDeliveryId(req.headers);
 
-  // Per-IP gate. Sits in front of the meeting lookup so an attacker
-  // rotating random botIds can't burn Postgres capacity hammering the
-  // `provider_bot_id` index. The per-bot bucket below handles per-meeting
-  // bursts. Always return 200 so the sender doesn't retry-storm.
-  const clientIp = email.clientIpFromHeaders(req.headers);
-  if (clientIp) {
-    const ipRl = await rateLimit.checkRateLimit({
-      key: rateLimit.rateLimitKey('recall', 'transcript_ip', clientIp),
-      ...rateLimit.RATE_LIMITS.recallTranscriptIp,
-    });
-    if (!ipRl.ok) {
-      log.warn({ clientIp, retryAfterMs: ipRl.retryAfterMs }, 'transcript_ip_rate_limited');
-      return Response.json({ ok: true, reason: 'ip_rate_limited' }, { status: 200 });
-    }
-  }
-
   let raw: unknown;
   try {
     raw = JSON.parse(body);
@@ -220,14 +205,14 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   // Per-bot rate limit. A runaway provider or replay should not flood
-  // the pipeline. Always 200 so the sender doesn't retry-storm.
+  // the pipeline. Recall retries the utterance, so clipping loses nothing.
   const rl = await rateLimit.checkRateLimit({
     key: rateLimit.rateLimitKey('recall', 'transcript', chunk.botId),
     ...rateLimit.RATE_LIMITS.recallTranscript,
   });
   if (!rl.ok) {
     log.warn({ botId: chunk.botId, retryAfterMs: rl.retryAfterMs }, 'transcript_rate_limited');
-    return Response.json({ ok: true, reason: 'rate_limited' }, { status: 200 });
+    return rateLimitedResponse(rl.retryAfterMs);
   }
 
   // Look up the meeting by Recall bot id before constructing a team scope.

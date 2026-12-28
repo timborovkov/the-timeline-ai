@@ -783,6 +783,26 @@ describe('calendar review regressions', () => {
     });
   });
 
+  it('saves a cleared description and location as cleared', async () => {
+    const user = userEvent.setup();
+    render(
+      createElement(CalendarView, {
+        events: [{ ...event('event-1', 'Planning'), description: 'Agenda', location: 'Room 4' }],
+        eventListEvents: [],
+        timezone: 'UTC',
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: /Planning/ }));
+    fireEvent.change(screen.getByLabelText('Location'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: '' } });
+    await user.click(screen.getByRole('button', { name: /^Save$/ }));
+    await waitFor(() => {
+      expect(fakes.updateCalendarEventAction).toHaveBeenCalledWith(
+        expect.objectContaining({ description: null, location: null }),
+      );
+    });
+  });
+
   it('displays an inclusive last day and saves an exclusive boundary', async () => {
     const user = userEvent.setup();
     render(
@@ -834,5 +854,131 @@ describe('calendar review regressions', () => {
     await user.type(rule, 'FREQ=DAILY;COUNT=3');
     expect(screen.getByLabelText('Repeats')).toHaveProperty('value', 'custom');
     expect(rule).toHaveProperty('value', 'FREQ=DAILY;COUNT=3');
+  });
+
+  it('edits an event in its own timezone, not the workspace one', async () => {
+    const user = userEvent.setup();
+    render(
+      createElement(CalendarView, {
+        events: [{ ...event('event-1', 'Tokyo standup'), timezone: 'Asia/Tokyo' }],
+        eventListEvents: [],
+        timezone: 'America/New_York',
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: /Tokyo standup/ }));
+    expect(screen.getByText('Asia/Tokyo')).toBeTruthy();
+    await user.type(screen.getByLabelText('Title'), ' (moved)');
+    await user.click(screen.getByRole('button', { name: /^Save$/ }));
+
+    await waitFor(() => {
+      expect(fakes.updateCalendarEventAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Tokyo standup (moved)',
+          timezone: 'Asia/Tokyo',
+          startAt: '2026-06-03T09:00:00Z',
+          endAt: '2026-06-03T10:00:00Z',
+        }),
+      );
+    });
+  });
+
+  it('shows an edit before the server answers and restores the event when it fails', async () => {
+    const user = userEvent.setup();
+    let answer: (result: { ok: boolean; error?: string }) => void = () => undefined;
+    fakes.updateCalendarEventAction.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(
+      createElement(CalendarView, {
+        events: [event('event-1', 'Budget call')],
+        eventListEvents: [],
+        timezone: 'UTC',
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: /Budget call/ }));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Planning call' } });
+    await user.click(screen.getByRole('button', { name: /^Save$/ }));
+
+    expect(await screen.findByRole('button', { name: /Planning call/ })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Edit event' })).toBeNull();
+
+    await act(async () => {
+      answer({ ok: false, error: 'Calendar write denied' });
+      await Promise.resolve();
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Edit event' });
+    expect(within(dialog).getByLabelText('Title')).toHaveProperty('value', 'Planning call');
+    expect(screen.getByText('Budget call')).toBeTruthy();
+    expect(screen.queryByText('Planning call')).toBeNull();
+  });
+
+  it('hides every deleted occurrence at once and brings them back when deletion fails', async () => {
+    const user = userEvent.setup();
+    let answer: (result: { ok: boolean; error?: string }) => void = () => undefined;
+    fakes.deleteCalendarEventAction.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const occurrence = (day: number) => ({
+      ...event(`event-${String(day)}`, `Standup ${String(day)}`),
+      startAt: `2026-06-0${String(day)}T09:00:00Z`,
+      endAt: `2026-06-0${String(day)}T10:00:00Z`,
+      originalStartAt: `2026-06-0${String(day)}T09:00:00Z`,
+      recurringParentId: 'parent-1',
+    });
+    render(
+      createElement(CalendarView, {
+        events: [occurrence(2), occurrence(3), occurrence(4)],
+        eventListEvents: [],
+        timezone: 'UTC',
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: /Standup 3/ }));
+    await user.selectOptions(screen.getByLabelText('Edit scope'), 'this_and_future');
+    await user.click(screen.getByRole('button', { name: /^Delete$/ }));
+    await user.click(screen.getByRole('button', { name: 'Delete event' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Standup 3')).toBeNull();
+    });
+    expect(screen.queryByText('Standup 4')).toBeNull();
+    expect(screen.getByText('Standup 2')).toBeTruthy();
+
+    await act(async () => {
+      answer({ ok: false, error: 'Calendar write denied' });
+      await Promise.resolve();
+    });
+    expect(await screen.findByText('Standup 3')).toBeTruthy();
+    expect(screen.getByText('Standup 4')).toBeTruthy();
+  });
+
+  it('keeps loaded events and offers a retry when loading more loses the connection', async () => {
+    const user = userEvent.setup();
+    fakes.loadCalendarEventListPageAction.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    fakes.loadCalendarEventListPageAction.mockResolvedValueOnce({
+      events: [event('event-2', 'Later review')],
+      nextOffset: null,
+    });
+    render(
+      createElement(CalendarView, {
+        events: [],
+        eventListEvents: [event('event-1', 'Roadmap review')],
+        eventListTotal: 2,
+        eventListNextOffset: 1,
+        timezone: 'UTC',
+      }),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await Promise.resolve();
+    });
+    const retry = await screen.findByRole('button', { name: /retry|try again/i });
+    expect(screen.getByRole('button', { name: 'Roadmap review' })).toBeTruthy();
+
+    await user.click(retry);
+    expect(await screen.findByRole('button', { name: 'Later review' })).toBeTruthy();
   });
 });

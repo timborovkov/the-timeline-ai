@@ -1198,6 +1198,10 @@ describe('runOneIntegration attention classification', () => {
             issue_comments_continuation: { page: 2, phase: 'drain' },
           },
         },
+        {
+          resourceType: 'sync.recovery',
+          cursor: { completed: {}, failures: 1, failedAt: '2026-06-25T02:59:00.000Z' },
+        },
       ],
       continuations: [
         {
@@ -1282,269 +1286,97 @@ describe('runOneIntegration attention classification', () => {
     );
   });
 
-  it('requeues a blocked provider pagination continuation after a short bounded delay', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-06-25T03:00:00.000Z'));
-    fakes.reserved.mockImplementation((strings: TemplateStringsArray) => {
-      const query = strings.join('');
-      if (query.includes('pg_try_advisory_lock')) return Promise.resolve([{ locked: false }]);
-      return Promise.resolve([]);
-    });
-    const continuation = {
+  it('runs work that finds the integration busy again later, except a scheduled reconciliation', async () => {
+    fakes.reserved.mockImplementation((strings: TemplateStringsArray) =>
+      Promise.resolve(strings.join('').includes('pg_try_advisory_lock') ? [{ locked: false }] : []),
+    );
+    const target = {
       kind: 'targeted' as const,
       integrationId: INTEGRATION_ID,
       teamId: TEAM_ID,
-      triggeredBy: 'reconcile',
+      resourceType: 'linear.team',
+      externalId: 'team-1',
+    };
+    const run = (...args: [Parameters<typeof runOneIntegration>[2], ...unknown[]]) =>
+      runOneIntegration({} as never, INTEGRATION_ID, ...(args as [never, never, never]));
+
+    for (const again of [
+      await run('backfill', undefined, 'user-1'),
+      await run('incremental', undefined, 'webhook'),
+      await run('targeted', target, 'webhook'),
+      await run('targeted', { ...target, reason: 'provider_pagination_continuation' }),
+    ]) {
+      expect(again?.getTime()).toBeGreaterThan(Date.now());
+    }
+    expect(await run('incremental')).toBeNull();
+    expect(fakes.adminLoadIntegration).not.toHaveBeenCalled();
+    expect(fakes.reserved.release).toHaveBeenCalledTimes(5);
+  });
+
+  it('runs a webhook target again once a pause or a pending continuation clears', async () => {
+    const target = {
+      kind: 'targeted' as const,
+      integrationId: INTEGRATION_ID,
+      teamId: TEAM_ID,
+      triggeredBy: 'webhook',
       resourceType: 'github.repo',
       externalId: 'acme/app',
-      reason: 'provider_pagination_continuation',
+      surface: 'issues',
+      reason: 'github_repo_webhook',
     };
+    const retryAt = new Date(Date.now() + 20 * 60_000);
+    fakes.adminLoadIntegrationSyncPause.mockResolvedValueOnce({ retryAt, reason: 'rate_limited' });
+    expect(
+      await runOneIntegration({} as never, INTEGRATION_ID, 'targeted', target, 'webhook'),
+    ).toEqual(retryAt);
 
-    try {
-      await runOneIntegration({} as never, INTEGRATION_ID, 'targeted', continuation);
-    } finally {
-      vi.useRealTimers();
-    }
-
-    expect(fakes.adminLoadIntegration).not.toHaveBeenCalled();
-    expect(fakes.enqueueIntegrationSyncJob).toHaveBeenCalledWith(
-      {
-        ...continuation,
-        continuationAttempt: 1,
-        continuationHandoffId: continuationHandoffId(1),
-      },
-      { delayMs: 5_000 },
-    );
-    expect(fakes.reserved.release).toHaveBeenCalledOnce();
-  });
-
-  it('requeues a blocked Drive watch file target after a short bounded delay', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-06-25T03:00:00.000Z'));
-    fakes.reserved.mockImplementation((strings: TemplateStringsArray) => {
-      const query = strings.join('');
-      if (query.includes('pg_try_advisory_lock')) return Promise.resolve([{ locked: false }]);
-      return Promise.resolve([]);
-    });
-    const target = {
-      kind: 'targeted' as const,
-      integrationId: INTEGRATION_ID,
-      teamId: TEAM_ID,
-      triggeredBy: 'webhook' as const,
-      resourceType: 'drive.file',
-      externalId: 'file-1',
-      reason: 'drive_watch',
-    };
-
-    try {
-      await runOneIntegration({} as never, INTEGRATION_ID, 'targeted', target);
-    } finally {
-      vi.useRealTimers();
-    }
-
-    expect(fakes.adminLoadIntegration).not.toHaveBeenCalled();
-    expect(fakes.adminRecordPendingIntegrationSyncContinuations).toHaveBeenCalledWith(
-      expect.anything(),
+    fakes.adminLoadIntegrationSyncPause.mockResolvedValue(null);
+    fakes.adminHasPendingIntegrationSyncContinuations.mockResolvedValueOnce(true);
+    const again = await runOneIntegration(
+      {} as never,
       INTEGRATION_ID,
-      [
-        {
-          resourceType: 'drive.file',
-          externalId: 'file-1',
-          retryAt: new Date('2026-06-25T03:00:05.000Z'),
-          continuationAttempt: 1,
-        },
-      ],
+      'targeted',
+      target,
+      'webhook',
     );
-    expect(fakes.enqueueIntegrationSyncJob).toHaveBeenCalledWith(
-      {
-        kind: 'targeted',
-        integrationId: INTEGRATION_ID,
-        teamId: TEAM_ID,
-        triggeredBy: 'webhook',
-        resourceType: 'drive.file',
-        externalId: 'file-1',
-        reason: 'provider_pagination_continuation',
-        continuationAttempt: 1,
-        continuationHandoffId: continuationHandoffId(1),
-      },
-      { delayMs: 5_000 },
-    );
-    expect(fakes.reserved.release).toHaveBeenCalledOnce();
+    expect(again?.getTime()).toBeGreaterThan(Date.now());
+    expect(fakes.incrementalSync).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { resourceType: 'drive.changes', reason: 'drive_watch' },
-    { resourceType: 'notion.changed_page', surface: 'notion.webhook/workspace/delivery/' },
-    { resourceType: 'github.repo', surface: 'workflow_runs', reason: 'github_repo_webhook' },
-  ])('retains a blocked $resourceType webhook until the lock clears', async (intent) => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-06-25T03:00:00.000Z'));
-    fakes.reserved.mockImplementation((strings: TemplateStringsArray) => {
-      const query = strings.join('');
-      if (query.includes('pg_try_advisory_lock')) return Promise.resolve([{ locked: false }]);
-      return Promise.resolve([]);
-    });
-    const target = {
-      kind: 'targeted' as const,
-      integrationId: INTEGRATION_ID,
-      teamId: TEAM_ID,
-      triggeredBy: 'webhook' as const,
-      ...intent,
-      externalId: INTEGRATION_ID,
-    };
-
-    try {
-      await runOneIntegration({} as never, INTEGRATION_ID, 'targeted', target);
-    } finally {
-      vi.useRealTimers();
-    }
-
-    expect(fakes.enqueueIntegrationSyncJob).toHaveBeenCalledWith(
-      {
-        kind: 'targeted',
-        integrationId: INTEGRATION_ID,
-        teamId: TEAM_ID,
-        triggeredBy: 'webhook',
-        ...intent,
-        externalId: INTEGRATION_ID,
-        reason: 'provider_pagination_continuation',
-        continuationAttempt: 1,
-        continuationHandoffId: continuationHandoffId(1),
-      },
-      { delayMs: 5_000 },
-    );
-  });
-
-  it('propagates a failed lock-contention continuation handoff for BullMQ retry', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-06-25T03:00:00.000Z'));
-    fakes.reserved.mockImplementation((strings: TemplateStringsArray) => {
-      const query = strings.join('');
-      if (query.includes('pg_try_advisory_lock')) return Promise.resolve([{ locked: false }]);
-      return Promise.resolve([]);
-    });
-    fakes.enqueueIntegrationSyncJob.mockRejectedValueOnce(new Error('Redis unavailable'));
-    const handoff = {
-      handoffId: '99999999-9999-4999-8999-999999999999',
-      claimToken: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      continuation: {
-        resourceType: 'github.repo',
-        externalId: 'acme/app',
-        retryAt: new Date('2026-06-25T03:00:05.000Z'),
-        continuationAttempt: 1,
-      },
-    };
-    fakes.adminClaimPendingIntegrationSyncContinuations.mockResolvedValueOnce([handoff]);
-
-    try {
-      await expect(
-        runOneIntegration({} as never, INTEGRATION_ID, 'targeted', {
-          kind: 'targeted',
-          integrationId: INTEGRATION_ID,
-          teamId: TEAM_ID,
-          triggeredBy: 'reconcile',
-          resourceType: 'github.repo',
-          externalId: 'acme/app',
-          reason: 'provider_pagination_continuation',
-        }),
-      ).rejects.toThrow('Redis unavailable');
-    } finally {
-      vi.useRealTimers();
-    }
-
-    expect(fakes.adminRecordPendingIntegrationSyncContinuations).toHaveBeenCalledWith(
-      expect.anything(),
-      INTEGRATION_ID,
-      [
-        {
-          resourceType: 'github.repo',
-          externalId: 'acme/app',
-          retryAt: new Date('2026-06-25T03:00:05.000Z'),
-          continuationAttempt: 1,
-        },
-      ],
-    );
-    expect(fakes.adminAcknowledgePendingIntegrationSyncContinuation).not.toHaveBeenCalled();
-    expect(fakes.adminReleasePendingIntegrationSyncContinuation).toHaveBeenCalledWith(
-      expect.anything(),
-      handoff.handoffId,
-      handoff.claimToken,
-    );
-  });
-
-  it('propagates a failed durable lock-contention continuation handoff for BullMQ retry', async () => {
-    fakes.reserved.mockImplementation((strings: TemplateStringsArray) => {
-      const query = strings.join('');
-      if (query.includes('pg_try_advisory_lock')) return Promise.resolve([{ locked: false }]);
-      return Promise.resolve([]);
-    });
-    fakes.enqueueIntegrationSyncJob.mockRejectedValueOnce(new Error('Redis unavailable'));
-    fakes.adminClaimPendingIntegrationSyncContinuations.mockResolvedValueOnce([
-      {
-        handoffId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-        claimToken: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-        continuation: {
-          resourceType: 'github.repo',
-          externalId: 'acme/app',
-          retryAt: new Date('2026-06-25T03:01:00.000Z'),
-          continuationAttempt: 3,
-        },
-      },
+  it('completes healthy repositories and backs off when one repository keeps failing', async () => {
+    fakes.adminListSelections.mockResolvedValue([
+      { kind: 'github.repo', externalId: 'acme/healthy', label: 'Healthy' },
+      { kind: 'github.repo', externalId: 'acme/broken', label: 'Broken' },
     ]);
-
-    await expect(
-      runOneIntegration({} as never, INTEGRATION_ID, 'targeted', {
-        kind: 'targeted',
-        integrationId: INTEGRATION_ID,
-        teamId: TEAM_ID,
-        triggeredBy: 'reconcile',
-        resourceType: 'github.repo',
-        externalId: 'acme/app',
-        reason: 'provider_pagination_continuation',
-        continuationAttempt: 3,
-      }),
-    ).rejects.toThrow('Redis unavailable');
-  });
-
-  it('moves a lock-blocked continuation to a durable delayed retry after bounded short retries', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-06-25T03:00:00.000Z'));
-    fakes.reserved.mockImplementation((strings: TemplateStringsArray) => {
-      const query = strings.join('');
-      if (query.includes('pg_try_advisory_lock')) return Promise.resolve([{ locked: false }]);
-      return Promise.resolve([]);
+    fakes.incrementalSync.mockResolvedValueOnce({
+      partialFailures: [{ resource: 'acme/broken', surface: 'issues', error: 'boom' }],
     });
 
-    try {
-      await runOneIntegration({} as never, INTEGRATION_ID, 'targeted', {
-        kind: 'targeted',
-        integrationId: INTEGRATION_ID,
-        teamId: TEAM_ID,
-        triggeredBy: 'reconcile',
-        resourceType: 'github.repo',
-        externalId: 'acme/app',
-        reason: 'provider_pagination_continuation',
-        continuationAttempt: 3,
-      });
-    } finally {
-      vi.useRealTimers();
-    }
+    await runOneIntegration({} as never, INTEGRATION_ID, 'incremental');
 
-    expect(fakes.enqueueIntegrationSyncJob).toHaveBeenCalledWith(
-      {
-        kind: 'targeted',
-        integrationId: INTEGRATION_ID,
-        teamId: TEAM_ID,
-        triggeredBy: 'reconcile',
-        resourceType: 'github.repo',
-        externalId: 'acme/app',
-        reason: 'provider_pagination_continuation',
-        continuationAttempt: 3,
-        continuationHandoffId: continuationHandoffId(1),
-      },
-      { delayMs: 60_000 },
-    );
-    expect(fakes.reserved.release).toHaveBeenCalledOnce();
+    const [, checkpoint] = fakes.adminCommitIntegrationSyncCheckpoint.mock.calls.at(-1) as [
+      unknown,
+      { cursors: { resourceType: string; cursor: Record<string, unknown> }[] },
+    ];
+    const recovery = checkpoint.cursors.find((c) => c.resourceType === 'sync.recovery')?.cursor;
+    expect(Object.keys(recovery?.completed as object)).toEqual(['github.repo:acme/healthy']);
+    expect(recovery?.failures).toBe(1);
+
+    const tick = async (failedMinutesAgo: number) => {
+      fakes.enqueueIntegrationSyncJob.mockClear();
+      fakes.adminListEnabledIntegrations.mockResolvedValueOnce([
+        { ...integration, lastSyncedAt: new Date(Date.now() - 25 * 3600_000) },
+      ]);
+      fakes.adminLoadCursor.mockResolvedValueOnce({
+        ...recovery,
+        failures: 4,
+        failedAt: new Date(Date.now() - failedMinutesAgo * 60_000).toISOString(),
+      });
+      await handleTick({} as never);
+      return fakes.enqueueIntegrationSyncJob.mock.calls.length;
+    };
+    expect(await tick(10)).toBe(0);
+    expect(await tick(81)).toBe(1);
   });
 
   it('keeps legacy Monday connections syncing while surfacing reconnect for missing scopes', async () => {
@@ -1614,9 +1446,7 @@ describe('runOneIntegration attention classification', () => {
       new Error('GitHub GET /repos/acme/app: 403 forbidden'),
     );
 
-    await expect(
-      runOneIntegration({} as never, INTEGRATION_ID, 'incremental'),
-    ).resolves.toBeUndefined();
+    await expect(runOneIntegration({} as never, INTEGRATION_ID, 'incremental')).resolves.toBeNull();
 
     expect(fakes.adminRecordConnectionAttention).toHaveBeenCalledWith(
       expect.anything(),
@@ -1644,9 +1474,7 @@ describe('runOneIntegration attention classification', () => {
       ),
     );
 
-    await expect(
-      runOneIntegration({} as never, INTEGRATION_ID, 'incremental'),
-    ).resolves.toBeUndefined();
+    await expect(runOneIntegration({} as never, INTEGRATION_ID, 'incremental')).resolves.toBeNull();
 
     expect(fakes.adminRecordConnectionAttention).toHaveBeenCalledWith(
       expect.anything(),
@@ -1666,9 +1494,7 @@ describe('runOneIntegration attention classification', () => {
       new Error('Google Drive 400: {"error":"invalid_grant"}'),
     );
 
-    await expect(
-      runOneIntegration({} as never, INTEGRATION_ID, 'incremental'),
-    ).resolves.toBeUndefined();
+    await expect(runOneIntegration({} as never, INTEGRATION_ID, 'incremental')).resolves.toBeNull();
 
     expect(fakes.adminRecordConnectionAttention).toHaveBeenCalledWith(
       expect.anything(),
@@ -1683,9 +1509,7 @@ describe('runOneIntegration attention classification', () => {
       new Error("Unauthorized to load field 'Query.account', Reason: missing required scopes."),
     );
 
-    await expect(
-      runOneIntegration({} as never, INTEGRATION_ID, 'incremental'),
-    ).resolves.toBeUndefined();
+    await expect(runOneIntegration({} as never, INTEGRATION_ID, 'incremental')).resolves.toBeNull();
 
     expect(fakes.adminRecordConnectionAttention).toHaveBeenCalledWith(
       expect.anything(),
@@ -1736,9 +1560,7 @@ describe('runOneIntegration attention classification', () => {
       pauseKind: 'access_revoked',
     });
 
-    await expect(
-      runOneIntegration({} as never, INTEGRATION_ID, 'incremental'),
-    ).resolves.toBeUndefined();
+    await expect(runOneIntegration({} as never, INTEGRATION_ID, 'incremental')).resolves.toBeNull();
 
     expect(fakes.adminRecordAudit).toHaveBeenCalledWith(
       expect.anything(),

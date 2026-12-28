@@ -13,7 +13,7 @@ The project also includes HubSpot’s generated coding-assistant guides and [CLI
 3. Set `HUBSPOT_CLIENT_ID` and `HUBSPOT_CLIENT_SECRET` in the Timeline web and worker environments. Use the shared integration encryption key described in [integrations setup](integrations.md#encryption-key-required-first).
 4. Connect the account from **Connections → Sources**, share the pipeline, and activate team capture. Wait for the first capture to populate its stage list.
 
-The committed URLs target `https://thetimeline.cc`. For an isolated preview, use a separate HubSpot test project and point both its OAuth redirect and webhook target at the public HTTPS origin running the integration. Webhooks schedule a read of selected pipelines. Scheduled reconciliation also discovers changes.
+The committed URLs target `https://thetimeline.cc`. For an isolated preview, use a separate HubSpot test project and point both its OAuth redirect and webhook target at the public HTTPS origin running the integration. A deal webhook reads only the deals it names; a company change or a large batch reads the selected pipelines in full. Scheduled reconciliation also discovers changes.
 
 ## Import into a board
 

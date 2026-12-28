@@ -1155,6 +1155,71 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
     return { objectIds: objectIds.slice(0, 6), truncated: ids.length > 20 || objectIds.length > 5 };
   }
 
+  /**
+   * Entities linked through each event's facts, in input order. Same visibility
+   * and read audit as `getEventWithFacts`, without one read per event.
+   */
+  async function listFactEntityIdsForEvents(rawEventIds: string[]): Promise<string[]> {
+    const ids = [...new Set(rawEventIds.filter((id) => UUID_RE.test(id)))];
+    if (ids.length === 0) return [];
+    await ensureMember();
+    const events = await db
+      .select({
+        id: rawEvents.id,
+        source: rawEvents.source,
+        visibility: rawEvents.visibility,
+        visibilityOwnerUserId: rawEvents.visibilityOwnerUserId,
+        visibilityUserIds: rawEvents.visibilityUserIds,
+      })
+      .from(rawEvents)
+      .where(
+        and(
+          inArray(rawEvents.id, ids),
+          eq(rawEvents.teamId, teamId),
+          visibilityFilter,
+          activeRawEventFilter,
+        ),
+      );
+    if (events.length === 0) return [];
+    await Promise.all(
+      events
+        .filter((event) => event.visibility !== 'team')
+        .map((event) =>
+          recordScopedReadAudit(db, {
+            teamId,
+            actorUserId: userId,
+            action: 'event.detail_read',
+            targetType: 'raw_event',
+            targetId: event.id,
+            targetVisibility: event.visibility,
+            targetOwnerUserId: event.visibilityOwnerUserId,
+            targetVisibilityUserIds: event.visibilityUserIds,
+            metadata: { source: event.source },
+          }),
+        ),
+    );
+    const rows = await db
+      .selectDistinct({ rawEventId: factsTable.rawEventId, entityId: entities.id })
+      .from(factsTable)
+      .innerJoin(factEntities, eq(factEntities.factId, factsTable.id))
+      .innerJoin(entities, eq(factEntities.entityId, entities.id))
+      .where(
+        and(
+          inArray(
+            factsTable.rawEventId,
+            events.map((event) => event.id),
+          ),
+          eq(factsTable.teamId, teamId),
+          eq(entities.teamId, teamId),
+          isNull(entities.mergedIntoId),
+        ),
+      )
+      .orderBy(entities.id);
+    const inputOrder = new Map(ids.map((id, index) => [id, index]));
+    rows.sort((a, b) => (inputOrder.get(a.rawEventId) ?? 0) - (inputOrder.get(b.rawEventId) ?? 0));
+    return [...new Set(rows.map((row) => row.entityId))];
+  }
+
   async function listEvidencePackArtifactClusters(
     rawEventIds: string[],
     maxCandidates = 500,
@@ -2026,6 +2091,7 @@ export function withTeam(db: Db, teamId: string, userId: string, deps: TeamScope
         ];
       },
       resolveEvidenceObjectIds,
+      listFactEntityIdsForEvents,
 
       async rankEvidencePackSupportByStoredVectors(
         anchorRawEventIds: string[],

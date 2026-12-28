@@ -9,6 +9,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import type { ExtractedRepresentationKind } from '@timeline/db/contracts/document-kinds';
+import type { ObjectDetail } from '@timeline/shared/objects/types';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { readJson } from '@/lib/api-response';
@@ -134,16 +135,39 @@ export function useTimelineInfiniteQuery(
   });
 }
 
+async function fetchObjectSection(objectId: string, section: string, cursor: string | null) {
+  const params = new URLSearchParams({ section });
+  if (cursor) params.set('cursor', cursor);
+  return readJson<{ items: unknown[]; nextCursor: string | null }>(
+    await fetch(`/api/objects/${objectId}/sections?${params.toString()}`),
+  );
+}
+
 export function useObjectSectionQuery(objectId: string, section: string) {
   return useInfiniteQuery({
     queryKey: queryKeys.objectSection(objectId, section),
     initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => fetchObjectSection(objectId, section, pageParam),
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+  });
+}
+
+/** Comments before `cursor`, the point where the object page's own list starts. Loads on request. */
+export function useOlderObjectNotesQuery(objectId: string, cursor: string | null) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.objectOlderNotes(objectId, cursor),
+    enabled: false,
+    initialPageParam: cursor,
     queryFn: async ({ pageParam }) => {
-      const params = new URLSearchParams({ section });
-      if (pageParam) params.set('cursor', pageParam);
-      return readJson<{ items: unknown[]; nextCursor: string | null }>(
-        await fetch(`/api/objects/${objectId}/sections?${params.toString()}`),
-      );
+      const page = await fetchObjectSection(objectId, 'notes', pageParam);
+      return {
+        ...page,
+        items: (page.items as ObjectDetail['notes']).map((note) => ({
+          ...note,
+          createdAt: new Date(note.createdAt),
+          updatedAt: new Date(note.updatedAt),
+        })),
+      };
     },
     getNextPageParam: (lastPage) => lastPage.nextCursor,
   });

@@ -1,6 +1,6 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 
-import { createPgClient, type PgClient } from '#src/client.js';
+import { createPgClient, restoreDateSerializers, type PgClient } from '#src/client.js';
 import * as schema from '#src/schema/index.js';
 
 export * from '#src/schema/index.js';
@@ -32,6 +32,7 @@ export function getDb(): Db {
   }
   _client = createPgClient(url, { applicationName: resolveAppApplicationName() });
   _db = drizzle(_client, { schema });
+  restoreDateSerializers(_client);
   return _db;
 }
 

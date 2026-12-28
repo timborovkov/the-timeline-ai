@@ -1,41 +1,35 @@
 import { integrationSelections, integrations as integrationsTable } from '@timeline/db';
-import * as email from '@timeline/shared/email';
 import * as integrationsLib from '@timeline/shared/integrations';
-import * as rateLimit from '@timeline/shared/rate-limit';
 import { and, eq, inArray } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { db } from '@/lib/db';
-import { requireRedisQueue } from '@/lib/queue';
 import {
   payloadTooLargeResponse,
   readCappedTextBody,
   REQUEST_BODY_LIMITS,
 } from '@/lib/request-body';
-import { reportCaughtError, reportHandledEvent } from '@/lib/sentry-report';
+import { reportHandledEvent } from '@/lib/sentry-report';
+import { acceptWebhookDelivery, webhookIpLimit } from '@/lib/webhook-delivery';
 
-// Pull the Linear team id out of a webhook payload. The schema varies by
-// entity type — Linear puts it at different paths for Issue vs Comment
-// vs Project. Returns null when no team id can be resolved (we treat
-// that as "can't filter; drop conservatively" against selections).
-function extractLinearTeamId(payload: unknown): string | null {
-  if (!payload || typeof payload !== 'object') return null;
-  const p = payload as Record<string, unknown>;
-  const data = p.data as Record<string, unknown> | undefined;
-  if (!data) return null;
-  // Top-level teamId on the webhook envelope (Issue, Project).
-  if (typeof data.teamId === 'string') return data.teamId;
-  // Nested team object (some entity types).
-  const team = data.team as Record<string, unknown> | undefined;
-  if (team && typeof team.id === 'string') return team.id;
-  // Comment payloads carry the issue object with a teamId/team.
-  const issue = data.issue as Record<string, unknown> | undefined;
-  if (issue) {
-    if (typeof issue.teamId === 'string') return issue.teamId;
-    const issueTeam = issue.team as Record<string, unknown> | undefined;
-    if (issueTeam && typeof issueTeam.id === 'string') return issueTeam.id;
-  }
-  return null;
+function record(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+}
+
+// Linear puts the owning team at a different path per entity: Issue and Cycle
+// name one, Comment nests it under the issue, and Project lists every team in
+// `teamIds`. An empty result matches no selection.
+function linearTeamIds(payload: unknown): Set<string> {
+  const data = record(record(payload)?.data);
+  const issue = record(data?.issue);
+  const candidates = [
+    data?.teamId,
+    record(data?.team)?.id,
+    ...(Array.isArray(data?.teamIds) ? (data.teamIds as unknown[]) : []),
+    issue?.teamId,
+    record(issue?.team)?.id,
+  ];
+  return new Set(candidates.filter((id): id is string => typeof id === 'string'));
 }
 
 function stringField(record: Record<string, unknown>, key: string): string | null {
@@ -51,16 +45,8 @@ export const dynamic = 'force-dynamic';
 // Linear integrations.
 
 export async function POST(req: Request): Promise<Response> {
-  const clientIp = email.clientIpFromHeaders(req.headers);
-  if (clientIp) {
-    const rl = await rateLimit.checkRateLimit({
-      key: rateLimit.rateLimitKey('integration', 'linear_ip', clientIp),
-      ...rateLimit.RATE_LIMITS.integrationWebhook,
-    });
-    if (!rl.ok) {
-      return NextResponse.json({ ok: true, reason: 'rate_limited' }, { status: 200 });
-    }
-  }
+  const ipLimited = await webhookIpLimit('linear', req.headers);
+  if (ipLimited) return ipLimited;
   const sig = req.headers.get('linear-signature');
   const bodyResult = await readCappedTextBody(req, REQUEST_BODY_LIMITS.integrationWebhook);
   if (bodyResult.tooLarge) return payloadTooLargeResponse();
@@ -125,12 +111,9 @@ export async function POST(req: Request): Promise<Response> {
   if (rows.length === 0) {
     return NextResponse.json({ ok: true, reason: 'no_matching_tenant' }, { status: 200 });
   }
-  // Phase 11 — respect linear.team selections. The scheduled sync only
-  // pulls data for selected teams; the webhook should match. Pull the
-  // payload's team id once, then filter each integration's selections
-  // against it. An integration with no linear.team selections drops
-  // the event (same strict posture as github.repo).
-  const payloadTeamId = extractLinearTeamId(payload);
+  // The scheduled sync only reads selected teams, so the webhook matches them
+  // too. An integration with no linear.team selections drops the event.
+  const payloadTeamIds = linearTeamIds(payload);
   const selectionRows = await db
     .select({
       integrationId: integrationSelections.integrationId,
@@ -146,35 +129,22 @@ export async function POST(req: Request): Promise<Response> {
         ),
       ),
     );
-  const teamsByIntegration = new Map<string, Set<string>>();
-  for (const r of selectionRows) {
-    let set = teamsByIntegration.get(r.integrationId);
-    if (!set) {
-      set = new Set();
-      teamsByIntegration.set(r.integrationId, set);
-    }
-    set.add(r.externalId);
-  }
-  const matchingRows = rows.filter((integration) => {
-    const selectedTeams = teamsByIntegration.get(integration.id);
-    return selectedTeams && selectedTeams.size > 0
-      ? payloadTeamId !== null && selectedTeams.has(payloadTeamId)
-      : false;
-  });
+  const matched = selectionRows.filter((row) => payloadTeamIds.has(row.externalId));
+  const matchingRows = rows.filter((integration) =>
+    matched.some((row) => row.integrationId === integration.id),
+  );
   if (matchingRows.length === 0) {
     return NextResponse.json({ ok: true });
   }
-  const payloadRecord =
-    payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+  const payloadRecord = record(payload) ?? {};
   const externalDeliveryId = req.headers.get('linear-delivery') ?? null;
-  let deliveryId: string;
-  try {
-    const recorded = await integrationsLib.recordWebhookDeliveryTargets(db, {
+  return acceptWebhookDelivery(
+    {
       provider: 'linear',
       externalDeliveryId,
       externalAccountId: orgId,
-      resourceKind: payloadTeamId ? 'linear.team' : null,
-      externalResourceId: payloadTeamId,
+      resourceKind: 'linear.team',
+      externalResourceId: matched[0]?.externalId ?? null,
       eventType: stringField(payloadRecord, 'type') ?? 'unknown',
       action: stringField(payloadRecord, 'action'),
       headers: {
@@ -183,41 +153,8 @@ export async function POST(req: Request): Promise<Response> {
       },
       payload,
       dedupKey: integrationsLib.webhookDeliveryDedupKey('linear', body, externalDeliveryId),
-      targets: matchingRows.map((integration) => ({
-        teamId: integration.teamId,
-        integrationId: integration.id,
-        providerConnectionId: integration.providerConnectionId,
-      })),
-    });
-    if (!recorded.deliveryId) return NextResponse.json({ ok: true, reason: 'no_active_targets' });
-    deliveryId = recorded.deliveryId;
-  } catch (err) {
-    reportCaughtError(err, {
-      surface: 'background',
-      operation: 'linear_webhook_record_delivery',
-      tags: { provider: 'linear' },
-    });
-    return NextResponse.json({ ok: false, reason: 'delivery_persist_failed' }, { status: 503 });
-  }
-  let queue: Awaited<ReturnType<typeof requireRedisQueue>>;
-  try {
-    queue = await requireRedisQueue();
-  } catch (err) {
-    reportCaughtError(err, {
-      surface: 'background',
-      operation: 'linear_webhook_enqueue_sync',
-      tags: { provider: 'linear' },
-    });
-    return NextResponse.json({ ok: true });
-  }
-  try {
-    await queue.enqueueWebhookDeliveryJob({ deliveryId });
-  } catch (err) {
-    reportCaughtError(err, {
-      surface: 'background',
-      operation: 'linear_webhook_enqueue_delivery',
-      tags: { provider: 'linear' },
-    });
-  }
-  return NextResponse.json({ ok: true });
+      targets: matchingRows,
+    },
+    orgId,
+  );
 }

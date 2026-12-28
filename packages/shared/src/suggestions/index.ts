@@ -36,6 +36,7 @@ import {
 } from '#src/suggestions/record-maintenance.js';
 import { rejectSuggestionItem } from '#src/suggestions/reject.js';
 import { uniqueActiveObjectByName } from '#src/suggestions/relationship-endpoints.js';
+import { recoverInterruptedTaskCreateAcceptances } from '#src/suggestions/resolution.js';
 import {
   confirmExistingTaskUpdate,
   reviseSuggestionItem,
@@ -45,6 +46,7 @@ import {
 import { reconcileStaleSuggestionItem } from '#src/suggestions/stale.js';
 import { acceptedConversationTaskEvidence } from '#src/suggestions/task-evidence.js';
 
+export { listTeamsWithInterruptedTaskCreateAcceptances } from '#src/suggestions/resolution.js';
 export { suggestionDedupeKey } from '#src/suggestions/dedupe-key.js';
 export {
   attachUniqueHubsToBundles,
@@ -124,6 +126,10 @@ export function createSuggestionScope(deps: SuggestionScopeDeps) {
     reconcileDuplicatePendingApprovals: reconcileDuplicatePendingApprovals.bind(null, ctx),
     inspectSuggestionEvidence: inspectSuggestionEvidence.bind(null, ctx),
     rejectSuggestionItem: rejectSuggestionItem.bind(null, ctx),
+    recoverInterruptedTaskCreateAcceptances: recoverInterruptedTaskCreateAcceptances.bind(
+      null,
+      ctx,
+    ),
     acceptAll: acceptAll.bind(null, ctx),
     acceptSelected: acceptSelected.bind(null, ctx),
     reviseSuggestionItem: reviseSuggestionItem.bind(null, ctx),

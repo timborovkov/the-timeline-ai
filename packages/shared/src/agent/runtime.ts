@@ -85,10 +85,14 @@ export interface AgentTurnBilling {
   totalUsd(): number;
   /** Tokens of every completed step, including the part served from prompt cache. */
   tokens(): AiTokenUsage | undefined;
-  settle(model?: string, options?: { providerUsageIncomplete?: boolean }): Promise<void>;
+  settle(
+    model?: string,
+    options?: { providerUsageIncomplete?: boolean; answerUndelivered?: boolean },
+  ): Promise<void>;
   /** Settles completed steps of an aborted stream; their finish payloads may be missing. */
   settleAborted(steps: readonly OpenRouterFinishEvent[], model?: string): Promise<void>;
   release(): Promise<void>;
+  /** For a turn that failed without an answer: any AI cost is kept, the turn is not counted. */
   settleOrRelease(model?: string): Promise<void>;
 }
 
@@ -204,6 +208,7 @@ function createTurnBilling(
         stage: 'agent.turn',
         stageUsd,
         ...(options?.providerUsageIncomplete ? { providerUsageIncomplete: true } : {}),
+        ...(options?.answerUndelivered ? { answerUndelivered: true } : {}),
         ...(model ? { model } : {}),
       });
     } catch (err) {
@@ -262,7 +267,7 @@ function createTurnBilling(
     },
     release,
     settleOrRelease: async (model) => {
-      if (hasUsage()) await settle(model);
+      if (hasUsage()) await settle(model, { answerUndelivered: true });
       else await release();
     },
   };

@@ -95,6 +95,67 @@ describe('extractTextFromMedia', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('continues a transcription that reaches the output limit, without losing or repeating lines', async () => {
+    const outputs = [
+      { finish: 'length', text: 'SUGGESTED_TITLE:\nScan\n\nSOURCE_TEXT:\npage one\npage tw' },
+      { finish: 'length', text: 'page two\npage three\npa' },
+      { finish: 'stop', text: 'page four\n\nVISUAL_DESCRIPTION:\nFour pages.' },
+    ];
+    const model = new MockLanguageModelV3({
+      doGenerate: (() => {
+        const next = outputs.shift();
+        if (!next) throw new Error('unexpected extra call');
+        return Promise.resolve({
+          finishReason: { unified: next.finish, raw: undefined },
+          usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+          content: [{ type: 'text', text: next.text }],
+          warnings: [],
+        });
+      }) as never,
+    });
+    const result = await extractTextFromMedia(
+      { body: Buffer.from('%PDF-1.4'), mediaType: 'application/pdf' },
+      { model },
+    );
+
+    expect(result).toEqual({
+      text: 'page one\npage two\npage three\npage four',
+      suggestedTitle: 'Scan',
+      visualDescription: 'Four pages.',
+      model: TIMELINE_MODELS.vision.id,
+    });
+    const continued = JSON.stringify(model.doGenerateCalls[1]?.prompt);
+    expect(continued).toContain('application/pdf');
+    expect(continued).toContain('page one');
+    expect(continued).not.toContain('page tw');
+  });
+
+  it('marks the text as incomplete when the document outlasts every call', async () => {
+    let calls = 0;
+    const model = new MockLanguageModelV3({
+      doGenerate: (() => {
+        calls += 1;
+        return Promise.resolve({
+          finishReason: { unified: 'length', raw: undefined },
+          usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+          content: [
+            { type: 'text', text: `${calls === 1 ? 'SOURCE_TEXT:\n' : ''}line ${String(calls)}\n` },
+          ],
+          warnings: [],
+        });
+      }) as never,
+    });
+    const result = await extractTextFromMedia(
+      { body: Buffer.from('%PDF-1.4'), mediaType: 'application/pdf' },
+      { model },
+    );
+
+    expect(calls).toBeLessThan(20);
+    expect(result.truncated).toBe(true);
+    expect(result.text).toContain(`line ${String(calls)}`);
+    expect(result.text).toContain('has not been read');
+  });
+
   it('sends an image content part for image/* media types', async () => {
     const { model, calls } = makeCapturingModel(
       'SUGGESTED_TITLE:\nCRM export screenshot\n\nSOURCE_TEXT:\nalt text from screenshot\n\nVISUAL_DESCRIPTION:\nA screenshot of a web app.',

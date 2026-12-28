@@ -87,6 +87,8 @@ await vi.mock(
 
 const { createHmac } = await import('node:crypto');
 const { resetEnvForTests } = await import('@timeline/shared/env');
+const checkRateLimitMock = (await import('@timeline/shared/rate-limit'))
+  .checkRateLimit as unknown as ReturnType<typeof vi.fn>;
 
 const { POST } = await import('./route.js');
 
@@ -216,6 +218,25 @@ describe('POST /api/slack/events', () => {
     expect(fakes.handleSlackEnvelope).not.toHaveBeenCalled();
     accept();
     expect((await response).status).toBe(200);
+  });
+
+  it('requests redelivery of events past the shared and per-user rates', async () => {
+    const limited = { ok: false, retryAfterMs: 2_500 };
+    for (const beforeLimit of [0, 1]) {
+      if (beforeLimit) checkRateLimitMock.mockResolvedValueOnce({ ok: true });
+      checkRateLimitMock.mockResolvedValueOnce(limited);
+      const response = await POST(
+        slackRequest({
+          type: 'event_callback',
+          team_id: 'T_SLACK',
+          event_id: 'EvBusy',
+          event: { type: 'message', user: 'U_SLACK' },
+        }),
+      );
+      expect(response.status).toBe(429);
+      expect(response.headers.get('retry-after')).toBe('3');
+    }
+    expect(fakes.enqueueSlackInbound).not.toHaveBeenCalled();
   });
 
   it('requests redelivery when a channel event cannot be queued', async () => {

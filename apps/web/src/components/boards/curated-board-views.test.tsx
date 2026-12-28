@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 
 const fakes = vi.hoisted(() => ({
   updateItem: vi.fn(),
+  updateItems: vi.fn(),
   notifyAction: vi.fn(async ({ run }: { run: () => Promise<{ error?: string }> }) => run()),
 }));
 
@@ -125,6 +126,8 @@ describe('CuratedBoardList', () => {
     cleanup();
     fakes.updateItem.mockReset();
     fakes.updateItem.mockResolvedValue({ ok: true });
+    fakes.updateItems.mockReset();
+    fakes.updateItems.mockResolvedValue({ ok: true });
     fakes.notifyAction.mockClear();
   });
 
@@ -179,6 +182,7 @@ describe('CuratedBoardList', () => {
         ]}
         members={[{ id: 'user-1', label: 'Ada' }]}
         onUpdateItem={fakes.updateItem}
+        onUpdateItems={fakes.updateItems}
       />,
     );
 
@@ -189,12 +193,9 @@ describe('CuratedBoardList', () => {
     await user.click(screen.getByRole('button', { name: 'Set date' }));
 
     await waitFor(() => {
-      expect(fakes.updateItem).toHaveBeenCalledWith('item-1', {
-        dueAt: new Date('2026-07-04T00:00:00.000Z'),
-      });
-      expect(fakes.updateItem).toHaveBeenCalledWith('item-2', {
-        dueAt: new Date('2026-07-04T00:00:00.000Z'),
-      });
+      expect(fakes.updateItems.mock.calls).toEqual([
+        [['item-1', 'item-2'], { dueAt: new Date('2026-07-04T00:00:00.000Z') }],
+      ]);
     });
   });
 
@@ -313,7 +314,7 @@ describe('CuratedBoardList', () => {
 
   it('reports bulk update failures through the shared toast', async () => {
     const user = userEvent.setup();
-    fakes.updateItem.mockResolvedValueOnce({ error: 'Connection lost' });
+    fakes.updateItems.mockResolvedValueOnce({ error: 'Connection lost' });
     render(
       <CuratedBoardList
         boardId="board-1"
@@ -322,6 +323,7 @@ describe('CuratedBoardList', () => {
         items={[boardItem()]}
         members={[]}
         onUpdateItem={fakes.updateItem}
+        onUpdateItems={fakes.updateItems}
       />,
     );
 
@@ -357,6 +359,7 @@ describe('CuratedBoardList', () => {
         ]}
         members={[{ id: 'user-1', label: 'Ada' }]}
         onUpdateItem={fakes.updateItem}
+        onUpdateItems={fakes.updateItems}
       />,
     );
 
@@ -366,12 +369,9 @@ describe('CuratedBoardList', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Ada' }));
 
     await waitFor(() => {
-      expect(fakes.updateItem).toHaveBeenCalledWith('item-1', {
-        responsibleUserId: 'user-1',
-      });
-      expect(fakes.updateItem).toHaveBeenCalledWith('item-2', {
-        responsibleUserId: 'user-1',
-      });
+      expect(fakes.updateItems.mock.calls).toEqual([
+        [['item-1', 'item-2'], { responsibleUserId: 'user-1' }],
+      ]);
     });
   });
 });

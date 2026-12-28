@@ -1,5 +1,12 @@
-import { artifactClusterAnchors, artifactClusters, entities, type Db } from '@timeline/db';
-import { and, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
+import {
+  artifactClusterAnchors,
+  artifactClusters,
+  artifactEvidenceAssociations,
+  entities,
+  reconciliationOutputs,
+  type Db,
+} from '@timeline/db';
+import { and, asc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 
 import type {
   ArtifactAnchorInput,
@@ -140,4 +147,60 @@ export async function clusterForLinkedObject(
     strength: 'hard',
   });
   return created.clusterId;
+}
+
+/**
+ * Moves merged objects' evidence onto the survivor. A team has at most one
+ * cluster per object, so extra clusters are folded into the one that is kept.
+ */
+export async function transferObjectClusters(
+  tx: Pick<Db, 'delete' | 'execute' | 'select' | 'update'>,
+  input: { teamId: string; fromObjectIds: string[]; toObjectId: string },
+): Promise<void> {
+  const clusters = await tx
+    .select({ id: artifactClusters.id, objectId: artifactClusters.canonicalEntityId })
+    .from(artifactClusters)
+    .where(
+      and(
+        eq(artifactClusters.teamId, input.teamId),
+        inArray(artifactClusters.canonicalEntityId, [input.toObjectId, ...input.fromObjectIds]),
+      ),
+    )
+    .orderBy(asc(artifactClusters.createdAt), asc(artifactClusters.id))
+    .for('update');
+  const kept = clusters.find((cluster) => cluster.objectId === input.toObjectId) ?? clusters[0];
+  if (!kept) return;
+
+  for (const { id } of clusters) {
+    if (id === kept.id) continue;
+    await tx.execute(sql`
+      DELETE FROM ${artifactEvidenceAssociations} AS moved
+      USING ${artifactEvidenceAssociations} AS existing
+      WHERE moved.team_id = ${input.teamId}
+        AND moved.cluster_id = ${id}
+        AND existing.team_id = moved.team_id
+        AND existing.cluster_id = ${kept.id}
+        AND existing.evidence_id = moved.evidence_id
+        AND existing.role = moved.role
+        AND existing.association_source = moved.association_source
+    `);
+    for (const table of [
+      artifactEvidenceAssociations,
+      artifactClusterAnchors,
+      reconciliationOutputs,
+    ]) {
+      await tx
+        .update(table)
+        .set({ clusterId: kept.id })
+        .where(and(eq(table.teamId, input.teamId), eq(table.clusterId, id)));
+    }
+    await tx
+      .delete(artifactClusters)
+      .where(and(eq(artifactClusters.teamId, input.teamId), eq(artifactClusters.id, id)));
+  }
+  if (kept.objectId !== input.toObjectId)
+    await tx
+      .update(artifactClusters)
+      .set({ canonicalEntityId: input.toObjectId, updatedAt: new Date() })
+      .where(and(eq(artifactClusters.teamId, input.teamId), eq(artifactClusters.id, kept.id)));
 }

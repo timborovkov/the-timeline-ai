@@ -242,7 +242,10 @@ async function loadObjectsIndexPage({
       loadObjectRowsPage(scope.objects, null, objectFilter),
       scope.objects.countObjects(objectFilter),
       activeFilters ? scope.objects.countObjects(unfilteredObjectFilter) : Promise.resolve(null),
-      scope.suggestions.listPendingSuggestions(),
+      scope.suggestions.listPendingSuggestions({
+        targetKinds: ['object', 'object_merge'],
+        bundleKind: 'object_cleanup',
+      }),
       scope.timeline.listMembers(),
     ]);
   const memberIds = members.map((member) => member.userId);

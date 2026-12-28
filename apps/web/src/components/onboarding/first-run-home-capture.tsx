@@ -7,6 +7,9 @@ import { useEffect } from 'react';
 
 import { CaptureStartedTime } from '@/components/onboarding/processing-screen';
 
+/** Each refresh renders all of Home. A capture with no progress stops after about ten minutes. */
+const MAX_REFRESHES = 20;
+
 export function FirstRunHomeCapture({
   ready,
   failed,
@@ -29,13 +32,32 @@ export function FirstRunHomeCapture({
   const router = useRouter();
   useEffect(() => {
     if (ready || failed) return;
-    const id = setInterval(() => {
-      if (document.visibilityState === 'visible') router.refresh();
-    }, 2500);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    function schedule(): void {
+      clearTimeout(timer);
+      if (document.hidden || attempt >= MAX_REFRESHES) return;
+      timer = setTimeout(
+        () => {
+          attempt += 1;
+          router.refresh();
+          schedule();
+        },
+        Math.min(2_500 * 2 ** attempt, 30_000),
+      );
+    }
+    function onVisibilityChange(): void {
+      attempt = 0;
+      schedule();
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    schedule();
     return () => {
-      clearInterval(id);
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [ready, failed, router]);
+    // Progress restarts the short interval.
+  }, [ready, failed, completed, router]);
 
   const connectorLabel =
     connectorWaiting === 'slack' ? 'Waiting for Slack' : 'Waiting for Telegram';

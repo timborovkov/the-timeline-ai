@@ -50,11 +50,6 @@ export const objectChanges = pgTable(
     changedAt: timestamp('changed_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    index('object_changes_team_entity_changed_idx').on(
-      table.teamId,
-      table.entityId,
-      table.changedAt,
-    ),
     index('object_changes_team_entity_changed_id_idx').on(
       table.teamId,
       table.entityId,

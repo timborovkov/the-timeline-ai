@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { requireRedisQueue } from '@/lib/queue';
 import { readCappedTextBody, payloadTooLargeResponse } from '@/lib/request-body';
+import { rateLimitedResponse } from '@/lib/webhook-delivery';
 
 // react-doctor-disable-next-line react-doctor/webhook-signature-risk -- acceptGranolaDelivery verifies the raw-body HMAC and timestamp against the endpoint secret before parsing or storing metadata.
 export async function POST(
@@ -20,7 +21,7 @@ export async function POST(
     ...RATE_LIMITS.integrationWebhook,
     failureMode: 'closed',
   });
-  if (!limit.ok) return new Response(null, { status: 429 });
+  if (!limit.ok) return rateLimitedResponse(limit.retryAfterMs);
   const body = await readCappedTextBody(request, 16_384);
   if (body.tooLarge) return payloadTooLargeResponse();
   try {

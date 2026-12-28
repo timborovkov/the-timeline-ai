@@ -26,7 +26,7 @@ export interface SuggestionScopeDeps {
   acceptance: SuggestionAcceptanceUnitOfWork;
   recordMaintenanceWorker?: boolean;
   /** Team-visible object reads by the system principal, for verifying native tracker proposals. */
-  systemObjects: () => Pick<ObjectScope, 'getObject' | 'listObjects'>;
+  systemObjects: () => Pick<ObjectScope, 'getObjectRecord' | 'listObjects'>;
 }
 
 export const log = childLogger('suggestions');

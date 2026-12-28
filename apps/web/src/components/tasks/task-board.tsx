@@ -31,12 +31,10 @@ import {
 } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 
+import { bulkUpdateObjectsAction } from '@/app/actions/bulk-updates';
 import {
   loadTaskPrimaryProjectsAction,
   loadTaskRowsAction,
-  resetTaskCategoryAction,
-  setTaskCategoryAction,
-  setTaskProjectAction,
   updateObjectAction,
 } from '@/app/actions/objects';
 import { ChatViewContextBinder } from '@/components/chat/chat-view-context';
@@ -52,6 +50,7 @@ import { SelectionBar } from '@/components/collections/selection-bar';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { DueDateDisplay } from '@/components/due-date-display';
 import { EmptyState } from '@/components/empty-state';
+import { InlineError } from '@/components/inline-error';
 import { CompactKanbanCardSkeleton } from '@/components/loading-states';
 import { ParamLink } from '@/components/navigation-pending';
 import { DiscussionCountBadge } from '@/components/objects/discussion-count-badge';
@@ -64,15 +63,15 @@ import { TaskCategorySelect } from '@/components/tasks/task-category-select';
 import { TaskProjectSelect } from '@/components/tasks/task-project-select';
 import { taskViewHref, type TaskView } from '@/components/tasks/task-view';
 import { useAppDialog } from '@/components/ui/app-dialog';
+import { Button } from '@/components/ui/button';
 import { ItemActionGroup } from '@/components/ui/item-actions';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
-import { countFailedBulkActions, runBulkActions } from '@/lib/bulk-actions';
 import { chatViewLabel } from '@/lib/chat-view';
 import { displayText } from '@/lib/display-dates';
 import { capitalizeLabel } from '@/lib/humanize';
 import { kanbanCollisionDetection } from '@/lib/kanban-collision';
 import { kanbanKeyboardCoordinates } from '@/lib/kanban-keyboard';
-import { notifyAction, notifyError } from '@/lib/notify';
+import { notifyAction } from '@/lib/notify';
 import { objectDetailHref } from '@/lib/object-links';
 import { taskListStatusRank } from '@/lib/object-status-options';
 import { displayObjectTitle } from '@/lib/object-title';
@@ -116,6 +115,14 @@ type TaskPatch = Partial<
   Pick<objects.ObjectRow, 'status' | 'assigneeUserId' | 'dueAt' | 'priority'>
 >;
 type TaskPatchKey = keyof TaskPatch;
+type TaskBulkChange =
+  | { patch: TaskPatch }
+  | { category: TaskCategory | 'automatic' }
+  | { project: TaskMemberOption | null };
+interface TaskUpdateResult {
+  ok?: boolean;
+  error?: string;
+}
 
 function taskPatchLabel(patch: TaskPatch): string {
   if (patch.status !== undefined) return 'status';
@@ -186,7 +193,6 @@ type TaskCategoryStateRow = Pick<
 interface TaskBoardState {
   pagination: TaskPaginationState;
   loadErrorFilterKey: string | null;
-  loadError: string | null;
   selectedFilterKey: string | null;
   selectedIds: ReadonlySet<string>;
   rowPatches: Record<string, TaskPatchOverlay>;
@@ -202,7 +208,7 @@ type MoveUiAction =
     };
 
 type TaskBoardAction =
-  | { type: 'load-error'; message: string | null; filterKey: string }
+  | { type: 'load-error'; filterKey: string }
   | {
       type: 'append-page';
       rows: TaskObjectRow[];
@@ -221,7 +227,6 @@ const INITIAL_MOVE_UI: MoveUiState = {
 const INITIAL_TASK_BOARD_STATE: TaskBoardState = {
   pagination: { filterKey: null, appendedRows: [], cursor: null },
   loadErrorFilterKey: null,
-  loadError: null,
   selectedFilterKey: null,
   selectedIds: new Set(),
   rowPatches: {},
@@ -243,13 +248,14 @@ function reduceSetState<T>(current: T, next: SetStateAction<T>): T {
 function taskBoardReducer(state: TaskBoardState, action: TaskBoardAction): TaskBoardState {
   switch (action.type) {
     case 'load-error':
-      return { ...state, loadErrorFilterKey: action.filterKey, loadError: action.message };
+      return { ...state, loadErrorFilterKey: action.filterKey };
     case 'append-page': {
       const currentRows =
         action.filterKey === state.pagination.filterKey ? state.pagination.appendedRows : [];
       const seen = new Set(currentRows.map((row) => row.id));
       return {
         ...state,
+        loadErrorFilterKey: null,
         pagination: {
           filterKey: action.filterKey,
           appendedRows: [...currentRows, ...action.rows.filter((row) => !seen.has(row.id))],
@@ -262,7 +268,6 @@ function taskBoardReducer(state: TaskBoardState, action: TaskBoardAction): TaskB
         ...state,
         pagination: INITIAL_TASK_BOARD_STATE.pagination,
         loadErrorFilterKey: null,
-        loadError: null,
       };
     case 'selected':
       return {
@@ -497,7 +502,7 @@ function useTaskBoardController({
   const [, startTransition] = useTransition();
   const [moveUi, dispatchMoveUi] = useReducer(moveUiReducer, INITIAL_MOVE_UI);
   const { rowPatches } = boardState;
-  const loadError = boardState.loadErrorFilterKey === filterKey ? boardState.loadError : null;
+  const loadError = boardState.loadErrorFilterKey === filterKey ? 'Couldn’t load more tasks' : null;
   const selectedIds =
     boardState.selectedFilterKey === filterKey ? boardState.selectedIds : EMPTY_SELECTED_IDS;
   const setSelectedIds: Dispatch<SetStateAction<ReadonlySet<string>>> = useCallback(
@@ -736,94 +741,91 @@ function useTaskBoardController({
     });
   }
 
-  async function updateTask(
-    id: string,
-    patch: TaskPatch,
-    options: { silent?: boolean } = {},
-  ): Promise<{ ok?: boolean; error?: string }> {
-    const previousPatch = rowPatches[id];
-    const row = effectiveRows.find((candidate) => candidate.id === id);
-    setRowPatches((current) =>
-      row ? patchTaskRow(current, id, patch, taskPatchBaseline(row, patch)) : current,
-    );
-    const rollback = () => {
-      setRowPatches((current) => {
-        if (previousPatch) return { ...current, [id]: previousPatch };
-        const { [id]: _removed, ...rest } = current;
-        return rest;
-      });
+  function showTaskPatch(ids: string[], patch: TaskPatch): (failedIds: string[]) => void {
+    const rowsById = new Map(effectiveRows.map((row) => [row.id, row]));
+    setRowPatches((current) => {
+      let next = current;
+      for (const id of ids) {
+        const row = rowsById.get(id);
+        if (row) next = patchTaskRow(next, id, patch, taskPatchBaseline(row, patch));
+      }
+      return next;
+    });
+    return (failedIds) => {
+      const failed = new Set(failedIds);
+      setRowPatches((current) =>
+        Object.fromEntries([
+          ...Object.entries(current).filter(([id]) => !failed.has(id)),
+          ...Object.entries(rowPatches).filter(([id]) => failed.has(id)),
+        ]),
+      );
     };
-    const run = () => updateObjectAction({ id, ...serializeTaskPatch(patch) });
+  }
+
+  async function updateTask(id: string, patch: TaskPatch): Promise<TaskUpdateResult> {
+    const row = effectiveRows.find((candidate) => candidate.id === id);
+    const revert = showTaskPatch([id], patch);
     const previous = row ? previousTaskPatch(row, patch) : {};
     const label = taskPatchLabel(patch);
-    const result = options.silent
-      ? await run()
-      : await notifyAction({
-          id: `object:${id}`,
-          loading: `Updating ${label}…`,
-          success: `${capitalizeLabel(label)} updated`,
-          error: `Couldn’t update ${label}`,
-          run,
-          undo: {
-            run: async () => {
-              rollback();
-              return updateObjectAction({
-                id,
-                ...serializeTaskPatch(previous),
-              });
-            },
-          },
-        });
+    const result = await notifyAction({
+      id: `object:${id}`,
+      loading: `Updating ${label}…`,
+      success: `${capitalizeLabel(label)} updated`,
+      error: `Couldn’t update ${label}`,
+      run: () => updateObjectAction({ id, ...serializeTaskPatch(patch) }),
+      undo: {
+        run: async () => {
+          revert([id]);
+          return updateObjectAction({
+            id,
+            ...serializeTaskPatch(previous),
+          });
+        },
+      },
+    });
     // updateObjectAction revalidates on success, so its response already re-renders
     // the board. Resync with the server only after a failure.
     if (result.error) {
-      rollback();
+      revert([id]);
       router.refresh();
     }
     return result;
   }
 
-  async function updateTasks(ids: string[], patch: TaskPatch): Promise<{ failed: number }> {
-    const results = await runBulkActions(ids, (id) => updateTask(id, patch, { silent: true }));
-    return { failed: countFailedBulkActions(results) };
-  }
-
-  async function updateTaskCategories(
-    ids: string[],
-    category: TaskCategory | 'automatic',
-  ): Promise<{ failed: number }> {
-    const results = await runBulkActions(ids, (id) =>
-      category === 'automatic'
-        ? resetTaskCategoryAction({ id })
-        : setTaskCategoryAction({ id, category }),
-    );
-    const failed = countFailedBulkActions(results);
-    // Successful category actions revalidate, so only a fully failed batch needs a resync.
-    if (failed === ids.length) router.refresh();
-    return { failed };
-  }
-
-  async function updateTaskProjects(
-    ids: string[],
-    project: TaskMemberOption | null,
-  ): Promise<{ failed: number }> {
-    for (const id of ids) updatePrimaryProject(id, project);
-    const results = await runBulkActions(ids, (id) =>
-      setTaskProjectAction({ id, projectId: project?.id ?? null }),
-    );
-    let failed = 0;
-    for (const [index, result] of results.entries()) {
-      const id = ids[index];
-      if (!id) continue;
-      if (result.status === 'rejected' || Boolean(result.value.error)) {
-        failed += 1;
-        revertPrimaryProject(id);
-      } else {
-        commitPrimaryProject(id);
-      }
+  async function updateTasks(ids: string[], change: TaskBulkChange): Promise<TaskUpdateResult> {
+    let revert: ((failedIds: string[]) => void) | undefined;
+    if ('patch' in change) {
+      revert = showTaskPatch(ids, change.patch);
+    } else if ('project' in change) {
+      for (const id of ids) updatePrimaryProject(id, change.project);
+      revert = (failedIds) => {
+        for (const id of failedIds) revertPrimaryProject(id);
+      };
     }
-    router.refresh();
-    return { failed };
+    let result: Awaited<ReturnType<typeof bulkUpdateObjectsAction>>;
+    try {
+      result = await bulkUpdateObjectsAction({
+        ids,
+        change:
+          'patch' in change
+            ? { patch: serializeTaskPatch(change.patch) }
+            : 'project' in change
+              ? { projectId: change.project?.id ?? null }
+              : change,
+      });
+    } catch (error) {
+      revert?.(ids);
+      router.refresh();
+      throw error;
+    }
+    const failedIds = new Set(result.error ? (result.failedItemIds ?? ids) : []);
+    revert?.([...failedIds]);
+    if ('project' in change) {
+      for (const id of ids) if (!failedIds.has(id)) commitPrimaryProject(id);
+    }
+    // Any saved item revalidates, so only a fully failed batch needs a resync.
+    if (failedIds.size === ids.length) router.refresh();
+    return result;
   }
 
   function loadMoreTasks(): void {
@@ -836,7 +838,7 @@ function useTaskBoardController({
           ...(Object.keys(filterParams).length > 0 ? { filters: filterParams } : {}),
         });
         if (page.error) {
-          notifyError('tasks:load-more', 'Couldn’t load more tasks');
+          dispatchBoard({ type: 'load-error', filterKey });
           return;
         }
         dispatchBoard({
@@ -847,7 +849,7 @@ function useTaskBoardController({
         });
       } catch (error) {
         if (recoverFromStaleServerAction(error)) return;
-        notifyError('tasks:load-more', 'Couldn’t load more tasks');
+        dispatchBoard({ type: 'load-error', filterKey });
       } finally {
         loadMoreLockRef.current = false;
       }
@@ -871,8 +873,6 @@ function useTaskBoardController({
     setSelectedIds,
     updateTask,
     updateTasks,
-    updateTaskCategories,
-    updateTaskProjects,
     updatePrimaryProject,
     commitPrimaryProject,
     revertPrimaryProject,
@@ -913,8 +913,6 @@ function TaskBoardView({
   filterParams = EMPTY_FILTER_PARAMS,
   updateTask,
   updateTasks,
-  updateTaskCategories,
-  updateTaskProjects,
   updatePrimaryProject,
   commitPrimaryProject,
   revertPrimaryProject,
@@ -1000,8 +998,6 @@ function TaskBoardView({
               setSelectedIds={setSelectedIds}
               onUpdateTask={updateTask}
               onUpdateTasks={updateTasks}
-              onUpdateTaskCategories={updateTaskCategories}
-              onUpdateTaskProjects={updateTaskProjects}
               onProjectChange={updatePrimaryProject}
               onProjectChangeCommitted={commitPrimaryProject}
               onProjectChangeReverted={revertPrimaryProject}
@@ -1013,12 +1009,14 @@ function TaskBoardView({
               onLoadMore={loadMoreTasks}
             />
           )}
-          {view === 'kanban' &&
-          effectiveRows.length > 0 &&
-          !canLoadMore &&
-          !loadingMore &&
-          !loadError ? (
-            <CollectionBound label="No more matching tasks" className="shrink-0 px-4 md:px-8" />
+          {view === 'kanban' ? (
+            <TaskKanbanFooter
+              hasRows={effectiveRows.length > 0}
+              canLoadMore={canLoadMore}
+              loadingMore={loadingMore}
+              loadError={loadError}
+              loadMoreTasks={loadMoreTasks}
+            />
           ) : null}
         </div>
         <DragOverlay
@@ -1139,11 +1137,7 @@ function SelectedTaskDetail({
   hydratedPrimaryProjects: objects.TaskPrimaryProjectRow[];
   view: TaskView;
   filterParams: Record<string, string>;
-  updateTask: (
-    id: string,
-    patch: TaskPatch,
-    options?: { silent?: boolean },
-  ) => Promise<{ ok?: boolean; error?: string }>;
+  updateTask: (id: string, patch: TaskPatch) => Promise<TaskUpdateResult>;
   updatePrimaryProject: (taskId: string, project: { id: string; label: string } | null) => void;
   commitPrimaryProject: (taskId: string) => void;
   revertPrimaryProject: (taskId: string) => void;
@@ -1210,11 +1204,7 @@ function TaskKanbanColumns({
   members: TaskMemberOption[];
   projects: TaskMemberOption[];
   hydratedPrimaryProjects: objects.TaskPrimaryProjectRow[];
-  updateTask: (
-    id: string,
-    patch: TaskPatch,
-    options?: { silent?: boolean },
-  ) => Promise<{ ok?: boolean; error?: string }>;
+  updateTask: (id: string, patch: TaskPatch) => Promise<TaskUpdateResult>;
   updatePrimaryProject: (taskId: string, project: { id: string; label: string } | null) => void;
   commitPrimaryProject: (taskId: string) => void;
   revertPrimaryProject: (taskId: string) => void;
@@ -1247,15 +1237,57 @@ function TaskKanbanColumns({
           onProjectChangeReverted={revertPrimaryProject}
           taskHref={(taskId) => taskHref(taskId, filterParams)}
           pinnedObjectIds={pinnedObjectIdSet}
-          canLoadMore={canLoadMore}
-          loadingMore={loadingMore}
-          loadError={loadError}
+          canAutoLoad={canLoadMore && !loadError}
+          loadingMore={loadingMore && !loadError}
           onLoadMore={loadMoreTasks}
         />
       ))}
     </section>
   );
-} // react-doctor-disable-next-line react-doctor/no-multi-comp -- Task board subviews share task patch types, column state, and local selection behavior; moving them is a separate file-layout migration.
+}
+
+function TaskKanbanFooter({
+  hasRows,
+  canLoadMore,
+  loadingMore,
+  loadError,
+  loadMoreTasks,
+}: {
+  hasRows: boolean;
+  canLoadMore: boolean;
+  loadingMore: boolean;
+  loadError: string | null;
+  loadMoreTasks: () => void;
+}) {
+  if (loadError) {
+    return (
+      <div className="shrink-0 px-4 py-3 md:px-8">
+        <InlineError message={loadError} onRetry={loadMoreTasks} retrying={loadingMore} />
+      </div>
+    );
+  }
+  if (canLoadMore) {
+    return (
+      <div className="flex shrink-0 justify-center py-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-xs text-fg-muted"
+          disabled={loadingMore}
+          onClick={loadMoreTasks}
+        >
+          Load more
+        </Button>
+      </div>
+    );
+  }
+  return hasRows ? (
+    <CollectionBound label="No more matching tasks" className="shrink-0 px-4 md:px-8" />
+  ) : null;
+}
+
+// react-doctor-disable-next-line react-doctor/no-multi-comp -- Task board subviews share task patch types, column state, and local selection behavior; moving them is a separate file-layout migration.
 function TaskListView({
   rows,
   columns,
@@ -1267,8 +1299,6 @@ function TaskListView({
   setSelectedIds,
   onUpdateTask,
   onUpdateTasks,
-  onUpdateTaskCategories,
-  onUpdateTaskProjects,
   onProjectChange,
   onProjectChangeCommitted,
   onProjectChangeReverted,
@@ -1287,16 +1317,8 @@ function TaskListView({
   selectedTaskId: string | null;
   selectedIds: ReadonlySet<string>;
   setSelectedIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
-  onUpdateTask: (id: string, patch: TaskPatch) => Promise<{ ok?: boolean; error?: string }>;
-  onUpdateTasks: (ids: string[], patch: TaskPatch) => Promise<{ failed: number }>;
-  onUpdateTaskCategories: (
-    ids: string[],
-    category: TaskCategory | 'automatic',
-  ) => Promise<{ failed: number }>;
-  onUpdateTaskProjects: (
-    ids: string[],
-    project: TaskMemberOption | null,
-  ) => Promise<{ failed: number }>;
+  onUpdateTask: (id: string, patch: TaskPatch) => Promise<TaskUpdateResult>;
+  onUpdateTasks: (ids: string[], change: TaskBulkChange) => Promise<TaskUpdateResult>;
   onProjectChange: (taskId: string, project: TaskMemberOption | null) => void;
   onProjectChangeCommitted: (taskId: string) => void;
   onProjectChangeReverted: (taskId: string) => void;
@@ -1345,8 +1367,6 @@ function TaskListView({
         selectedIds={selectedIds}
         setSelectedIds={setSelectedIds}
         onUpdateTasks={onUpdateTasks}
-        onUpdateTaskCategories={onUpdateTaskCategories}
-        onUpdateTaskProjects={onUpdateTaskProjects}
         projects={projects}
       />
       <div ref={setScrollEl} className="min-h-0 flex-1 overflow-y-auto bg-bg">
@@ -1510,7 +1530,7 @@ function TaskListRow({
   selected: boolean;
   highlighted: boolean;
   onSelectedChange: (checked: boolean) => void;
-  onUpdateTask: (id: string, patch: TaskPatch) => Promise<{ ok?: boolean; error?: string }>;
+  onUpdateTask: (id: string, patch: TaskPatch) => Promise<TaskUpdateResult>;
   onProjectChange: (taskId: string, project: TaskMemberOption | null) => void;
   onProjectChangeCommitted: (taskId: string) => void;
   onProjectChangeReverted: (taskId: string) => void;
@@ -1518,13 +1538,12 @@ function TaskListRow({
   pinned: boolean;
 }) {
   const [saving, setSaving] = useState<string | null>(null);
-  const [, startTransition] = useTransition();
   const title = displayObjectTitle(row);
 
   function save(field: string, patch: TaskPatch): void {
     setSaving(field);
-    startTransition(async () => {
-      await onUpdateTask(row.id, patch);
+    // Outside a transition, so the new value shows before the server answers.
+    void onUpdateTask(row.id, patch).finally(() => {
       setSaving(null);
     });
   }
@@ -1721,8 +1740,6 @@ function TaskBulkToolbar({
   selectedIds,
   setSelectedIds,
   onUpdateTasks,
-  onUpdateTaskCategories,
-  onUpdateTaskProjects,
 }: {
   hasSyncedStatus: boolean;
   columns: string[];
@@ -1730,31 +1747,18 @@ function TaskBulkToolbar({
   projects: TaskMemberOption[];
   selectedIds: ReadonlySet<string>;
   setSelectedIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
-  onUpdateTasks: (ids: string[], patch: TaskPatch) => Promise<{ failed: number }>;
-  onUpdateTaskCategories: (
-    ids: string[],
-    category: TaskCategory | 'automatic',
-  ) => Promise<{ failed: number }>;
-  onUpdateTaskProjects: (
-    ids: string[],
-    project: TaskMemberOption | null,
-  ) => Promise<{ failed: number }>;
+  onUpdateTasks: (ids: string[], change: TaskBulkChange) => Promise<TaskUpdateResult>;
 }) {
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
   const dialog = useAppDialog();
   const selectedCount = selectedIds.size;
 
-  type BulkUpdate =
-    | { patch: TaskPatch }
-    | { category: TaskCategory | 'automatic' }
-    | { project: TaskMemberOption | null };
-
-  async function applyBulk(update: BulkUpdate): Promise<void> {
+  async function applyBulk(change: TaskBulkChange): Promise<void> {
     if (selectedCount === 0) return;
     const ids = [...selectedIds];
     if (
-      'category' in update &&
-      update.category === 'automatic' &&
+      'category' in change &&
+      change.category === 'automatic' &&
       !(await dialog.confirm({
         title: 'Use automatic category?',
         description: `${ids.length} selected ${ids.length === 1 ? 'task' : 'tasks'} will enqueue ${ids.length} model ${ids.length === 1 ? 'job' : 'jobs'}.`,
@@ -1763,27 +1767,18 @@ function TaskBulkToolbar({
     ) {
       return;
     }
-    startTransition(async () => {
-      const result = await notifyAction({
-        id: 'tasks:bulk',
-        loading: 'Updating tasks…',
-        success: `Updated ${ids.length} ${ids.length === 1 ? 'task' : 'tasks'}`,
-        error: 'Couldn’t update tasks',
-        run: async () => {
-          const outcome =
-            'category' in update
-              ? await onUpdateTaskCategories(ids, update.category)
-              : 'project' in update
-                ? await onUpdateTaskProjects(ids, update.project)
-                : await onUpdateTasks(ids, update.patch);
-          return outcome.failed > 0
-            ? { error: `${outcome.failed} of ${ids.length} updates failed.` }
-            : { ok: true };
-        },
-      });
-      if (result.error) return;
-      setSelectedIds(new Set());
+    setPending(true);
+    // Outside a transition, so the new values show before the server answers.
+    const result = await notifyAction({
+      id: 'tasks:bulk',
+      loading: 'Updating tasks…',
+      success: `Updated ${ids.length} ${ids.length === 1 ? 'task' : 'tasks'}`,
+      error: 'Couldn’t update tasks',
+      run: () => onUpdateTasks(ids, change),
+    }).finally(() => {
+      setPending(false);
     });
+    if (!result.error) setSelectedIds(new Set());
   }
 
   return (
@@ -1893,9 +1888,8 @@ function TaskColumn({
   onProjectChangeReverted,
   taskHref,
   pinnedObjectIds,
-  canLoadMore,
+  canAutoLoad,
   loadingMore,
-  loadError,
   onLoadMore,
 }: {
   id: string;
@@ -1906,15 +1900,14 @@ function TaskColumn({
   members: TaskMemberOption[];
   projects: TaskMemberOption[];
   primaryProjects: objects.TaskPrimaryProjectRow[];
-  onUpdateTask: (id: string, patch: TaskPatch) => Promise<{ ok?: boolean; error?: string }>;
+  onUpdateTask: (id: string, patch: TaskPatch) => Promise<TaskUpdateResult>;
   onProjectChange: (taskId: string, project: TaskMemberOption | null) => void;
   onProjectChangeCommitted: (taskId: string) => void;
   onProjectChangeReverted: (taskId: string) => void;
   taskHref: (taskId: string) => string;
   pinnedObjectIds: ReadonlySet<string>;
-  canLoadMore: boolean;
+  canAutoLoad: boolean;
   loadingMore: boolean;
-  loadError: string | null;
   onLoadMore: () => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id });
@@ -1935,7 +1928,15 @@ function TaskColumn({
         </h3>
         <span className="shrink-0 text-xs tabular-nums text-fg">{rows.length}</span>
       </div>
-      <div ref={setScrollEl} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div
+        ref={setScrollEl}
+        onScroll={(event) => {
+          // Lanes share one cursor, so a short lane never fills. Load on scroll, not on sight.
+          const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+          if (canAutoLoad && scrollHeight - scrollTop - clientHeight < 400) onLoadMore();
+        }}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      >
         <VirtualList
           items={rows}
           getItemKey={(row) => row.id}
@@ -1959,23 +1960,11 @@ function TaskColumn({
             />
           )}
         />
-        {rows.length > 0 ? (
-          <InfiniteScroll
-            hasMore={canLoadMore}
-            loading={loadingMore}
-            error={loadError}
-            onLoadMore={onLoadMore}
-            boundLabel="No more matching tasks"
-            hideBound
-            root={scrollEl}
-            className="space-y-1.5 py-1.5"
-            loadingContent={
-              <>
-                <CompactKanbanCardSkeleton />
-                <CompactKanbanCardSkeleton />
-              </>
-            }
-          />
+        {rows.length > 0 && loadingMore ? (
+          <output aria-label="Loading more" className="block w-full space-y-1.5 py-1.5">
+            <CompactKanbanCardSkeleton />
+            <CompactKanbanCardSkeleton />
+          </output>
         ) : null}
       </div>
     </section>
@@ -2004,7 +1993,7 @@ function TaskCard({
   members: TaskMemberOption[];
   projects: TaskMemberOption[];
   primaryProject: objects.TaskPrimaryProjectRow | null;
-  onUpdateTask: (id: string, patch: TaskPatch) => Promise<{ ok?: boolean; error?: string }>;
+  onUpdateTask: (id: string, patch: TaskPatch) => Promise<TaskUpdateResult>;
   onProjectChange: (taskId: string, project: TaskMemberOption | null) => void;
   onProjectChangeCommitted: (taskId: string) => void;
   onProjectChangeReverted: (taskId: string) => void;

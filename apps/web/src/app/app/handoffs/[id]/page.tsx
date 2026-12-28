@@ -18,7 +18,7 @@ export default async function HandoffPage({ params }: { params: Promise<{ id: st
   const body = handoffBodySchema.safeParse(row.body);
   if (!body.success) notFound();
   const [project, sources, commitments] = await Promise.all([
-    scope.objects.getObject(row.projectId),
+    scope.objects.getObjectRecord(row.projectId),
     resolveHandoffSources(scope, body.data.sources),
     scope.objects.listObjects({ id: body.data.commitments.map((item) => item.id), limit: 100 }),
   ]);

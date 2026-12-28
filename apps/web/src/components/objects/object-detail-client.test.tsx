@@ -184,7 +184,7 @@ await vi.mock(
 );
 
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
-const { act, cleanup, render, screen, waitFor } = await import('@testing-library/react');
+const { act, cleanup, render, screen, waitFor, within } = await import('@testing-library/react');
 const { default: userEvent } = await import('@testing-library/user-event');
 const { createElement } = await import('react');
 const { renderToStaticMarkup } = await import('react-dom/server');
@@ -1967,6 +1967,101 @@ describe('ObjectDetailClient', () => {
       expect(screen.getByText('Archived')).toBeTruthy();
       expect(screen.getByText('Recent changes')).toBeTruthy();
     });
+  });
+
+  it('loads comments older than the first page and edits one of them', async () => {
+    const user = userEvent.setup();
+    const note = (id: string, body: string, createdAt: string) => ({
+      id,
+      body,
+      authorUserId: 'user-1',
+      createdAt,
+      updatedAt: createdAt,
+    });
+    const requests: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      requests.push(input as string);
+      return requests.length === 1
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : Promise.resolve(
+            Response.json({
+              items: [note('note-1', 'First ever comment', '2026-05-01T09:00:00.000Z')],
+              nextCursor: null,
+            }),
+          );
+    });
+    vi.mocked(objectActions.updateNoteAction).mockResolvedValue({ ok: true });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ObjectDetailClient
+          detail={
+            {
+              ...detail,
+              notes: [note('note-2', 'Latest comment', '2026-06-02T09:00:00.000Z')],
+              olderNotesCursor: 'before-note-2',
+            } as never
+          }
+          userId="user-1"
+          suggestions={[]}
+        />
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Show older comments' }));
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    const oldest = await screen.findByText('First ever comment');
+    expect(requests.at(-1)).toBe(
+      '/api/objects/object-1/sections?section=notes&cursor=before-note-2',
+    );
+    expect(
+      oldest.compareDocumentPosition(screen.getByText('Latest comment')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show older comments' })).toBeNull();
+
+    const oldestItem = oldest.closest('li');
+    if (!oldestItem) throw new Error('Comment row missing');
+    await user.click(within(oldestItem).getByRole('button', { name: 'Edit' }));
+    const editor = screen.getByLabelText('Edit comment');
+    await user.clear(editor);
+    await user.type(editor, 'Corrected comment');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Corrected comment')).toBeTruthy();
+    fetchSpy.mockRestore();
+  });
+
+  it('shows later server changes after an edit here', async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient();
+    const element = (next: typeof detail) => (
+      <QueryClientProvider client={client}>
+        <ObjectDetailClient detail={next} userId="user-1" suggestions={[]} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(element(detail));
+    const status = () => screen.getByRole('button', { name: /^Status for/ }).textContent;
+
+    await user.click(screen.getByRole('button', { name: /^Status for/ }));
+    await user.selectOptions(screen.getByLabelText('Status'), 'doing');
+    const nameInput = screen.getByLabelText('Name');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Send renewed proposal{Enter}');
+    await waitFor(() => {
+      expect(objectActions.updateObjectAction).toHaveBeenCalledTimes(2);
+    });
+
+    // A render that predates the edit does not undo it.
+    rerender(element({ ...detail, updatedAt: new Date('2026-06-01T10:01:00.000Z') }));
+    expect(status()).toContain('In progress');
+
+    const saved = { ...detail, status: 'doing', canonicalName: 'Send renewed proposal' };
+    rerender(element(saved));
+    rerender(element({ ...saved, status: 'done', canonicalName: 'Renamed by a teammate' }));
+    await waitFor(() => {
+      expect(status()).toContain('Done');
+    });
+    expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('Renamed by a teammate');
   });
 
   it('preserves local form state when refreshed server props change updatedAt', async () => {

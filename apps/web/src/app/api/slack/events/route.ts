@@ -13,6 +13,7 @@ import {
   REQUEST_BODY_LIMITS,
 } from '@/lib/request-body';
 import { reportCaughtError, reportHandledEvent } from '@/lib/sentry-report';
+import { rateLimitedResponse } from '@/lib/webhook-delivery';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,7 +39,7 @@ export async function POST(req: Request): Promise<Response> {
   });
   if (!ipLimit.ok) {
     log.warn({ clientIp, retryAfterMs: ipLimit.retryAfterMs }, 'slack_events_ip_rate_limited');
-    return Response.json({ ok: true, reason: 'rate_limited' }, { status: 200 });
+    return rateLimitedResponse(ipLimit.retryAfterMs);
   }
 
   const bodyResult = await readCappedTextBody(req, REQUEST_BODY_LIMITS.integrationWebhook);
@@ -95,7 +96,7 @@ export async function POST(req: Request): Promise<Response> {
     });
     if (!actorLimit.ok) {
       log.warn({ actor, retryAfterMs: actorLimit.retryAfterMs }, 'slack_events_actor_rate_limited');
-      return Response.json({ ok: true, reason: 'rate_limited' }, { status: 200 });
+      return rateLimitedResponse(actorLimit.retryAfterMs);
     }
   }
 

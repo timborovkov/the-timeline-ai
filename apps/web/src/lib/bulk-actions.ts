@@ -25,10 +25,3 @@ export async function runBulkActions<T>(
   );
   return results;
 }
-
-export function countFailedBulkActions(
-  results: PromiseSettledResult<{ error?: string | undefined }>[],
-): number {
-  return results.filter((result) => result.status === 'rejected' || Boolean(result.value.error))
-    .length;
-}

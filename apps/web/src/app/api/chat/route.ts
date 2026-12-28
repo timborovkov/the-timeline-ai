@@ -413,7 +413,7 @@ export async function POST(req: Request): Promise<Response> {
     },
     selectTools: (nativeTools) =>
       filterToolSet(nativeTools, selectedNativeToolNames(toolSelection.groups)),
-    billingStages: ['agent.memory_compress', 'agent.title'],
+    billingStages: ['agent.memory_compress'],
     onBillingError: (phase, err, billingOperationId) => {
       log.warn({ err, teamId: active.teamId, billingOperationId }, `chat billing ${phase} failed`);
     },
@@ -482,8 +482,11 @@ export async function POST(req: Request): Promise<Response> {
     await billing.release();
     throw err;
   }
+  billing.addStageUsd('agent.memory_compress', memory.openRouterUsd);
+  if (memory.summaryError) {
+    reportCaughtError(memory.summaryError, { surface: 'api', operation: 'chat_memory_compress' });
+  }
   if (memory.newSummary) {
-    billing.addStageUsd('agent.memory_compress', memory.openRouterUsd);
     log.info(
       {
         teamId: active.teamId,
@@ -559,21 +562,17 @@ export async function POST(req: Request): Promise<Response> {
     },
     onEnd: async (e) => {
       const modelAttribution = llm.streamChatModelAttribution(e, modelId);
+      await billing.settle(modelAttribution.responseModelId || modelId);
       if (!req.signal.aborted && shouldTitleSession && sessionId) {
-        try {
-          billing.addStageUsd(
-            'agent.title',
-            await titleChatSession({ scope, sessionId, titleSourceMessage }),
-          );
-        } catch (err) {
+        // Not awaited: the stream stays open, and the turn unsaved, until this callback returns.
+        void titleChatSession({ scope, sessionId, titleSourceMessage }).catch((err: unknown) => {
           log.warn(
             { err, sessionId, teamId: active.teamId, userId: session.user.id },
             'chat title update failed',
           );
           reportCaughtError(err, { surface: 'background', operation: 'chat_title_update' });
-        }
+        });
       }
-      await billing.settle(modelAttribution.responseModelId || modelId);
       const answerText = 'text' in e && typeof e.text === 'string' ? e.text : '';
       const toolObservability = agent.summarizeAgentToolObservations({
         observations: turn.toolObservations,
@@ -631,6 +630,7 @@ export async function POST(req: Request): Promise<Response> {
                 ? { answerEvidence: turn.answerEvidence.snapshot() }
                 : undefined,
             onEnd: async ({ responseMessage, isContinuation, isAborted, isCancelled }) => {
+              const interrupted = isAborted || Boolean(isCancelled);
               if (!responseMessage.id || !responseMessage.parts.length) return;
               if (!sessionId) {
                 if (saveUnavailable)
@@ -646,16 +646,21 @@ export async function POST(req: Request): Promise<Response> {
                 sessionId,
                 expectedRevision: expectedRevision.current,
                 replace: isContinuation,
+                knownUserMessageIds: uiMessages.flatMap((message) =>
+                  message.role === 'user' ? [message.id] : [],
+                ),
                 turn: {
                   userMessage: isContinuation ? null : latestUserMessage,
                   assistantMessage: responseMessage,
                   metadata: {
                     ...completionMetadata,
                     ...(memory.newSummary && { memory_summary: memory.newSummary }),
-                    interrupted: isAborted || Boolean(isCancelled),
+                    interrupted,
+                    ...(interrupted &&
+                      latestUserMessage && { stopped_user_message_id: latestUserMessage.id }),
                     handoff_provenance: handoffProvenance(
                       responseMessage,
-                      uiMessages.length === 1 && !isContinuation && !isAborted && !isCancelled,
+                      uiMessages.length === 1 && !isContinuation && !interrupted,
                     ),
                   },
                   ...(approvalClaim && { approvalClaimId: approvalClaim.claimId }),

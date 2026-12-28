@@ -10,6 +10,7 @@ import { nativeProviderLabel } from '@timeline/shared/integrations/provider-labe
 import { ChevronRight, ExternalLink, Plug, Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import {
+  useEffect,
   useId,
   useMemo,
   useReducer,
@@ -403,6 +404,39 @@ async function reconnectProviderAccount(connection: ProviderConnection) {
   });
 }
 
+/** Drive runs `search` itself, so a request waits for typing to pause and the last results stay up. */
+function useConnectionResources(connectionId: string, search: string, driveParentId: string) {
+  const typedQuery = search.length >= 2 ? search : undefined;
+  const [settledQuery, setSettledQuery] = useState<string>();
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSettledQuery(typedQuery);
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [typedQuery]);
+  // Clearing the search returns to the folder at once; only typing waits.
+  const driveQuery = typedQuery && settledQuery;
+  const { data, error, isLoading, isFetching, isPlaceholderData, refetch } =
+    useQuery<ConnectionResourcesPayload>({
+      queryKey: queryKeys.providerConnectionResources(connectionId, {
+        ...(driveQuery ? { query: driveQuery } : driveParentId ? { parentId: driveParentId } : {}),
+      }),
+      placeholderData: (previous) => (driveQuery ? previous : undefined),
+      queryFn: async ({ signal }) => {
+        const params = new URLSearchParams();
+        if (driveQuery) params.set('query', driveQuery);
+        else if (driveParentId) params.set('parentId', driveParentId);
+        const suffix = params.size > 0 ? `?${params.toString()}` : '';
+        const res = await fetch(`/api/connections/${connectionId}/resources${suffix}`, { signal });
+        return readJson<ConnectionResourcesPayload>(res);
+      },
+    });
+  const searching = typedQuery !== driveQuery || isPlaceholderData;
+  return { data, error, isLoading, isFetching, searching, refetch };
+}
+
 function ConnectionSources({
   onShared,
   connection,
@@ -425,26 +459,14 @@ function ConnectionSources({
   const searchInputId = useId();
   const deleteConfirmationId = useId();
   const isDrive = connection.provider === 'google_drive';
-  const driveQuery = isDrive && state.query.trim().length >= 2 ? state.query.trim() : undefined;
   const {
     data,
     error: queryError,
     isLoading,
     isFetching,
+    searching,
     refetch,
-  } = useQuery({
-    queryKey: queryKeys.providerConnectionResources(connection.id, {
-      ...(driveQuery ? { query: driveQuery } : driveParentId ? { parentId: driveParentId } : {}),
-    }),
-    queryFn: async () => {
-      const params = new URLSearchParams();
-      if (driveQuery) params.set('query', driveQuery);
-      else if (driveParentId) params.set('parentId', driveParentId);
-      const suffix = params.size > 0 ? `?${params.toString()}` : '';
-      const res = await fetch(`/api/connections/${connection.id}/resources${suffix}`);
-      return readJson<ConnectionResourcesPayload>(res);
-    },
-  });
+  } = useConnectionResources(connection.id, isDrive ? state.query.trim() : '', driveParentId);
 
   const resources = data?.resources ?? emptyResources;
   const shares = data?.shares ?? emptyShares;
@@ -513,7 +535,7 @@ function ConnectionSources({
 
   const grouped = useMemo(() => groupResourcesByKind(filtered), [filtered]);
   const hasSearchQuery = Boolean(query.trim());
-  const showEmptyResult = !isLoading && !queryError && grouped.length === 0;
+  const showEmptyResult = !isLoading && !searching && !queryError && grouped.length === 0;
 
   function clearSearch() {
     dispatch({ type: 'query', query: '' });
@@ -603,6 +625,7 @@ function ConnectionSources({
         sourceLoadError={sourceLoadError}
         picker={{
           isLoading,
+          showLoading: isLoading || (searching && grouped.length === 0),
           isFetching,
           showEmptyResult,
           hasSearchQuery,
@@ -744,6 +767,7 @@ function ConnectionSourcesPanel({
   sourceLoadError: string | null;
   picker: {
     isLoading: boolean;
+    showLoading: boolean;
     isFetching: boolean;
     showEmptyResult: boolean;
     hasSearchQuery: boolean;
@@ -837,7 +861,7 @@ function ConnectionSourcesPanel({
             retrying={picker.isFetching}
           />
         ) : null}
-        {picker.isLoading ? <SourcePickerLoading /> : null}
+        {picker.showLoading ? <SourcePickerLoading /> : null}
         <SourceResourcePicker
           provider={connection.provider}
           grouped={grouped}

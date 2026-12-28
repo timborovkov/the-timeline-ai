@@ -149,7 +149,9 @@ export async function getApprovalTargetSnapshotAction(
 
       if (parsed.data.targetKind === 'object_merge') {
         const ids = parsed.data.objectIds ?? [];
-        const objects = await Promise.all(ids.map((id) => resolved.scope.objects.getObject(id)));
+        const objects = await Promise.all(
+          ids.map((id) => resolved.scope.objects.getObjectRecord(id)),
+        );
         return {
           ok: true,
           snapshot: {
@@ -169,12 +171,12 @@ export async function getApprovalTargetSnapshotAction(
           parsed.data.targetKind === 'board_membership' ||
           parsed.data.targetKind === 'identity_facet')
       ) {
-        const object = await resolved.scope.objects.getObject(parsed.data.targetId);
+        const object = await resolved.scope.objects.getObjectWithProposals(parsed.data.targetId);
         if (!object) return { snapshot: { kind: 'none' }, members: memberLabels };
         return {
           ok: true,
           snapshot: { kind: 'object', object: serializeObject(object) },
-          currentEvidence: [...object.provenance.whyThisExists, ...object.provenance.whatChangedIt]
+          currentEvidence: [...object.whyThisExists, ...object.whatChangedIt]
             .flatMap((entry) => entry.evidence)
             .slice(0, 8)
             .map((ev) => ({

@@ -39,10 +39,6 @@ interface NavAttentionSummary {
   connections: number;
 }
 
-interface SourcesStatusOptions {
-  includeRecoverableJobs?: boolean;
-}
-
 export function attentionCount(...counts: number[]): number {
   return counts.reduce((sum, count) => sum + Math.max(0, count), 0);
 }
@@ -149,16 +145,6 @@ export function countDismissibleMeetingFailures(items: JobRecoveryItem[]): numbe
     .length;
 }
 
-export function countMeetingFailuresForSources(input: {
-  includeRecoverableJobs: boolean;
-  recoverableJobs: JobRecoveryItem[];
-}): number {
-  if (input.includeRecoverableJobs) {
-    return countDismissibleMeetingFailures(input.recoverableJobs);
-  }
-  return 0;
-}
-
 async function listAdminRecoverableJobs(scope: TeamScope): Promise<JobRecoveryItem[]> {
   try {
     await scope.requireMembership('admin');
@@ -255,11 +241,7 @@ export async function getNavWorkAttention(scope: TeamScope, now = new Date()): P
   return (await getWorkAttentionSummary(scope, now)).attention;
 }
 
-export async function getSourcesStatusSummary(
-  scope: TeamScope,
-  options: SourcesStatusOptions = {},
-): Promise<SourcesStatusSummary> {
-  const includeRecoverableJobs = options.includeRecoverableJobs ?? true;
+export async function getSourcesStatusSummary(scope: TeamScope): Promise<SourcesStatusSummary> {
   const [
     onboarding,
     team,
@@ -275,7 +257,7 @@ export async function getSourcesStatusSummary(
     countVisibleDocuments(scope.teamId, scope.userId),
     countVisibleDocumentAttention(scope.teamId, scope.userId),
     scope.meetings.listMeetings({ limit: 50 }),
-    includeRecoverableJobs ? listAdminRecoverableJobs(scope) : Promise.resolve([]),
+    listAdminRecoverableJobs(scope),
     scope.meetings.getCurrentMonthMinutes(),
     scope.integrations.listIntegrations(),
   ]);
@@ -287,10 +269,7 @@ export async function getSourcesStatusSummary(
     onboarding.connectionCounts.slackWorkspaceTeams +
     onboarding.connectionCounts.slackConversationBindings +
     onboarding.connectionCounts.slackUserTeams;
-  const meetingsFailed = countMeetingFailuresForSources({
-    includeRecoverableJobs,
-    recoverableJobs,
-  });
+  const meetingsFailed = countDismissibleMeetingFailures(recoverableJobs);
   const meetingsActive = countMeetingsByStatus(meetings, [
     'pending',
     'joining',
@@ -299,18 +278,15 @@ export async function getSourcesStatusSummary(
   ]);
   const integrationErrors = countIntegrationErrors(integrations);
   const inboundEmail = displayInboundEmail(team);
-  const emailAttention =
-    inboundEmail &&
-    !onboarding.steps.some((step) => step.step === 'email_forwarding' && step.completed)
-      ? 1
-      : 0;
+  const emailForwarded = onboarding.steps.some(
+    (step) => step.step === 'email_forwarding' && step.completed,
+  );
+  const emailAttention = inboundEmail && !emailForwarded ? 1 : 0;
 
   return {
     attention: attentionCount(documentAttention, meetingsFailed, integrationErrors, emailAttention),
     inboundEmail,
-    emailForwarded: onboarding.steps.some(
-      (step) => step.step === 'email_forwarding' && step.completed,
-    ),
+    emailForwarded,
     telegramConnections,
     slackConnections,
     documentsTotal,
@@ -324,14 +300,26 @@ export async function getSourcesStatusSummary(
   };
 }
 
+/** Loaded on every navigation, so it reads only what the badge counts. */
+async function getNavConnectionsAttention(scope: TeamScope): Promise<number> {
+  const [team, documentAttention, integrations] = await Promise.all([
+    scope.timeline.team(),
+    countVisibleDocumentAttention(scope.teamId, scope.userId),
+    scope.integrations.listIntegrations(),
+  ]);
+  const emailAttention =
+    displayInboundEmail(team) && !(await scope.onboarding.isEmailForwarded()) ? 1 : 0;
+  return attentionCount(documentAttention, countIntegrationErrors(integrations), emailAttention);
+}
+
 export async function getNavAttentionSummary(
   teamId: string,
   userId: string,
 ): Promise<NavAttentionSummary> {
   const scope = withTeam(db, teamId, userId);
-  const [work, sources] = await Promise.all([
+  const [work, connections] = await Promise.all([
     getNavWorkAttention(scope),
-    getSourcesStatusSummary(scope, { includeRecoverableJobs: false }),
+    getNavConnectionsAttention(scope),
   ]);
-  return { work, connections: sources.attention };
+  return { work, connections };
 }

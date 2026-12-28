@@ -167,7 +167,7 @@ export const NATIVE_PROVIDER_DESCRIPTORS = {
     logo: '/connectors/hubspot.svg',
     applicationKey: (env) => configured(env.HUBSPOT_CLIENT_ID),
     isConfigured: (env) => Boolean(env.HUBSPOT_CLIENT_ID && env.HUBSPOT_CLIENT_SECRET),
-    sync: { ...dailySync, reconciliationIntervalMs: 6 * HOUR_MS, supportsTargetedSync: false },
+    sync: { ...dailySync, reconciliationIntervalMs: 6 * HOUR_MS },
   },
 } as const satisfies Record<NativeProviderId, NativeProviderDescriptor>;
 

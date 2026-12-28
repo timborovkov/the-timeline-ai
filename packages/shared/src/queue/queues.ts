@@ -310,6 +310,29 @@ interface ExistingJobLike {
   changeDelay?: (delay: number) => Promise<void>;
 }
 
+/**
+ * Prepare a stable job id for a new job. A finished job is removed, because a
+ * retained one would swallow the add. `active` means the job may have read its
+ * source before this request; `held` means a job that has yet to start covers it.
+ */
+async function claimJobId(
+  q: Pick<Queue, 'getJob'>,
+  jobId: string,
+  opts: { replaceDelayed?: boolean } = {},
+): Promise<'free' | 'active' | 'held'> {
+  const existing = (await q.getJob(jobId)) as ExistingJobLike | null;
+  if (!existing) return 'free';
+  const state = await existing.getState?.().catch(() => null);
+  if (state === 'active') return 'active';
+  const replaceable =
+    state === 'completed' || state === 'failed' || (state === 'delayed' && opts.replaceDelayed);
+  if (!replaceable || !existing.remove) return 'held';
+  return existing.remove().then(
+    () => 'free',
+    () => 'held',
+  );
+}
+
 const SUGGESTION_JOB_DEDUPE_STATES = new Set([
   'active',
   'delayed',
@@ -338,20 +361,7 @@ export async function enqueueSuggestionJob(
   const q = getSuggestionQueue();
   const jobIds = suggestionJobIdCandidates(data, opts.jobIdSuffix);
   for (const existingJobId of jobIds) {
-    const existing = (await q.getJob(existingJobId)) as ExistingJobLike | null;
-    if (!existing) continue;
-    const state = await existing.getState?.().catch(() => null);
-    if (!state || SUGGESTION_JOB_DEDUPE_STATES.has(state)) {
-      return { enqueued: false, jobId: existingJobId };
-    }
-    if (SUGGESTION_JOB_REPLACEABLE_STATES.has(state)) {
-      if (!existing.remove) return { enqueued: false, jobId: existingJobId };
-      const removed = await existing.remove().then(
-        () => true,
-        () => false,
-      );
-      if (!removed) return { enqueued: false, jobId: existingJobId };
-    } else {
+    if ((await claimJobId(q, existingJobId)) !== 'free') {
       return { enqueued: false, jobId: existingJobId };
     }
   }
@@ -718,17 +728,6 @@ export function isDocumentSummaryJob(data: DocumentExtractJobData): data is Docu
   return data.kind === 'document_summary';
 }
 
-const DOCUMENT_EXTRACT_JOB_DEDUPE_STATES = new Set([
-  'active',
-  'delayed',
-  'paused',
-  'prioritized',
-  'waiting',
-  'waiting-children',
-]);
-
-const DOCUMENT_EXTRACT_JOB_REPLACEABLE_STATES = new Set(['completed', 'failed']);
-
 const documentExtractQueue = defineQueue<DocumentExtractJobData>(QUEUE_NAMES.documentExtract, {
   attempts: 3,
   backoff: { type: 'exponential', delay: 5000 },
@@ -758,23 +757,7 @@ export async function enqueueDocumentExtractJob(data: DocumentExtractJobData): P
       : data.correctionAttemptId
         ? bullmqCustomJobId(['document-extract', 'correction', data.correctionAttemptId])
         : undefined;
-  if (jobId) {
-    const existing = (await q.getJob(jobId)) as ExistingJobLike | null;
-    if (existing) {
-      const state = await existing.getState?.().catch(() => null);
-      if (!state || DOCUMENT_EXTRACT_JOB_DEDUPE_STATES.has(state)) return;
-      if (DOCUMENT_EXTRACT_JOB_REPLACEABLE_STATES.has(state)) {
-        if (!existing.remove) return;
-        const removed = await existing.remove().then(
-          () => true,
-          () => false,
-        );
-        if (!removed) return;
-      } else {
-        return;
-      }
-    }
-  }
+  if (jobId && (await claimJobId(q, jobId)) !== 'free') return;
   await q.add('document-extract', data, jobId ? { jobId } : undefined);
 }
 
@@ -929,20 +912,19 @@ const integrationSyncQueue = defineQueue<IntegrationSyncJobData>(QUEUE_NAMES.int
 
 export const getIntegrationSyncQueue = integrationSyncQueue.get;
 
-const INTEGRATION_SYNC_JOB_DEDUPE_STATES = new Set([
-  'active',
-  'delayed',
-  'paused',
-  'prioritized',
-  'waiting',
-  'waiting-children',
-]);
-
-const INTEGRATION_SYNC_JOB_REPLACEABLE_STATES = new Set(['completed', 'failed']);
-
 function integrationSyncJobId(data: IntegrationSyncJobData): string | undefined {
   if (data.kind === 'incremental' && data.triggeredBy === 'reconcile') {
     return bullmqCustomJobId(['integration-reconcile', data.integrationId]);
+  }
+  if (data.kind === 'incremental' && data.triggeredBy === 'webhook') {
+    return bullmqCustomJobId(['integration-webhook', data.integrationId]);
+  }
+  if (data.kind === 'backfill') {
+    return bullmqCustomJobId([
+      'integration-backfill',
+      data.integrationId,
+      ...(data.triggeredBy === 'manual' ? ['resync'] : []),
+    ]);
   }
   if (data.kind !== 'targeted') return undefined;
   const driveResumeIdentity = driveExtractResumeJobIdentity(data);
@@ -964,48 +946,31 @@ export async function enqueueIntegrationSyncJob(
   data: IntegrationSyncJobData,
   opts: { delayMs?: number; replaceDelayed?: boolean } = {},
 ): Promise<void> {
-  // Backfill and broad incremental jobs intentionally avoid jobId dedupe:
-  // idempotency lives in raw_event dedup keys, per-resource cursors, and the
-  // worker's advisory lock. Provider-policy reconciliation and targeted webhook
-  // hydration are different: due broad reconciliation should not stack while a
-  // prior run is pending, and a burst of provider deliveries for the same
-  // repo/board/project should collapse while a job is waiting or running. A
-  // later delivery/reconciliation must be able to enqueue once the retained
-  // completed/failed BullMQ job is removed.
+  // One waiting job covers every request for the same work, because it reads the
+  // provider when it starts. A running job may already have read past a change,
+  // so a request that reports one gets a single follow-up. That follow-up waits
+  // for the integration's lock, so two running jobs cannot both miss the change.
   //
-  // Drive file capture is the exception: `replaceDelayed` extends a waiting
-  // quiet window the same way conversation-review bumps `quietUntil`.
+  // `replaceDelayed` extends a Drive file's quiet window the same way
+  // conversation-review bumps `quietUntil`.
   const q = getIntegrationSyncQueue();
-  const jobId = integrationSyncJobId(data);
+  let jobId = integrationSyncJobId(data);
   if (jobId) {
-    const existing = (await q.getJob(jobId)) as ExistingJobLike | null;
-    if (existing) {
-      // A durable outbox handoff is acknowledged only after this function
-      // returns. Any retained job state proves BullMQ already accepted its
-      // stable handoff id, including a completed job after an "accepted then
-      // Redis connection dropped" error. Do not recycle it into a duplicate.
-      if (data.kind === 'targeted' && data.continuationHandoffId) return;
-      const state = await existing.getState?.().catch(() => null);
-      if (state === 'delayed' && opts.replaceDelayed) {
-        if (!existing.remove) return;
-        const removed = await existing.remove().then(
-          () => true,
-          () => false,
-        );
-        if (!removed) return;
-      } else if (!state || INTEGRATION_SYNC_JOB_DEDUPE_STATES.has(state)) {
-        return;
-      } else if (INTEGRATION_SYNC_JOB_REPLACEABLE_STATES.has(state)) {
-        if (!existing.remove) return;
-        const removed = await existing.remove().then(
-          () => true,
-          () => false,
-        );
-        if (!removed) return;
-      } else {
-        return;
-      }
+    const handoff = data.kind === 'targeted' && data.continuationHandoffId !== undefined;
+    // A durable outbox handoff is acknowledged only after this function
+    // returns. Any retained job state proves BullMQ already accepted its
+    // stable handoff id, including a completed job after an "accepted then
+    // Redis connection dropped" error. Do not recycle it into a duplicate.
+    if (handoff && (await q.getJob(jobId))) return;
+    let claim = await claimJobId(q, jobId, opts);
+    const reportsChange =
+      !(data.kind === 'incremental' && data.triggeredBy === 'reconcile') &&
+      !(data.kind === 'targeted' && driveExtractResumeJobIdentity(data));
+    if (claim === 'active' && reportsChange) {
+      jobId = `${jobId}|followup`;
+      claim = await claimJobId(q, jobId, opts);
     }
+    if (claim !== 'free') return;
   }
   const addOptions = {
     ...(jobId ? { jobId } : {}),
@@ -1469,21 +1434,7 @@ function reconciliationJobId(data: ReconciliationJobData): string {
 export async function enqueueReconciliationJob(data: ReconciliationJobData): Promise<void> {
   const q = getReconciliationQueue();
   const jobId = reconciliationJobId(data);
-  const existing = (await q.getJob(jobId)) as ExistingJobLike | null;
-  if (existing) {
-    const state = await existing.getState?.().catch(() => null);
-    if (!state || SUGGESTION_JOB_DEDUPE_STATES.has(state)) return;
-    if (SUGGESTION_JOB_REPLACEABLE_STATES.has(state)) {
-      if (!existing.remove) return;
-      const removed = await existing.remove().then(
-        () => true,
-        () => false,
-      );
-      if (!removed) return;
-    } else {
-      return;
-    }
-  }
+  if ((await claimJobId(q, jobId)) !== 'free') return;
   await q.add('reconciliation', data, { jobId });
 }
 

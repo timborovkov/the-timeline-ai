@@ -16,6 +16,7 @@ import { and, count, desc, eq, gte, inArray, lt, notInArray, or, sql, type SQL }
 
 import { cachedJson, cacheKey } from '#src/cache.js';
 import { calendarCreatorRawEventAccess } from '#src/calendar/visibility.js';
+import { keysetBefore } from '#src/keyset.js';
 import { childLogger } from '#src/logger.js';
 import { decodeCursor, encodeCursor, pageWindow } from '#src/pagination.js';
 import { likePattern } from '#src/sql-like.js';
@@ -97,12 +98,6 @@ export function createTimelineReadScope({
   const visibilityFilter = rawEventVisibleToUser(userId);
   const activeRawEventFilter = rawEventIsActive();
   const calendarCreatorFilter = calendarCreatorRawEventAccess(teamId, userId);
-
-  // Row-value comparison seeks `raw_events_team_occurred_id_idx` directly;
-  // matches the `(occurred_at DESC, id DESC)` page order.
-  function rawEventKeysetBefore(cursor: { at: string; id: string }): SQL {
-    return sql`(${rawEvents.occurredAt}, ${rawEvents.id}) < (${new Date(cursor.at).toISOString()}::timestamptz, ${cursor.id}::uuid)`;
-  }
 
   async function getEventsByIdsImpl(ids: string[]) {
     if (ids.length === 0) return [];
@@ -289,7 +284,7 @@ export function createTimelineReadScope({
     ];
     const cursor = decodeCursor(filters.cursor);
     if (filters.cursor && !cursor) throw new Error('Invalid cursor');
-    if (cursor) conditions.push(rawEventKeysetBefore(cursor));
+    if (cursor) conditions.push(keysetBefore(cursor, rawEvents.occurredAt, rawEvents.id));
     return db
       .select()
       .from(rawEvents)
@@ -316,7 +311,7 @@ export function createTimelineReadScope({
     ];
     const cursor = decodeCursor(filters.cursor);
     if (filters.cursor && !cursor) throw new Error('Invalid cursor');
-    if (cursor) conditions.push(rawEventKeysetBefore(cursor));
+    if (cursor) conditions.push(keysetBefore(cursor, rawEvents.occurredAt, rawEvents.id));
     return db
       .select()
       .from(rawEvents)

@@ -7,6 +7,7 @@ import { InfiniteScroll } from '@/components/collections/infinite-scroll';
 import { VirtualList } from '@/components/collections/virtual-list';
 import { NotificationRow } from '@/components/inbox/notification-row';
 import { formatCollectionCount } from '@/lib/collection-count';
+import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 
 interface InboxNotification {
   id: string;
@@ -51,18 +52,23 @@ function InboxListPages({
   function loadMore(): void {
     if (offset === null || loading) return;
     startLoading(async () => {
-      const page = await loadNotificationsPageAction({ offset, unreadOnly });
-      if (page.error) {
-        setError(page.error);
-        return;
+      try {
+        const page = await loadNotificationsPageAction({ offset, unreadOnly });
+        if (page.error) {
+          setError(page.error);
+          return;
+        }
+        setError(null);
+        setPaged(true);
+        setExtraRows((current) => {
+          const seen = new Set([...initialRows, ...current].map((row) => row.id));
+          return [...current, ...page.rows.filter((row) => !seen.has(row.id))];
+        });
+        setExtraOffset(page.nextOffset);
+      } catch (error) {
+        if (recoverFromStaleServerAction(error)) return;
+        setError('Couldn’t load more notifications');
       }
-      setError(null);
-      setPaged(true);
-      setExtraRows((current) => {
-        const seen = new Set([...initialRows, ...current].map((row) => row.id));
-        return [...current, ...page.rows.filter((row) => !seen.has(row.id))];
-      });
-      setExtraOffset(page.nextOffset);
     });
   }
 

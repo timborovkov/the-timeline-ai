@@ -187,6 +187,39 @@ describe('HubSpot pipeline capture', () => {
     expect(events[3]?.occurredAt.getTime()).toBeGreaterThan(events[2]?.occurredAt.getTime() ?? 0);
     await hubspotProvider.incrementalSync(input);
     expect(events[4]?.dedupKey).toBe(events[3]?.dedupKey);
+
+    // A webhook reads only the deal it names, and tracks its exit and other deals.
+    const webhook = {
+      ...input,
+      target: { resourceType: 'hubspot.deal', externalId: '12' },
+    };
+    const scan = {
+      afterId: '30',
+      current: ['12', '20'],
+      revisions: { '12': stamp, '20': stamp },
+      startedAt: stamp,
+    };
+    saved.set('hubspot.pipeline:sales', {
+      ...(saved.get('hubspot.pipeline:sales') as object),
+      ids: ['12', '20'],
+      scan,
+    });
+    transport.mockClear();
+    moved = true;
+    await hubspotProvider.incrementalSync(webhook);
+    expect(events[5]?.eventType).toBe('deal.left_pipeline');
+    expect(transport.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+      '/crm/v3/pipelines/deals',
+      '/crm/v3/objects/deals/12',
+    ]);
+    expect(saved.get('hubspot.pipeline:sales')).toMatchObject({
+      ids: ['20'],
+      scan: { ...scan, current: ['20'] },
+    });
+    moved = false;
+    await hubspotProvider.incrementalSync(webhook);
+    expect(events[6]?.eventType).toBe('deal.updated');
+    expect(saved.get('hubspot.pipeline:sales')).toMatchObject({ ids: ['20', '12'] });
   });
   it('refreshes on association notifications without an objectId', () => {
     expect(
@@ -202,7 +235,34 @@ describe('HubSpot pipeline capture', () => {
           toObjectId: 8,
         },
       ]),
-    ).toMatchObject([{ portal: '12' }]);
+    ).toMatchObject([{ portal: '12', dealIds: ['4'] }]);
+  });
+  it('asks for a full read when a batch changes a company or many deals', async () => {
+    const deal = (objectId: number) => ({
+      portalId: 12,
+      eventId: objectId,
+      objectId,
+      occurredAt: 1000,
+      subscriptionType: 'object.propertyChange',
+      objectTypeId: '0-3',
+    });
+    const dealIds = (rows: unknown[]) => hubspotWebhookBatches(rows)?.[0]?.dealIds;
+    expect(dealIds([deal(4), deal(5)])).toEqual(['4', '5']);
+    expect(dealIds([deal(4), { ...deal(9), objectTypeId: '0-2' }])).toEqual([]);
+    expect(dealIds(Array.from({ length: 21 }, (_, index) => deal(index + 1)))).toEqual([]);
+
+    const tasks = async (payload: unknown) => {
+      const result = await hubspotProvider.handleWebhook?.({
+        integration: { id: 'integration', teamId: 'team' } as never,
+        payload,
+      });
+      return Array.isArray(result) ? null : result?.syncTasks;
+    };
+    expect(await tasks({ dealIds: ['4'] })).toMatchObject([
+      { resourceType: 'hubspot.deal', externalId: '4', triggeredBy: 'webhook' },
+    ]);
+    expect(await tasks({ dealIds: [] })).toEqual([]);
+    expect(await tasks({})).toEqual([]);
   });
   it('refuses tokens for another account before any provider read', async () => {
     await expect(

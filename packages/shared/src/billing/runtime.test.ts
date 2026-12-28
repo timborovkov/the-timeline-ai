@@ -30,6 +30,7 @@ import {
   meterEmailUnits,
   periodYm,
   resetIncludedDiscountIfPeriodElapsed,
+  runBillingMaintenanceTick,
   runWorkerBilling,
   settlePendingBillingReservations,
   snapshotTeamStorageGbMonth,
@@ -1085,6 +1086,8 @@ describe('billing runtime', () => {
       SET created_at = '${today}T12:00:00Z',
           prior_intervals = '[{"startedAt":"${twoDaysAgo}T00:00:00.000Z","endedAt":"${yesterday}T12:00:00.000Z"}]'::jsonb
       WHERE team_id = '${TEAM_ID}';
+      INSERT INTO billing_member_day_ledger (team_id, user_id, day, role, plan_id)
+      VALUES ('${TEAM_ID}', '${USER_ID}', '${utcDayOffset(-3)}', 'owner', 'team');
     `);
     const accrued = await accrueTeamMemberDays({ db, teamId: TEAM_ID });
     expect(accrued.extraMembers).toBe(0);
@@ -1230,9 +1233,10 @@ describe('billing runtime', () => {
         1,
         'team/docs/store.bin',
         ${50 * BYTES_PER_MIB},
-        '${twoDaysAgo}T00:00:00Z'
+        '${utcDayOffset(-3)}T00:00:00Z'
       );
     `);
+    await snapshotTeamStorageGbMonth({ db, teamId: TEAM_ID, day: utcDayOffset(-3) });
     const result = await snapshotTeamStorageGbMonth({ db, teamId: TEAM_ID });
     expect(result.settled).toBe(true);
     const ops = (
@@ -1248,6 +1252,67 @@ describe('billing runtime', () => {
         `storage_gb:${TEAM_ID}:${today}`,
       ]),
     );
+  });
+
+  it.each([
+    ['never metered', null],
+    ['last metered ten days ago', -10],
+  ])('starts daily metering today for a workspace %s', async (_name, lastMetered) => {
+    const lastDay = lastMetered === null ? null : utcDayOffset(lastMetered);
+    await pg.exec(`
+      UPDATE team_members SET created_at = '${utcDayOffset(-20)}T00:00:00Z'
+      WHERE team_id = '${TEAM_ID}';
+      INSERT INTO documents (id, team_id, name)
+      VALUES ('cccccccc-dddd-4eee-8fff-000000000001', '${TEAM_ID}', 'store.bin');
+      INSERT INTO document_versions (team_id, document_id, version, object_key, byte_size, created_at)
+      VALUES ('${TEAM_ID}', 'cccccccc-dddd-4eee-8fff-000000000001', 1, 'team/docs/store.bin',
+        ${50 * BYTES_PER_MIB}, '${utcDayOffset(-20)}T00:00:00Z');
+    `);
+    if (lastDay) {
+      await snapshotTeamStorageGbMonth({ db, teamId: TEAM_ID, day: lastDay });
+      await accrueTeamMemberDays({ db, teamId: TEAM_ID, day: lastDay });
+    }
+    await snapshotTeamStorageGbMonth({ db, teamId: TEAM_ID });
+    await accrueTeamMemberDays({ db, teamId: TEAM_ID });
+
+    const expectedDays = [...(lastDay ? [lastDay] : []), utcDay()];
+    const storage = await db
+      .select({ operationId: billingUsageLedger.operationId })
+      .from(billingUsageLedger)
+      .where(eq(billingUsageLedger.meterId, 'storage_gb_month'));
+    expect(storage.map((row) => row.operationId).sort()).toEqual(
+      expectedDays.map((day) => `storage_gb:${TEAM_ID}:${day}`),
+    );
+    const members = await db.select().from(billingMemberDayLedger);
+    expect(members.map((row) => row.day).sort()).toEqual(expectedDays);
+  });
+
+  it('drops a settled model result after a day and calls the provider again on a later retry', async () => {
+    const operationId = 'embedding:late-retry';
+    let calls = 0;
+    const run = () =>
+      runWorkerBilling(db, TEAM_ID, 'embedding', () =>
+        withAiMetering({ stage: 'test.call', operationClass: 'embedding', operationId }, () => {
+          calls += 1;
+          return Promise.resolve({
+            value: `result ${String(calls)}`,
+            finish: { usage: { cost: 0.01 } },
+          });
+        }),
+      );
+    const storedResults = async () =>
+      (await db.select().from(billingUsageReservations)).map((row) => row.metadata.provider_value);
+    expect(await run()).toBe('result 1');
+    await runBillingMaintenanceTick(db);
+    expect(await run()).toBe('result 1');
+    expect(await storedResults()).toEqual(['result 1']);
+
+    await pg.exec(`UPDATE billing_usage_reservations SET updated_at = now() - interval '25 hours'`);
+    await runBillingMaintenanceTick(db);
+    expect(await storedResults()).toEqual([undefined]);
+    expect(await run()).toBe('result 2');
+    expect(await run()).toBe('result 2');
+    expect(calls).toBe(2);
   });
 
   it('skips AI metering when the caller already reserved the meter', async () => {
@@ -1382,8 +1447,8 @@ describe('billing runtime', () => {
         '${missed}T00:00:00Z'
       );
     `);
-    await snapshotTeamStorageGbMonth({ db, teamId: TEAM_ID });
-    await accrueTeamMemberDays({ db, teamId: TEAM_ID });
+    await snapshotTeamStorageGbMonth({ db, teamId: TEAM_ID, day: missed });
+    await accrueTeamMemberDays({ db, teamId: TEAM_ID, day: missed });
     const storage = await db
       .select({ operationId: billingUsageLedger.operationId })
       .from(billingUsageLedger)
@@ -2374,7 +2439,7 @@ describe('billing runtime', () => {
         '${yesterday}T00:00:00Z'
       );
     `);
-    await snapshotTeamStorageGbMonth({ db, teamId: TEAM_ID });
+    await snapshotTeamStorageGbMonth({ db, teamId: TEAM_ID, day: yesterday });
     const [ledger] = await db
       .select()
       .from(billingUsageLedger)
@@ -2614,6 +2679,7 @@ describe('billing runtime', () => {
         '${twoDaysAgo}T00:00:00Z'
       );
     `);
+    await snapshotTeamStorageGbMonth({ db, teamId: TEAM_ID, day: twoDaysAgo });
     await snapshotTeamStorageGbMonth({ db, teamId: TEAM_ID });
     const ops = (
       await db

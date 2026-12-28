@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+
 import {
   auditLog,
   calendarEvents,
@@ -20,12 +22,28 @@ import {
   taskCategoryAssignments,
   type Db,
 } from '@timeline/db';
-import { and, asc, count, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import JSZip from 'jszip';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  notInArray,
+  or,
+  sql,
+  type InferSelectModel,
+  type SQL,
+} from 'drizzle-orm';
+import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 
+import { zipStream, type ZipEntry } from '#src/team-exports/zip-stream.js';
 import { rawEventHiddenFromUser, rawEventVisibleToUser } from '#src/visibility.js';
 
 const EXPORT_TTL_SEC = 24 * 60 * 60;
+const EXPORT_PAGE_SIZE = 500;
+const EXPORT_ID_PAGE_SIZE = 50_000;
 
 export interface ExportBuckets {
   attachments: string;
@@ -46,11 +64,12 @@ export interface BuildTeamExportArchiveInput {
   requestedByUserId: string;
   buckets: ExportBuckets;
   signFileUrl: (input: SignedFileUrlInput) => Promise<string>;
+  /** Consumes the archive as it is produced; nothing holds the whole file. */
+  writeArchive: (body: AsyncIterable<Uint8Array>) => Promise<void>;
   now?: Date;
 }
 
 export interface BuildTeamExportArchiveResult {
-  archive: Buffer;
   manifest: TeamExportManifest;
   omissions: TeamExportOmissions;
   signedFileCount: number;
@@ -236,26 +255,46 @@ function omitKeys(row: Record<string, unknown>, keys: string[]): JsonRow {
   return out;
 }
 
-function addJsonl(zip: JSZip, name: string, rows: unknown[]): { rows: number; bytes: number } {
-  const body = jsonl(rows);
-  zip.file(name, body);
-  return { rows: rows.length, bytes: Buffer.byteLength(body) };
-}
-
-async function visibleRawEvents(db: Db, teamId: string, userId: string) {
-  return db
-    .select()
-    .from(rawEvents)
-    .where(visibleRawEventFilter(teamId, userId))
-    .orderBy(asc(rawEvents.occurredAt), asc(rawEvents.id));
-}
-
-async function visibleDocuments(db: Db, teamId: string, userId: string) {
-  return db
-    .select()
-    .from(documents)
-    .where(visibleDocumentFilter(teamId, userId))
-    .orderBy(asc(documents.createdAt), asc(documents.id));
+/**
+ * Reads a table in stable order, one page at a time. Row ids are listed in far
+ * larger steps than rows are read, because each step repeats the whole filter
+ * and sort. The position is carried as text because a JS Date drops the
+ * microseconds Postgres sorts by.
+ */
+async function* pagedRows<T extends PgTable & { id: PgColumn }>(
+  db: Db,
+  table: T,
+  orderedBy: PgColumn,
+  where: SQL | undefined,
+): AsyncGenerator<InferSelectModel<T>[]> {
+  const source: PgTable = table;
+  let after: { at: string; id: string } | null = null;
+  for (;;) {
+    const listed: { at: string; id: string }[] = await db
+      .select({ at: sql<string>`${orderedBy}::text`, id: sql<string>`${table.id}` })
+      .from(source)
+      .where(
+        and(
+          where,
+          after
+            ? sql`(${orderedBy}, ${table.id}) > (${after.at}::timestamptz, ${after.id}::uuid)`
+            : undefined,
+        ),
+      )
+      .orderBy(asc(orderedBy), asc(table.id))
+      .limit(EXPORT_ID_PAGE_SIZE);
+    for (let start = 0; start < listed.length; start += EXPORT_PAGE_SIZE) {
+      const ids = listed.slice(start, start + EXPORT_PAGE_SIZE).map((entry) => entry.id);
+      const rows = await db
+        .select()
+        .from(source)
+        .where(and(where, inArray(table.id, ids)))
+        .orderBy(asc(orderedBy), asc(table.id));
+      yield rows as InferSelectModel<T>[];
+    }
+    after = listed.at(-1) ?? null;
+    if (!after || listed.length < EXPORT_ID_PAGE_SIZE) return;
+  }
 }
 
 function attachmentRecords(event: { id: string; sourceMetadata: unknown }): JsonRow[] {
@@ -275,297 +314,275 @@ function attachmentRecords(event: { id: string; sourceMetadata: unknown }): Json
 export async function buildTeamExportArchive(
   input: BuildTeamExportArchiveInput,
 ): Promise<BuildTeamExportArchiveResult> {
+  const { db, teamId, requestedByUserId: userId } = input;
   const now = input.now ?? new Date();
   const expiresAt = new Date(now.getTime() + EXPORT_TTL_SEC * 1000);
-  const zip = new JSZip();
+  const entries: ZipEntry[] = [];
   const files: TeamExportManifest['files'] = {};
 
-  const events = await visibleRawEvents(input.db, input.teamId, input.requestedByUserId);
-  files['raw_events.jsonl'] = addJsonl(zip, 'raw_events.jsonl', events);
-  const eventIds = events.map((event) => event.id);
-
-  const factRows =
-    eventIds.length > 0
-      ? await input.db
-          .select()
-          .from(facts)
-          .where(and(eq(facts.teamId, input.teamId), inArray(facts.rawEventId, eventIds)))
-          .orderBy(asc(facts.extractedAt), asc(facts.id))
-      : [];
-  files['facts.jsonl'] = addJsonl(zip, 'facts.jsonl', factRows);
-
-  const objectRows = await input.db
-    .select()
-    .from(entities)
-    .where(eq(entities.teamId, input.teamId))
-    .orderBy(asc(entities.createdAt), asc(entities.id));
-  files['objects.jsonl'] = addJsonl(
-    zip,
-    'objects.jsonl',
-    objectRows.filter((row) => row.type !== 'task' && row.type !== 'follow_up'),
-  );
-  files['tasks.jsonl'] = addJsonl(
-    zip,
-    'tasks.jsonl',
-    objectRows.filter((row) => row.type === 'task' || row.type === 'follow_up'),
-  );
-
-  const noteRows = await input.db
-    .select()
-    .from(objectNotes)
-    .where(and(eq(objectNotes.teamId, input.teamId), isNull(objectNotes.deletedAt)))
-    .orderBy(asc(objectNotes.createdAt), asc(objectNotes.id));
-  files['object_notes.jsonl'] = addJsonl(zip, 'object_notes.jsonl', noteRows);
-
-  const changeRows = await input.db
-    .select()
-    .from(objectChanges)
-    .where(eq(objectChanges.teamId, input.teamId))
-    .orderBy(asc(objectChanges.changedAt), asc(objectChanges.id));
-  files['object_changes.jsonl'] = addJsonl(zip, 'object_changes.jsonl', changeRows);
-
-  const categoryAssignmentRows = await input.db
-    .select()
-    .from(taskCategoryAssignments)
-    .where(eq(taskCategoryAssignments.teamId, input.teamId))
-    .orderBy(asc(taskCategoryAssignments.createdAt), asc(taskCategoryAssignments.id));
-  files['task_category_assignments.jsonl'] = addJsonl(
-    zip,
-    'task_category_assignments.jsonl',
-    categoryAssignmentRows,
-  );
-
-  const relationshipRows = await input.db
-    .select()
-    .from(entityRelationships)
-    .where(eq(entityRelationships.teamId, input.teamId))
-    .orderBy(asc(entityRelationships.createdAt), asc(entityRelationships.id));
-  files['entity_relationships.jsonl'] = addJsonl(
-    zip,
-    'entity_relationships.jsonl',
-    relationshipRows,
-  );
-
-  const docRows = await visibleDocuments(input.db, input.teamId, input.requestedByUserId);
-  files['documents.jsonl'] = addJsonl(zip, 'documents.jsonl', docRows);
-  const docIds = docRows.map((doc) => doc.id);
-
-  const folderRows = await input.db
-    .select()
-    .from(folders)
-    .where(visibleFolderFilter(input.teamId, input.requestedByUserId))
-    .orderBy(asc(folders.createdAt), asc(folders.id));
-  files['folders.jsonl'] = addJsonl(zip, 'folders.jsonl', folderRows);
-
-  const versionRows =
-    docIds.length > 0
-      ? await input.db
-          .select()
-          .from(documentVersions)
-          .where(
-            and(
-              eq(documentVersions.teamId, input.teamId),
-              inArray(documentVersions.documentId, docIds),
-            ),
-          )
-          .orderBy(asc(documentVersions.createdAt), asc(documentVersions.id))
-      : [];
-  files['document_versions.jsonl'] = addJsonl(zip, 'document_versions.jsonl', versionRows);
-
-  const meetingRows = await input.db
-    .select()
-    .from(meetings)
-    .where(visibleMeetingFilter(input.teamId, input.requestedByUserId))
-    .orderBy(asc(meetings.createdAt), asc(meetings.id));
-  files['meetings.jsonl'] = addJsonl(zip, 'meetings.jsonl', meetingRows);
-  const meetingIds = meetingRows.map((meeting) => meeting.id);
-
-  const meetingChunkRows =
-    meetingIds.length > 0
-      ? await input.db
-          .select()
-          .from(meetingTranscriptChunks)
-          .where(
-            and(
-              eq(meetingTranscriptChunks.teamId, input.teamId),
-              inArray(meetingTranscriptChunks.meetingId, meetingIds),
-            ),
-          )
-          .orderBy(asc(meetingTranscriptChunks.createdAt), asc(meetingTranscriptChunks.id))
-      : [];
-  files['meeting_transcript_chunks.jsonl'] = addJsonl(
-    zip,
-    'meeting_transcript_chunks.jsonl',
-    meetingChunkRows,
-  );
-
-  const calendarRows = await input.db
-    .select()
-    .from(calendarEvents)
-    .where(visibleCalendarEventFilter(input.teamId, input.requestedByUserId))
-    .orderBy(asc(calendarEvents.createdAt), asc(calendarEvents.id));
-  files['calendar_events.jsonl'] = addJsonl(zip, 'calendar_events.jsonl', calendarRows);
-
-  const integrationRows = await input.db
-    .select()
-    .from(integrations)
-    .where(and(eq(integrations.teamId, input.teamId), ne(integrations.provider, 'mcp')))
-    .orderBy(asc(integrations.createdAt), asc(integrations.id));
-  const integrationIds = integrationRows.map((row) => row.id);
-  const syncRows =
-    integrationIds.length > 0
-      ? await input.db
-          .select()
-          .from(integrationSyncState)
-          .where(inArray(integrationSyncState.integrationId, integrationIds))
-      : [];
-  const selectionRows =
-    integrationIds.length > 0
-      ? await input.db
-          .select()
-          .from(integrationSelections)
-          .where(inArray(integrationSelections.integrationId, integrationIds))
-      : [];
-  const outboundKeyRows = await input.db
-    .select()
-    .from(mcpOutboundKeys)
-    .where(eq(mcpOutboundKeys.teamId, input.teamId))
-    .orderBy(asc(mcpOutboundKeys.createdAt), asc(mcpOutboundKeys.id));
-  files['integrations.jsonl'] = addJsonl(zip, 'integrations.jsonl', [
-    ...integrationRows.map((row) => ({
-      kind: 'integration',
-      ...omitKeys(row, ['authSecretCiphertext', 'authSecretIv', 'authSecretTag']),
-      secrets_omitted: Boolean(row.authSecretCiphertext),
-    })),
-    ...syncRows.map((row) => ({ kind: 'integration_sync_state', ...row })),
-    ...selectionRows.map((row) => ({ kind: 'integration_selection', ...row })),
-    ...outboundKeyRows.map((row) => ({
-      kind: 'mcp_outbound_key',
-      ...omitKeys(row, ['keyHash']),
-      key_hash_omitted: true,
-    })),
-  ]);
-
-  const auditRows = await input.db
-    .select()
-    .from(auditLog)
-    .where(eq(auditLog.teamId, input.teamId))
-    .orderBy(asc(auditLog.createdAt), asc(auditLog.id));
-  const integrationAuditRows = await input.db
-    .select()
-    .from(integrationAuditLog)
-    .where(eq(integrationAuditLog.teamId, input.teamId))
-    .orderBy(asc(integrationAuditLog.createdAt), asc(integrationAuditLog.id));
-  files['audit_log.jsonl'] = addJsonl(zip, 'audit_log.jsonl', [
-    ...auditRows.map((row) => ({ kind: 'trust_audit', ...row })),
-    ...integrationAuditRows.map((row) => ({
-      kind: 'integration_audit',
-      integration_audit_kind: row.kind,
-      ...omitKeys(row, ['kind']),
-    })),
-  ]);
-
-  const fileRows: JsonRow[] = [];
-  for (const version of versionRows) {
-    fileRows.push({
-      kind: 'document_version',
-      document_id: version.documentId,
-      document_version_id: version.id,
-      bucket: input.buckets.documents,
-      key: version.objectKey,
-      url: await input.signFileUrl({
-        bucket: input.buckets.documents,
-        key: version.objectKey,
-        ttlSec: EXPORT_TTL_SEC,
-      }),
-      expires_at: expiresAt.toISOString(),
-    });
-  }
-  for (const event of events) {
-    if (event.contentAudioUrl) {
-      fileRows.push({
-        kind: 'raw_event_audio',
-        raw_event_id: event.id,
-        bucket: input.buckets.audio,
-        key: event.contentAudioUrl,
-        url: await input.signFileUrl({
-          bucket: input.buckets.audio,
-          key: event.contentAudioUrl,
-          ttlSec: EXPORT_TTL_SEC,
-        }),
-        expires_at: expiresAt.toISOString(),
-      });
-    }
-    for (const attachment of attachmentRecords(event)) {
-      const bucket =
-        attachment.bucket === 'audio' ? input.buckets.audio : input.buckets.attachments;
-      fileRows.push({
-        ...attachment,
-        kind: 'email_attachment',
-        bucket,
-        url: await input.signFileUrl({
-          bucket,
-          key: String(attachment.key),
-          ttlSec: EXPORT_TTL_SEC,
-        }),
-        expires_at: expiresAt.toISOString(),
-      });
-    }
-  }
-  files['files.jsonl'] = addJsonl(zip, 'files.jsonl', fileRows);
-
-  const hiddenEventFileRows = await input.db
-    .select({
-      id: rawEvents.id,
-      contentAudioUrl: rawEvents.contentAudioUrl,
-      sourceMetadata: rawEvents.sourceMetadata,
-    })
-    .from(rawEvents)
-    .where(hiddenRawEventFilter(input.teamId, input.requestedByUserId));
-  const hiddenDocsRows = await input.db
-    .select({ value: count() })
-    .from(documents)
-    .where(hiddenDocumentFilter(input.teamId, input.requestedByUserId));
-  const hiddenFolderRows = await input.db
-    .select({ value: count() })
-    .from(folders)
-    .where(hiddenFolderFilter(input.teamId, input.requestedByUserId));
-  const hiddenFactsRows = await input.db
-    .select({ value: count() })
-    .from(facts)
-    .innerJoin(rawEvents, eq(facts.rawEventId, rawEvents.id))
-    .where(hiddenRawEventFilter(input.teamId, input.requestedByUserId));
-  const hiddenDocVersionRows = await input.db
-    .select({ value: count() })
-    .from(documentVersions)
-    .innerJoin(documents, eq(documentVersions.documentId, documents.id))
-    .where(hiddenDocumentFilter(input.teamId, input.requestedByUserId));
-  const hiddenMeetingRows = await input.db
-    .select({ value: count() })
-    .from(meetings)
-    .where(hiddenMeetingFilter(input.teamId, input.requestedByUserId));
-  const hiddenCalendarRows = await input.db
-    .select({ value: count() })
-    .from(calendarEvents)
-    .where(hiddenCalendarEventFilter(input.teamId, input.requestedByUserId));
-  const hiddenFileCount =
-    (hiddenDocVersionRows[0]?.value ?? 0) +
-    hiddenEventFileRows.reduce(
-      (total, event) => total + (event.contentAudioUrl ? 1 : 0) + attachmentRecords(event).length,
-      0,
-    );
-  const omissions: TeamExportOmissions = {
-    raw_events: hiddenEventFileRows.length,
-    facts: hiddenFactsRows[0]?.value ?? 0,
-    folders: hiddenFolderRows[0]?.value ?? 0,
-    documents: hiddenDocsRows[0]?.value ?? 0,
-    document_versions: hiddenDocVersionRows[0]?.value ?? 0,
-    meetings: hiddenMeetingRows[0]?.value ?? 0,
-    calendar_events: hiddenCalendarRows[0]?.value ?? 0,
-    files: hiddenFileCount,
-    integration_secrets:
-      integrationRows.filter((row) => row.authSecretCiphertext).length + outboundKeyRows.length,
+  // Entries are read strictly in order, and none starts before the last ends.
+  const addFile = (name: string, body: AsyncIterable<Uint8Array>) => {
+    entries.push({ name, body });
   };
+  const addJsonl = (name: string, pages: AsyncIterable<unknown[]>) => {
+    const written = { rows: 0, bytes: 0 };
+    files[name] = written;
+    addFile(
+      name,
+      (async function* () {
+        for await (const page of pages) {
+          const body = Buffer.from(jsonl(page));
+          written.rows += page.length;
+          written.bytes += body.byteLength;
+          yield body;
+        }
+      })(),
+    );
+  };
+
+  const visibleEvents = visibleRawEventFilter(teamId, userId);
+  const visibleVersions = and(
+    eq(documentVersions.teamId, teamId),
+    inArray(
+      documentVersions.documentId,
+      db.select({ id: documents.id }).from(documents).where(visibleDocumentFilter(teamId, userId)),
+    ),
+  );
+  const taskTypes = ['task', 'follow_up'] as const;
+
+  addJsonl('raw_events.jsonl', pagedRows(db, rawEvents, rawEvents.occurredAt, visibleEvents));
+  addJsonl(
+    'facts.jsonl',
+    pagedRows(
+      db,
+      facts,
+      facts.extractedAt,
+      and(
+        eq(facts.teamId, teamId),
+        inArray(
+          facts.rawEventId,
+          db.select({ id: rawEvents.id }).from(rawEvents).where(visibleEvents),
+        ),
+      ),
+    ),
+  );
+  addJsonl(
+    'objects.jsonl',
+    pagedRows(
+      db,
+      entities,
+      entities.createdAt,
+      and(eq(entities.teamId, teamId), notInArray(entities.type, [...taskTypes])),
+    ),
+  );
+  addJsonl(
+    'tasks.jsonl',
+    pagedRows(
+      db,
+      entities,
+      entities.createdAt,
+      and(eq(entities.teamId, teamId), inArray(entities.type, [...taskTypes])),
+    ),
+  );
+  addJsonl(
+    'object_notes.jsonl',
+    pagedRows(
+      db,
+      objectNotes,
+      objectNotes.createdAt,
+      and(eq(objectNotes.teamId, teamId), isNull(objectNotes.deletedAt)),
+    ),
+  );
+  addJsonl(
+    'object_changes.jsonl',
+    pagedRows(db, objectChanges, objectChanges.changedAt, eq(objectChanges.teamId, teamId)),
+  );
+  addJsonl(
+    'task_category_assignments.jsonl',
+    pagedRows(
+      db,
+      taskCategoryAssignments,
+      taskCategoryAssignments.createdAt,
+      eq(taskCategoryAssignments.teamId, teamId),
+    ),
+  );
+  addJsonl(
+    'entity_relationships.jsonl',
+    pagedRows(
+      db,
+      entityRelationships,
+      entityRelationships.createdAt,
+      eq(entityRelationships.teamId, teamId),
+    ),
+  );
+  addJsonl(
+    'documents.jsonl',
+    pagedRows(db, documents, documents.createdAt, visibleDocumentFilter(teamId, userId)),
+  );
+  addJsonl(
+    'folders.jsonl',
+    pagedRows(db, folders, folders.createdAt, visibleFolderFilter(teamId, userId)),
+  );
+  addJsonl(
+    'document_versions.jsonl',
+    pagedRows(db, documentVersions, documentVersions.createdAt, visibleVersions),
+  );
+  addJsonl(
+    'meetings.jsonl',
+    pagedRows(db, meetings, meetings.createdAt, visibleMeetingFilter(teamId, userId)),
+  );
+  addJsonl(
+    'meeting_transcript_chunks.jsonl',
+    pagedRows(
+      db,
+      meetingTranscriptChunks,
+      meetingTranscriptChunks.createdAt,
+      and(
+        eq(meetingTranscriptChunks.teamId, teamId),
+        inArray(
+          meetingTranscriptChunks.meetingId,
+          db.select({ id: meetings.id }).from(meetings).where(visibleMeetingFilter(teamId, userId)),
+        ),
+      ),
+    ),
+  );
+  addJsonl(
+    'calendar_events.jsonl',
+    pagedRows(
+      db,
+      calendarEvents,
+      calendarEvents.createdAt,
+      visibleCalendarEventFilter(teamId, userId),
+    ),
+  );
+
+  let integrationSecrets = 0;
+  addJsonl(
+    'integrations.jsonl',
+    (async function* () {
+      const connected = and(eq(integrations.teamId, teamId), ne(integrations.provider, 'mcp'));
+      const connectedIds = db.select({ id: integrations.id }).from(integrations).where(connected);
+      const integrationRows = await db
+        .select()
+        .from(integrations)
+        .where(connected)
+        .orderBy(asc(integrations.createdAt), asc(integrations.id));
+      integrationSecrets += integrationRows.filter((row) => row.authSecretCiphertext).length;
+      yield integrationRows.map((row) => ({
+        kind: 'integration',
+        ...omitKeys(row, ['authSecretCiphertext', 'authSecretIv', 'authSecretTag']),
+        secrets_omitted: Boolean(row.authSecretCiphertext),
+      }));
+      const syncRows = await db
+        .select()
+        .from(integrationSyncState)
+        .where(inArray(integrationSyncState.integrationId, connectedIds));
+      yield syncRows.map((row) => ({ kind: 'integration_sync_state', ...row }));
+      const selectionRows = await db
+        .select()
+        .from(integrationSelections)
+        .where(inArray(integrationSelections.integrationId, connectedIds));
+      yield selectionRows.map((row) => ({ kind: 'integration_selection', ...row }));
+      const outboundKeyRows = await db
+        .select()
+        .from(mcpOutboundKeys)
+        .where(eq(mcpOutboundKeys.teamId, teamId))
+        .orderBy(asc(mcpOutboundKeys.createdAt), asc(mcpOutboundKeys.id));
+      integrationSecrets += outboundKeyRows.length;
+      yield outboundKeyRows.map((row) => ({
+        kind: 'mcp_outbound_key',
+        ...omitKeys(row, ['keyHash']),
+        key_hash_omitted: true,
+      }));
+    })(),
+  );
+
+  addJsonl(
+    'audit_log.jsonl',
+    (async function* () {
+      for await (const page of pagedRows(
+        db,
+        auditLog,
+        auditLog.createdAt,
+        eq(auditLog.teamId, teamId),
+      ))
+        yield page.map((row) => ({ kind: 'trust_audit', ...row }));
+      for await (const page of pagedRows(
+        db,
+        integrationAuditLog,
+        integrationAuditLog.createdAt,
+        eq(integrationAuditLog.teamId, teamId),
+      ))
+        yield page.map((row) => ({
+          kind: 'integration_audit',
+          integration_audit_kind: row.kind,
+          ...omitKeys(row, ['kind']),
+        }));
+    })(),
+  );
+
+  let signedFileCount = 0;
+  const signedUrl = async (bucket: string, key: string) => {
+    signedFileCount += 1;
+    return input.signFileUrl({ bucket, key, ttlSec: EXPORT_TTL_SEC });
+  };
+  addJsonl(
+    'files.jsonl',
+    (async function* () {
+      for await (const page of pagedRows(
+        db,
+        documentVersions,
+        documentVersions.createdAt,
+        visibleVersions,
+      )) {
+        const rows: JsonRow[] = [];
+        for (const version of page) {
+          rows.push({
+            kind: 'document_version',
+            document_id: version.documentId,
+            document_version_id: version.id,
+            bucket: input.buckets.documents,
+            key: version.objectKey,
+            url: await signedUrl(input.buckets.documents, version.objectKey),
+            expires_at: expiresAt.toISOString(),
+          });
+        }
+        yield rows;
+      }
+      for await (const page of pagedRows(
+        db,
+        rawEvents,
+        rawEvents.occurredAt,
+        and(visibleEvents, hasStoredFile),
+      )) {
+        const rows: JsonRow[] = [];
+        for (const event of page) {
+          if (event.contentAudioUrl) {
+            rows.push({
+              kind: 'raw_event_audio',
+              raw_event_id: event.id,
+              bucket: input.buckets.audio,
+              key: event.contentAudioUrl,
+              url: await signedUrl(input.buckets.audio, event.contentAudioUrl),
+              expires_at: expiresAt.toISOString(),
+            });
+          }
+          for (const attachment of attachmentRecords(event)) {
+            const bucket =
+              attachment.bucket === 'audio' ? input.buckets.audio : input.buckets.attachments;
+            rows.push({
+              ...attachment,
+              kind: 'email_attachment',
+              bucket,
+              url: await signedUrl(bucket, String(attachment.key)),
+              expires_at: expiresAt.toISOString(),
+            });
+          }
+        }
+        yield rows;
+      }
+    })(),
+  );
 
   const readme = [
     'The Timeline team export',
@@ -576,25 +593,101 @@ export async function buildTeamExportArchive(
     'Integration OAuth tokens, bearer keys, auth headers, and encrypted secrets are never exported in plaintext.',
     '',
   ].join('\n');
-  zip.file('README.txt', readme);
-  files['README.txt'] = { bytes: Buffer.byteLength(readme) };
+  const readmeBody = Buffer.from(readme);
+  addFile('README.txt', Readable.from([readmeBody]));
+  files['README.txt'] = { bytes: readmeBody.byteLength };
 
   const manifest: TeamExportManifest = {
     export_id: input.teamExportId,
-    team_id: input.teamId,
-    requested_by_user_id: input.requestedByUserId,
+    team_id: teamId,
+    requested_by_user_id: userId,
     generated_at: now.toISOString(),
     expires_at: expiresAt.toISOString(),
     format_version: 1,
     files,
-    omissions,
+    omissions: await countOmissions(db, teamId, userId),
   };
-  const manifestBody = `${JSON.stringify(manifest, null, 2)}\n`;
-  zip.file('manifest.json', manifestBody);
-  manifest.files['manifest.json'] = { bytes: Buffer.byteLength(manifestBody) };
+  // Last entry: the row, byte and secret counts are only final once the rest is written.
+  addFile(
+    'manifest.json',
+    Readable.from(
+      (function* () {
+        manifest.omissions.integration_secrets = integrationSecrets;
+        const body = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
+        yield body;
+        files['manifest.json'] = { bytes: body.byteLength };
+      })(),
+    ),
+  );
 
-  const archive = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
-  return { archive, manifest, omissions, signedFileCount: fileRows.length };
+  await input.writeArchive(zipStream(entries, now));
+  return { manifest, omissions: manifest.omissions, signedFileCount };
+}
+
+const hasStoredFile = sql`(${rawEvents.contentAudioUrl} IS NOT NULL OR ${rawEvents.sourceMetadata} -> 'attachments' IS NOT NULL)`;
+
+async function countOmissions(
+  db: Db,
+  teamId: string,
+  userId: string,
+): Promise<TeamExportOmissions> {
+  const hiddenEvents = hiddenRawEventFilter(teamId, userId);
+  const hiddenDocuments = hiddenDocumentFilter(teamId, userId);
+  const total = async (query: PromiseLike<{ value: number }[]>) => (await query)[0]?.value ?? 0;
+  const [
+    rawEventCount,
+    factCount,
+    folderCount,
+    documentCount,
+    versionCount,
+    meetingCount,
+    calendarCount,
+  ] = await Promise.all([
+    total(db.select({ value: count() }).from(rawEvents).where(hiddenEvents)),
+    total(
+      db
+        .select({ value: count() })
+        .from(facts)
+        .innerJoin(rawEvents, eq(facts.rawEventId, rawEvents.id))
+        .where(hiddenEvents),
+    ),
+    total(db.select({ value: count() }).from(folders).where(hiddenFolderFilter(teamId, userId))),
+    total(db.select({ value: count() }).from(documents).where(hiddenDocuments)),
+    total(
+      db
+        .select({ value: count() })
+        .from(documentVersions)
+        .innerJoin(documents, eq(documentVersions.documentId, documents.id))
+        .where(hiddenDocuments),
+    ),
+    total(db.select({ value: count() }).from(meetings).where(hiddenMeetingFilter(teamId, userId))),
+    total(
+      db
+        .select({ value: count() })
+        .from(calendarEvents)
+        .where(hiddenCalendarEventFilter(teamId, userId)),
+    ),
+  ]);
+  let hiddenFiles = versionCount;
+  for await (const page of pagedRows(
+    db,
+    rawEvents,
+    rawEvents.occurredAt,
+    and(hiddenEvents, hasStoredFile),
+  ))
+    for (const event of page)
+      hiddenFiles += (event.contentAudioUrl ? 1 : 0) + attachmentRecords(event).length;
+  return {
+    raw_events: rawEventCount,
+    facts: factCount,
+    folders: folderCount,
+    documents: documentCount,
+    document_versions: versionCount,
+    meetings: meetingCount,
+    calendar_events: calendarCount,
+    files: hiddenFiles,
+    integration_secrets: 0,
+  };
 }
 
 export function buildTeamExportObjectKey(teamId: string, teamExportId: string): string {

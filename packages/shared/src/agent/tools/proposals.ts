@@ -225,7 +225,7 @@ async function resolveTaskProposalProject(
   createProjectName: string | null;
 }> {
   const parentProject = input.parentObjectId
-    ? await scope.objects.getObject(input.parentObjectId)
+    ? await scope.objects.getObjectRecord(input.parentObjectId)
     : null;
   if (
     input.parentObjectId &&

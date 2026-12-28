@@ -12,6 +12,14 @@ describe('cursor pagination helpers', () => {
     expect(decodeCursor(encodeCursor(cursor))).toEqual(cursor);
   });
 
+  it('keeps microseconds and still reads other time formats', () => {
+    const id = '11111111-1111-1111-1111-111111111111';
+    const at = (value: string) => decodeCursor(encodeCursor({ at: value, id }))?.at;
+
+    expect(at('2026-05-27T10:00:00.123456Z')).toBe('2026-05-27T10:00:00.123456Z');
+    expect(at('2026-05-27T12:00:00+02:00')).toBe('2026-05-27T10:00:00.000Z');
+  });
+
   it('rejects malformed cursors', () => {
     expect(decodeCursor('not-base64-json')).toBeNull();
     expect(

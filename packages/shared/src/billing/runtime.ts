@@ -16,7 +16,7 @@ import {
   type Db,
   type TeamMemberPriorInterval,
 } from '@timeline/db';
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 
 import {
   settleAskAiFromOpenRouterUsd,
@@ -62,6 +62,7 @@ import {
 import {
   billingPlanIdOnDay,
   historicalTeamSeatPricingOnDay,
+  includedDiscountMayRoll,
   rollIncludedDiscountIfElapsed,
 } from '#src/billing/plan-history.js';
 import { applyElapsedScheduledCancellations } from '#src/billing/polar-webhook.js';
@@ -832,6 +833,10 @@ export async function withAiMetering<T>(
   });
   if (!reserved.ok) throw new BillingAdmissionError(reserved.code);
   const existingMeta = reservationMetadataRecord(reserved.reservation.metadata);
+  // The settled result is gone, so an unusually late retry is a new paid call.
+  if (reserved.alreadySettled && existingMeta.provider_value_cleared === true) {
+    return withAiMetering({ ...input, operationId: `${operationId}:again` }, call);
+  }
   const skipProvider =
     reserved.alreadySettled === true ||
     (reserved.reused && existingMeta.provider_completed === true);
@@ -900,7 +905,11 @@ export async function withAiMetering<T>(
           operationId,
           billing,
         });
-      } catch {
+      } catch (settleErr) {
+        log.warn(
+          { err: settleErr, teamId: ctx.teamId, operationId },
+          'failed AI attempt settlement deferred to maintenance',
+        );
         throw err;
       }
     }
@@ -946,14 +955,8 @@ async function snapshotStorageDays(
   input: { db: Db; teamId: string; day?: string },
   settleBefore?: Date,
 ): Promise<{ gb: number; settled: boolean }> {
-  const days = input.day
-    ? [input.day]
-    : await absentOperationDays(
-        input.db,
-        input.teamId,
-        storageSnapshotBackfillRange(),
-        (day) => `storage_gb:${input.teamId}:${day}`,
-      );
+  const days = input.day ? [input.day] : await unrecordedStorageDays(input.db, input.teamId);
+  if (days.length === 0) return { gb: 0, settled: false };
   const [account] = await input.db
     .select()
     .from(teamBillingAccounts)
@@ -992,7 +995,7 @@ async function snapshotStorageDays(
     const result = await (settleBefore ? settleLifecycleHistory : settleTeamMeter)({
       db: input.db,
       teamId: input.teamId,
-      operationId: `storage_gb:${input.teamId}:${day}`,
+      operationId: storageOperationId(input.teamId, day),
       meterId: 'storage_gb_month',
       nativeUnits: gbMonthSlice,
       customerChargeCents: cumulativeChargeDeltaCents({
@@ -1050,8 +1053,39 @@ function lookbackDays(): string[] {
   return utcDaysInclusive(addUtcDays(today, -31), today);
 }
 
-function storageSnapshotBackfillRange(): string[] {
-  return lookbackDays();
+/** A longer gap in a daily meter is waived, not recovered. */
+const MAX_RECOVERED_GAP_DAYS = 3;
+
+/**
+ * Latest recorded day a daily meter resumes from. With no recorded day, or
+ * none recent enough, metering starts on `lastDay` without charging the gap.
+ */
+function dailyMeterResumeDay(recordedDays: string[], lastDay: string): string {
+  const oldest = addUtcDays(lastDay, -(MAX_RECOVERED_GAP_DAYS + 1));
+  const recent = recordedDays.filter((day) => day >= oldest && day <= lastDay).sort();
+  return recent.at(-1) ?? lastDay;
+}
+
+function storageOperationId(teamId: string, day: string): string {
+  return `storage_gb:${teamId}:${day}`;
+}
+
+async function recordedStorageDays(db: Db, teamId: string, lastDay: string): Promise<string[]> {
+  const days = utcDaysInclusive(addUtcDays(lastDay, -(MAX_RECOVERED_GAP_DAYS + 1)), lastDay);
+  const recorded = await recordedOperationIds(
+    db,
+    teamId,
+    days.map((day) => storageOperationId(teamId, day)),
+  );
+  return days.filter((day) => recorded.has(storageOperationId(teamId, day)));
+}
+
+async function unrecordedStorageDays(db: Db, teamId: string): Promise<string[]> {
+  const today = utcDay();
+  const recorded = await recordedStorageDays(db, teamId, today);
+  return utcDaysInclusive(dailyMeterResumeDay(recorded, today), today).filter(
+    (day) => !recorded.includes(day),
+  );
 }
 
 /**
@@ -1086,26 +1120,22 @@ function utcDaysInclusive(from: string, to: string): string[] {
   return days;
 }
 
-function memberDayBackfillRange(): string[] {
-  return lookbackDays();
-}
-
-async function absentOperationDays(
+async function recordedOperationIds(
   db: Db,
   teamId: string,
-  days: string[],
-  operationIdForDay: (day: string) => string,
-): Promise<string[]> {
-  if (days.length === 0) return [];
-  const ids = days.map(operationIdForDay);
+  operationIds: string[],
+): Promise<Set<string>> {
+  if (operationIds.length === 0) return new Set();
   const rows = await db
     .select({ operationId: billingUsageLedger.operationId })
     .from(billingUsageLedger)
     .where(
-      and(eq(billingUsageLedger.teamId, teamId), inArray(billingUsageLedger.operationId, ids)),
+      and(
+        eq(billingUsageLedger.teamId, teamId),
+        inArray(billingUsageLedger.operationId, operationIds),
+      ),
     );
-  const present = new Set(rows.map((row) => row.operationId));
-  return days.filter((day) => !present.has(operationIdForDay(day)));
+  return new Set(rows.map((row) => row.operationId));
 }
 
 function intervalOverlapsUtcDay(startedAt: Date, endedAt: Date | null, day: string): boolean {
@@ -1115,13 +1145,14 @@ function intervalOverlapsUtcDay(startedAt: Date, endedAt: Date | null, day: stri
   return endedAt === null || endedAt >= startOfDay;
 }
 
-function membersActiveOnDay<
-  T extends {
-    createdAt: Date;
-    removedAt: Date | null;
-    priorIntervals?: TeamMemberPriorInterval[] | null;
-  },
->(members: T[], day: string): T[] {
+interface MemberInterval {
+  userId: string;
+  createdAt: Date;
+  removedAt: Date | null;
+  priorIntervals?: TeamMemberPriorInterval[] | null;
+}
+
+function membersActiveOnDay<T extends MemberInterval>(members: T[], day: string): T[] {
   return members.filter((member) => {
     if (intervalOverlapsUtcDay(member.createdAt, member.removedAt, day)) return true;
     return (member.priorIntervals ?? []).some((interval) =>
@@ -1246,6 +1277,78 @@ async function planEntitlementForMemberDay(input: {
   };
 }
 
+function memberDayOperationId(teamId: string, day: string, userId: string): string {
+  return `member_days:${teamId}:${day}:${userId}`;
+}
+
+/**
+ * Days whose member facts or charges are incomplete, read without a lock.
+ * Recorded days stay eligible for the whole lookback, so a charge refused
+ * while billing was paused settles once billing recovers.
+ */
+async function incompleteMemberDays(
+  db: Db,
+  teamId: string,
+  roster: MemberInterval[],
+): Promise<string[]> {
+  const window = lookbackDays();
+  const today = utcDay();
+  const facts = await db
+    .select({
+      day: billingMemberDayLedger.day,
+      userIds: sql<string[]>`jsonb_agg(${billingMemberDayLedger.userId})`,
+      billableUserIds: sql<
+        string[]
+      >`COALESCE(jsonb_agg(${billingMemberDayLedger.userId} ORDER BY ${billingMemberDayLedger.userId}) FILTER (WHERE ${billingMemberDayLedger.billable}), '[]'::jsonb)`,
+      unpriced: sql<boolean>`bool_or(${billingMemberDayLedger.pricingTerms} IS NULL)`,
+      included: sql<
+        number | null
+      >`min((${billingMemberDayLedger.pricingTerms} ->> 'includedActiveMembers')::int)`,
+      memberCents: sql<
+        number | null
+      >`min((${billingMemberDayLedger.pricingTerms} ->> 'additionalMemberCents')::numeric)::float8`,
+    })
+    .from(billingMemberDayLedger)
+    .where(
+      and(
+        eq(billingMemberDayLedger.teamId, teamId),
+        gte(billingMemberDayLedger.day, window[0] ?? today),
+      ),
+    )
+    .groupBy(billingMemberDayLedger.day);
+
+  const incomplete = new Set(facts.filter((fact) => fact.unpriced).map((fact) => fact.day));
+  const chargeDays = new Map(
+    facts.flatMap((fact) =>
+      fact.included === null || (fact.memberCents ?? 0) <= 0
+        ? []
+        : fact.billableUserIds
+            .slice(fact.included)
+            .map((userId) => [memberDayOperationId(teamId, fact.day, userId), fact.day] as const),
+    ),
+  );
+  const charged = await recordedOperationIds(db, teamId, [...chargeDays.keys()]);
+  for (const [operationId, day] of chargeDays) if (!charged.has(operationId)) incomplete.add(day);
+
+  const recordedMembers = new Map(facts.map((fact) => [fact.day, new Set(fact.userIds)]));
+  const resumeDay = dailyMeterResumeDay([...recordedMembers.keys()], today);
+  const missingFacts = utcDaysInclusive(resumeDay, today).filter((day) =>
+    membersActiveOnDay(roster, day).some((member) => !recordedMembers.get(day)?.has(member.userId)),
+  );
+  if (missingFacts.length > 0) {
+    const [account] = await db
+      .select({ planId: teamBillingAccounts.planId, seatTerms: teamBillingAccounts.teamSeatTerms })
+      .from(teamBillingAccounts)
+      .where(eq(teamBillingAccounts.teamId, teamId))
+      .limit(1);
+    // Seat-priced Team workspaces pay per seat and never gain daily facts.
+    if (account?.planId !== 'team' || !account.seatTerms) {
+      for (const day of missingFacts) incomplete.add(day);
+    }
+  }
+  return [...incomplete].sort();
+}
+
 async function accrueTeamMemberDaysForDay(input: {
   db: Db;
   teamId: string;
@@ -1295,7 +1398,7 @@ async function accrueTeamMemberDaysForDay(input: {
     const result = await (input.settleBefore ? settleLifecycleHistory : settleTeamMeter)({
       db: input.db,
       teamId: input.teamId,
-      operationId: `member_days:${input.teamId}:${day}:${extra.userId}`,
+      operationId: memberDayOperationId(input.teamId, day, extra.userId),
       meterId: 'member_days',
       nativeUnits: 1,
       customerChargeCents: nextChargeCents,
@@ -1329,11 +1432,6 @@ async function accrueMemberDays(
   input: { db: Db; teamId: string; day?: string },
   settleBefore?: Date,
 ): Promise<{ extraMembers: number; chargeCents: number }> {
-  const days = input.day ? [input.day] : memberDayBackfillRange();
-  if (days.length === 0) {
-    return { extraMembers: 0, chargeCents: 0 };
-  }
-
   const roster = await input.db
     .select({
       userId: teamMembers.userId,
@@ -1344,6 +1442,7 @@ async function accrueMemberDays(
     })
     .from(teamMembers)
     .where(and(eq(teamMembers.teamId, input.teamId), inArray(teamMembers.role, FULL_MEMBER_ROLES)));
+  const days = input.day ? [input.day] : await incompleteMemberDays(input.db, input.teamId, roster);
 
   let extraMembers = 0;
   let chargeCents = 0;
@@ -1664,32 +1763,73 @@ function metadataNumber(metadata: Record<string, unknown>, key: string): number 
   return undefined;
 }
 
+/** Failed jobs are kept a day; after that no retry needs the stored result. */
+const PROVIDER_RESULT_RETENTION_MS = 24 * 60 * 60_000;
+const PROVIDER_RESULT_CLEAR_BATCH = 500;
+
+/** Model output is kept with a settled reservation only while its job can still replay it. */
+async function clearSettledProviderResults(db: Db): Promise<void> {
+  const settledBefore = new Date(Date.now() - PROVIDER_RESULT_RETENTION_MS);
+  const expired = db
+    .select({ id: billingUsageReservations.id })
+    .from(billingUsageReservations)
+    .where(
+      and(
+        eq(billingUsageReservations.state, 'settled'),
+        lt(billingUsageReservations.updatedAt, settledBefore),
+        sql`${billingUsageReservations.metadata} ? 'provider_value'`,
+      ),
+    )
+    .limit(PROVIDER_RESULT_CLEAR_BATCH);
+  await db
+    .update(billingUsageReservations)
+    .set({
+      metadata: sql`(${billingUsageReservations.metadata} - 'provider_value') || '{"provider_value_cleared": true}'::jsonb`,
+    })
+    .where(inArray(billingUsageReservations.id, expired));
+}
+
+/**
+ * Every step runs even when another fails, so one workspace or provider outage
+ * does not stop the rest. Failures are thrown together for the janitor to report.
+ */
 export async function runBillingMaintenanceTick(db: Db): Promise<{ teams: number }> {
-  await leaveOverdueRecallBots(db);
-  await settlePendingBillingReservations(db);
-  await expireStaleBillingReservations({ db });
-  await reconcileShadowBillingFromChargesEnabled(db);
-  const polarProvider = createPolarBillingProvider();
-  if (polarProvider) {
-    await flushPendingPolarUsageIngest({ db, provider: polarProvider });
-  }
-  await applyElapsedScheduledCancellations(db, new Date(), { provider: polarProvider });
-  const rows = await db.select({ id: teams.id }).from(teams);
-  for (const team of rows) {
-    if (polarProvider) {
-      try {
-        await reconcileTeamPaidSeats({ db, teamId: team.id, provider: polarProvider });
-      } catch {
-        log.warn({ teamId: team.id }, 'Team seat reconciliation failed; will retry');
-      }
-    }
+  const failures: unknown[] = [];
+  const attempt = async (step: string, run: () => Promise<unknown>, teamId?: string) => {
     try {
-      await resetIncludedDiscountIfPeriodElapsed({ db, teamId: team.id });
-      await snapshotTeamStorageGbMonth({ db, teamId: team.id });
-      await accrueTeamMemberDays({ db, teamId: team.id });
-    } catch {
-      // Keep the janitor tick alive if one workspace's ledger fails.
+      await run();
+    } catch (err) {
+      log.error({ err, step, teamId }, 'billing maintenance step failed');
+      failures.push(err);
     }
+  };
+  await attempt('recall_leave', () => leaveOverdueRecallBots(db));
+  await attempt('pending_settlements', () => settlePendingBillingReservations(db));
+  await attempt('stale_reservations', () => expireStaleBillingReservations({ db }));
+  await attempt('provider_results', () => clearSettledProviderResults(db));
+  await attempt('shadow_billing', () => reconcileShadowBillingFromChargesEnabled(db));
+  const provider = createPolarBillingProvider();
+  if (provider) {
+    await attempt('polar_usage', () => flushPendingPolarUsageIngest({ db, provider }));
+  }
+  await attempt('scheduled_cancellations', () =>
+    applyElapsedScheduledCancellations(db, new Date(), { provider }),
+  );
+  const rows = await db.select({ id: teams.id }).from(teams);
+  for (const { id: teamId } of rows) {
+    if (provider) {
+      await attempt('team_seats', () => reconcileTeamPaidSeats({ db, teamId, provider }), teamId);
+    }
+    await attempt(
+      'included_discount',
+      () => resetIncludedDiscountIfPeriodElapsed({ db, teamId }),
+      teamId,
+    );
+    await attempt('storage', () => snapshotTeamStorageGbMonth({ db, teamId }), teamId);
+    await attempt('member_days', () => accrueTeamMemberDays({ db, teamId }), teamId);
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, 'Billing maintenance steps failed');
   }
   return { teams: rows.length };
 }
@@ -1707,6 +1847,13 @@ export async function resetIncludedDiscountIfPeriodElapsed(input: {
   teamId: string;
   now?: Date;
 }): Promise<boolean> {
+  const now = input.now ?? new Date();
+  const [current] = await input.db
+    .select()
+    .from(teamBillingAccounts)
+    .where(eq(teamBillingAccounts.teamId, input.teamId))
+    .limit(1);
+  if (!current || !includedDiscountMayRoll(current, now)) return false;
   return input.db.transaction(async (tx) => {
     const [account] = await tx
       .select()
@@ -1715,7 +1862,7 @@ export async function resetIncludedDiscountIfPeriodElapsed(input: {
       .limit(1)
       .for('update');
     if (!account) return false;
-    const rolled = await rollIncludedDiscountIfElapsed(tx, account, input.now ?? new Date(), {
+    const rolled = await rollIncludedDiscountIfElapsed(tx, account, now, {
       openMissingBounds: true,
     });
     return rolled.rolled;
@@ -1755,11 +1902,25 @@ export async function settleTeamPreDisableDailyUsage(input: {
     throw new Error('Deletion settlement requires a disabled team');
   let day = input.fromDay ?? utcDay(team.createdAt);
   const end = utcDay(team.disabledAt);
+  const lastDay = addUtcDays(end, -1);
+  const storageFrom = dailyMeterResumeDay(
+    await recordedStorageDays(input.db, input.teamId, lastDay),
+    lastDay,
+  );
+  const memberDays = (
+    await input.db
+      .selectDistinct({ day: billingMemberDayLedger.day })
+      .from(billingMemberDayLedger)
+      .where(eq(billingMemberDayLedger.teamId, input.teamId))
+  ).map((row) => row.day);
+  const membersFrom = dailyMeterResumeDay(memberDays, lastDay);
   // Checkpoint at most a month per tick. The start is anchored to team creation,
   // so a long suspension cannot age missed charges out of the janitor window.
   for (let count = 0; count < 31 && day < end; count++, day = addUtcDays(day, 1)) {
-    await snapshotStorageDays({ db: input.db, teamId: input.teamId, day }, team.disabledAt);
-    await accrueMemberDays({ db: input.db, teamId: input.teamId, day }, team.disabledAt);
+    if (day >= storageFrom)
+      await snapshotStorageDays({ db: input.db, teamId: input.teamId, day }, team.disabledAt);
+    if (day >= membersFrom || memberDays.includes(day))
+      await accrueMemberDays({ db: input.db, teamId: input.teamId, day }, team.disabledAt);
   }
   return day < end ? day : undefined;
 }

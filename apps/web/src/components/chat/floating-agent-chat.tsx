@@ -204,6 +204,16 @@ function FloatingAgentChatContent({ teamId, teamName }: FloatingAgentChatProps) 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && openRef.current) {
+        // An open menu already took this key, and the page beside the panel keeps its own.
+        if (event.defaultPrevented) return;
+        const target = event.target instanceof Element ? event.target : null;
+        if (
+          target &&
+          target !== document.body &&
+          !dialogRef.current?.contains(target) &&
+          !launcherRef.current?.contains(target)
+        )
+          return;
         event.preventDefault();
         setPanel((panel) => ({ ...panel, open: false }));
         launcherRef.current?.focus();
@@ -223,7 +233,7 @@ function FloatingAgentChatContent({ teamId, teamName }: FloatingAgentChatProps) 
   }, [openRef, pathnameRef]);
 
   useEffect(() => {
-    if (!showPanel) return;
+    if (!showPanel || !compactViewport) return;
     const main = getAppMainScrollElement();
     if (!main) return;
     const previous = main.style.overflowY;
@@ -231,7 +241,7 @@ function FloatingAgentChatContent({ teamId, teamName }: FloatingAgentChatProps) 
     return () => {
       main.style.overflowY = previous;
     };
-  }, [showPanel]);
+  }, [compactViewport, showPanel]);
 
   // react-doctor-disable-next-line react-doctor/no-event-handler -- Native dialog open/modal mode has to follow route exclusion and viewport, not only the click that first opened it.
   useEffect(() => {

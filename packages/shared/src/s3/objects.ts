@@ -1,9 +1,13 @@
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
   type S3Client,
+  UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
@@ -44,6 +48,48 @@ export async function putObject(client: S3Client, input: PutObjectInput): Promis
       ContentType: input.contentType,
     }),
   );
+}
+
+const UPLOAD_PART_BYTES = 8 * 1024 * 1024;
+
+/** Uploads a body of unknown size, holding one part in memory at a time. */
+export async function putObjectStream(
+  client: S3Client,
+  input: Omit<PutObjectInput, 'body'> & { body: AsyncIterable<Uint8Array> },
+): Promise<void> {
+  const target = { Bucket: input.bucket, Key: input.key };
+  const { UploadId } = await client.send(
+    new CreateMultipartUploadCommand({ ...target, ContentType: input.contentType }),
+  );
+  const Parts: { ETag: string | undefined; PartNumber: number }[] = [];
+  let pending: Uint8Array[] = [];
+  let pendingBytes = 0;
+  const uploadPending = async () => {
+    const PartNumber = Parts.length + 1;
+    const { ETag } = await client.send(
+      new UploadPartCommand({ ...target, UploadId, PartNumber, Body: Buffer.concat(pending) }),
+    );
+    Parts.push({ ETag, PartNumber });
+    pending = [];
+    pendingBytes = 0;
+  };
+  try {
+    for await (const chunk of input.body) {
+      pending.push(chunk);
+      pendingBytes += chunk.byteLength;
+      if (pendingBytes >= UPLOAD_PART_BYTES) await uploadPending();
+    }
+    if (pendingBytes > 0 || Parts.length === 0) await uploadPending();
+    await client.send(
+      new CompleteMultipartUploadCommand({ ...target, UploadId, MultipartUpload: { Parts } }),
+    );
+  } catch (err) {
+    // Best effort: the original failure is the one worth reporting.
+    await client
+      .send(new AbortMultipartUploadCommand({ ...target, UploadId }))
+      .catch(() => undefined);
+    throw err;
+  }
 }
 
 export async function deleteObject(client: S3Client, bucket: string, key: string): Promise<void> {

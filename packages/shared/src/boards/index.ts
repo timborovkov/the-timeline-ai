@@ -60,7 +60,11 @@ import type {
   ObjectRow,
   ObjectType,
 } from '#src/objects/index.js';
-import { recordFromUnknown } from '#src/objects/row.js';
+import { recordFromUnknown, toObjectRow } from '#src/objects/row.js';
+import {
+  relevantSuggestionEvidenceRows,
+  sourceRefRawEventIdsBySuggestionItem,
+} from '#src/objects/suggestion-evidence.js';
 import { AUTHORITY_POLICY_VERSION } from '#src/reconciliation/authority.js';
 import { buildOutputDedupeKey, reconciliationDedupeKey } from '#src/reconciliation/core.js';
 import {
@@ -324,33 +328,6 @@ type ItemSelect = typeof boardItems.$inferSelect;
 type BoardItemChangeSelect = typeof boardItemChanges.$inferSelect;
 type EntitySelect = typeof entities.$inferSelect;
 
-function reconciliationOutputVisibleToScope(scope: TeamScopeCore): SQL {
-  return sql`(
-    (
-      ${reconciliationOutputs.visibility} = 'team'
-      OR (
-        ${reconciliationOutputs.visibility} = 'private'
-        AND ${reconciliationOutputs.visibilityOwnerUserId} = ${scope.userId}
-      )
-      OR (
-        ${reconciliationOutputs.visibility} = 'specific_users'
-        AND ${scope.userId} = ANY(${reconciliationOutputs.visibilityUserIds})
-      )
-    )
-    AND (
-      ${reconciliationOutputs.visibilityFloor} = 'team'
-      OR (
-        ${reconciliationOutputs.visibilityFloor} = 'private'
-        AND ${reconciliationOutputs.visibilityFloorOwnerUserId} = ${scope.userId}
-      )
-      OR (
-        ${reconciliationOutputs.visibilityFloor} = 'specific_users'
-        AND ${scope.userId} = ANY(${reconciliationOutputs.visibilityFloorUserIds})
-      )
-    )
-  )`;
-}
-
 function jsonStringArray(value: unknown): ObjectType[] {
   return Array.isArray(value) ? value.filter((v): v is ObjectType => typeof v === 'string') : [];
 }
@@ -358,35 +335,6 @@ function jsonStringArray(value: unknown): ObjectType[] {
 function toArray<T>(v: T | T[] | undefined): T[] | undefined {
   if (v === undefined) return undefined;
   return Array.isArray(v) ? v : [v];
-}
-
-function toObjectRow(row: EntitySelect): ObjectRow {
-  return {
-    id: row.id,
-    type: row.type,
-    canonicalName: row.canonicalName,
-    status: row.status,
-    stage: row.stage,
-    priority: row.priority,
-    ownerUserId: row.ownerUserId,
-    assigneeUserId: row.assigneeUserId,
-    dueAt: row.dueAt,
-    taskCategory: row.taskCategory as ObjectRow['taskCategory'],
-    taskCategoryMode: row.taskCategoryMode as ObjectRow['taskCategoryMode'],
-    taskCategorySource: row.taskCategorySource as ObjectRow['taskCategorySource'],
-    taskCategoryStatus: row.taskCategoryStatus as ObjectRow['taskCategoryStatus'],
-    taskCategoryUpdatedAt: row.taskCategoryUpdatedAt,
-    // `entities.agent_suggested` is legacy single-row provenance. Board
-    // surfaces should rely on approval projections, not this column.
-    agentSuggested: false,
-    archivedAt: row.archivedAt,
-    aliases: Array.isArray(row.aliases)
-      ? row.aliases.filter((v): v is string => typeof v === 'string')
-      : [],
-    metadata: recordFromUnknown(row.metadata),
-    updatedAt: row.updatedAt,
-    createdAt: row.createdAt,
-  };
 }
 
 function isArchivedSuggestedProject(
@@ -569,84 +517,6 @@ async function enrichBoardItemHistoryEvidence(
     ...change,
     evidence: evidenceByChangeId.get(change.id) ?? [],
   }));
-}
-
-async function sourceRefRawEventIdsBySuggestionItem(
-  db: DbOrTx,
-  scope: TeamScopeCore,
-  rows: { itemId: string; itemMetadata: unknown }[],
-): Promise<Map<string, Set<string>>> {
-  const outputIdsByItemId = new Map<string, string[]>();
-  for (const row of rows) {
-    const outputIds = reconciliationOutputIdsFromMetadata(row.itemMetadata);
-    if (outputIds.length === 0) continue;
-    outputIdsByItemId.set(row.itemId, outputIds);
-  }
-  const outputIds = [...new Set([...outputIdsByItemId.values()].flat())];
-  if (outputIds.length === 0) return new Map();
-
-  const outputRows = await db
-    .select({ id: reconciliationOutputs.id, sourceRefs: reconciliationOutputs.sourceRefs })
-    .from(reconciliationOutputs)
-    .where(
-      and(
-        eq(reconciliationOutputs.teamId, scope.teamId),
-        inArray(reconciliationOutputs.id, outputIds),
-        reconciliationOutputVisibleToScope(scope),
-      ),
-    );
-  const rawIdsByOutputId = new Map(
-    outputRows.map((row) => [row.id, sourceRefRawEventIds(row.sourceRefs)] as const),
-  );
-  const result = new Map<string, Set<string>>();
-  for (const [itemId, ids] of outputIdsByItemId) {
-    const rawEventIds = ids.flatMap((id) => rawIdsByOutputId.get(id) ?? []);
-    result.set(itemId, new Set(rawEventIds));
-  }
-  return result;
-}
-
-function relevantSuggestionEvidenceRows<
-  T extends { rawEventId: string; bundleEvidenceCount: number },
->(itemRows: T[], outputRawEventIds: Set<string> | undefined): T[] {
-  if (outputRawEventIds !== undefined) {
-    if (outputRawEventIds.size === 0) return [];
-    const visibleRawEventIds = new Set(itemRows.map((row) => row.rawEventId));
-    const allOutputRefsVisible = [...outputRawEventIds].every((id) => visibleRawEventIds.has(id));
-    return allOutputRefsVisible
-      ? itemRows.filter((row) => outputRawEventIds.has(row.rawEventId))
-      : [];
-  }
-
-  return itemRows[0]?.bundleEvidenceCount === 1 && itemRows.length === 1 ? itemRows : [];
-}
-
-function reconciliationOutputIdsFromMetadata(metadata: unknown): string[] {
-  const record = recordFromUnknown(metadata);
-  const outputIds = Array.isArray(record.reconciliation_output_ids)
-    ? record.reconciliation_output_ids.filter(
-        (value): value is string => typeof value === 'string' && UUID_RE.test(value),
-      )
-    : [];
-  const single =
-    typeof record.reconciliation_output_id === 'string' &&
-    UUID_RE.test(record.reconciliation_output_id)
-      ? [record.reconciliation_output_id]
-      : [];
-  return [...new Set([...single, ...outputIds])];
-}
-
-function sourceRefRawEventIds(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return [
-    ...new Set(
-      value.flatMap((item) => {
-        const ref = recordFromUnknown(item);
-        const rawEventId = ref.rawEventId;
-        return typeof rawEventId === 'string' && UUID_RE.test(rawEventId) ? [rawEventId] : [];
-      }),
-    ),
-  ];
 }
 
 function stableEqual(a: unknown, b: unknown): boolean {

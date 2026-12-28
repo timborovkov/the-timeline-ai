@@ -754,6 +754,36 @@ describe('queue wrappers', () => {
     expect(fakes.queues[0]?.addCalls[2]?.opts).toBeUndefined();
   });
 
+  it('queues one follow-up for changes reported while a sync runs', async () => {
+    const queues = await importQueues();
+    for (const work of [
+      { kind: 'targeted', resourceType: 'github.repo', externalId: 'acme/app' },
+      { kind: 'incremental' },
+      { kind: 'backfill' },
+    ] as const) {
+      const data = {
+        ...work,
+        integrationId: '11111111-1111-4111-8111-111111111111',
+        teamId: '22222222-2222-4222-8222-222222222222',
+        triggeredBy: 'webhook',
+      };
+      const jobIds = () =>
+        (fakes.queues[0]?.addCalls ?? [])
+          .filter((call) => (call.data as { kind: string }).kind === work.kind)
+          .map((call) => (call.opts as { jobId: string }).jobId);
+
+      await queues.enqueueIntegrationSyncJob(data);
+      await queues.enqueueIntegrationSyncJob(data);
+      expect(jobIds()).toHaveLength(1);
+
+      fakes.queues[0]?.jobStates.set(jobIds()[0] ?? '', 'active');
+      await queues.enqueueIntegrationSyncJob(data);
+      await queues.enqueueIntegrationSyncJob(data);
+      expect(new Set(jobIds()).size).toBe(2);
+      expect(jobIds()).toHaveLength(2);
+    }
+  });
+
   it('keeps provider pagination continuations chainable for the same resource', async () => {
     const queues = await importQueues();
     const continuation = {

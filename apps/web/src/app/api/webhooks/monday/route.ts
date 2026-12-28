@@ -1,21 +1,19 @@
 import { createHash } from 'node:crypto';
 
 import { integrationSelections, integrations as integrationsTable } from '@timeline/db';
-import * as email from '@timeline/shared/email';
 import { getEnv } from '@timeline/shared/env';
 import * as integrationsLib from '@timeline/shared/integrations';
-import * as rateLimit from '@timeline/shared/rate-limit';
 import { and, eq, inArray } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { db } from '@/lib/db';
-import { requireRedisQueue } from '@/lib/queue';
 import {
   payloadTooLargeResponse,
   readCappedTextBody,
   REQUEST_BODY_LIMITS,
 } from '@/lib/request-body';
-import { reportCaughtError, reportHandledEvent } from '@/lib/sentry-report';
+import { reportHandledEvent } from '@/lib/sentry-report';
+import { acceptWebhookDelivery, webhookIpLimit } from '@/lib/webhook-delivery';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -126,16 +124,8 @@ async function loadMondayTargets(
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const clientIp = email.clientIpFromHeaders(req.headers);
-  if (clientIp) {
-    const rl = await rateLimit.checkRateLimit({
-      key: rateLimit.rateLimitKey('integration', 'monday_ip', clientIp),
-      ...rateLimit.RATE_LIMITS.integrationWebhook,
-    });
-    if (!rl.ok) {
-      return NextResponse.json({ ok: true, reason: 'rate_limited' }, { status: 200 });
-    }
-  }
+  const ipLimited = await webhookIpLimit('monday', req.headers);
+  if (ipLimited) return ipLimited;
 
   const bodyResult = await readCappedTextBody(req, REQUEST_BODY_LIMITS.integrationWebhook);
   if (bodyResult.tooLarge) return payloadTooLargeResponse();
@@ -175,9 +165,8 @@ export async function POST(req: Request): Promise<Response> {
   const boardId = boardIdFromPayload(payload);
   const targets = await loadMondayTargets(boardId);
 
-  let deliveryId: string;
-  try {
-    const recorded = await integrationsLib.recordWebhookDeliveryTargets(db, {
+  return acceptWebhookDelivery(
+    {
       provider: 'monday',
       externalDeliveryId: triggerUuidFromPayload(payload),
       externalAccountId: null,
@@ -191,33 +180,8 @@ export async function POST(req: Request): Promise<Response> {
       },
       payload,
       dedupKey: mondayDeliveryDedupKey(body, payload),
-      targets: targets.map((integration) => ({
-        teamId: integration.teamId,
-        integrationId: integration.id,
-        providerConnectionId: integration.providerConnectionId,
-      })),
-    });
-    if (!recorded.deliveryId) return NextResponse.json({ ok: true, reason: 'no_active_targets' });
-    deliveryId = recorded.deliveryId;
-  } catch (err) {
-    reportCaughtError(err, {
-      surface: 'background',
-      operation: 'monday_webhook_record_delivery',
-      tags: { provider: 'monday' },
-    });
-    return NextResponse.json({ ok: false, reason: 'delivery_persist_failed' }, { status: 503 });
-  }
-
-  try {
-    const queue = await requireRedisQueue();
-    await queue.enqueueWebhookDeliveryJob({ deliveryId });
-  } catch (err) {
-    reportCaughtError(err, {
-      surface: 'background',
-      operation: 'monday_webhook_enqueue_delivery',
-      tags: { provider: 'monday' },
-    });
-    return NextResponse.json({ ok: true, reason: 'enqueue_failed' }, { status: 200 });
-  }
-  return NextResponse.json({ ok: true });
+      targets,
+    },
+    boardId,
+  );
 }

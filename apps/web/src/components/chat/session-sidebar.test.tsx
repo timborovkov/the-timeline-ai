@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 const fakes = vi.hoisted(() => ({
   archive: vi.fn(),
   confirm: vi.fn(),
+  loadPage: vi.fn(),
   push: vi.fn(),
   refresh: vi.fn(),
 }));
@@ -19,7 +20,7 @@ await vi.mock(
 await vi.mock(
   import.meta.resolve('@/app/actions/collection-pages'),
   () => ({
-    loadChatSessionsPageAction: vi.fn(() => Promise.resolve({ sessions: [], nextCursor: null })),
+    loadChatSessionsPageAction: fakes.loadPage,
   }),
   () => import('@/app/actions/collection-pages'),
 );
@@ -129,6 +130,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fakes.confirm.mockResolvedValue(true);
   fakes.archive.mockResolvedValue({ ok: true });
+  fakes.loadPage.mockResolvedValue({ sessions: [], nextCursor: null });
 });
 
 afterEach(() => {
@@ -251,6 +253,25 @@ describe('MobileSessionNav', () => {
 
     expect(screen.getByText('Deep linked recap')).toBeTruthy();
     expect(screen.queryByText('Current chat')).toBeNull();
+  });
+
+  it('keeps the loaded chats and retries in place when loading more loses the connection', async () => {
+    const user = userEvent.setup();
+    fakes.loadPage.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({
+      sessions: [sessionFixture({ id: 'session-2', title: 'Older chat' })],
+      nextCursor: null,
+    });
+    render(
+      <SessionSidebar activeSessionId={null} sessions={[sessionFixture()]} nextCursor="page-2" />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    const retry = await screen.findByRole('button', { name: /retry|try again/i });
+    expect(screen.getByRole('link', { name: /Launch review/ })).toBeTruthy();
+
+    await user.click(retry);
+    expect(await screen.findByRole('link', { name: /Older chat/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Launch review/ })).toBeTruthy();
   });
 
   it('omits clock-relative age during SSR', () => {

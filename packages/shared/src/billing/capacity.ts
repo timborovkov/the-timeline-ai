@@ -241,17 +241,19 @@ async function reconcileSeatSubscription(input: {
   provider: BillingProvider | null;
   mode: 'activate' | 'maintenance';
   additionalSeats?: number;
-}) {
+  /** Report whether anything would change, without changing Polar or the account. */
+  dryRun?: boolean;
+}): Promise<boolean> {
   const { account, provider } = input;
   if (account.planId !== 'team' || !account.teamSeatTerms || account.arrangement !== 'standard')
-    return;
+    return false;
   if (account.billingState !== 'team_active') {
     if (input.mode === 'activate')
       throw new BillingAdmissionError(
         'usage_limit_reached',
         'Team seats are unavailable while billing is paused.',
       );
-    return;
+    return false;
   }
   const subscriptionId = account.polarSubscriptionId;
   const productId = account.polarProductId;
@@ -267,7 +269,7 @@ async function reconcileSeatSubscription(input: {
   const subscription = await provider.getTeamSeatSubscription(subscriptionId);
   assertSeatSubscription(subscription, expected);
   if (subscription.status !== 'active') {
-    if (input.mode === 'maintenance') return;
+    if (input.mode === 'maintenance') return false;
     throw new BillingAdmissionError(
       'usage_limit_reached',
       'Team seats are unavailable while billing is paused.',
@@ -295,6 +297,7 @@ async function reconcileSeatSubscription(input: {
           activating: input.mode === 'activate',
         });
   if (proration) {
+    if (input.dryRun) return true;
     confirmed = await provider.updateTeamSeatSubscription({
       subscriptionId,
       seats: desired,
@@ -341,51 +344,66 @@ async function reconcileSeatSubscription(input: {
     snapshot &&
     (snapshot.polarEventModifiedAt.getTime() !== account.polarEventModifiedAt?.getTime() ||
       snapshot.cancelEffectiveAt?.getTime() !== account.cancelEffectiveAt?.getTime());
-  if (!entitlement && !needsSnapshot) return;
+  if (!entitlement && !needsSnapshot) return false;
+  if (input.dryRun) return true;
   await input.db
     .update(teamBillingAccounts)
     .set({ ...entitlement, ...snapshot, updatedAt: new Date() })
     .where(eq(teamBillingAccounts.teamId, input.teamId));
+  return true;
 }
 
+async function maintainTeamPaidSeats(
+  input: { db: Db; teamId: string; provider: BillingProvider },
+  dryRun: boolean,
+): Promise<boolean> {
+  const { db } = input;
+  const accountQuery = db
+    .select()
+    .from(teamBillingAccounts)
+    .where(eq(teamBillingAccounts.teamId, input.teamId))
+    .limit(1);
+  const [account] = await (dryRun ? accountQuery : accountQuery.for('update'));
+  if (!account?.teamSeatTerms || account.planId !== 'team') return false;
+  const [team] = await db
+    .select({ disabledAt: teams.disabledAt, deletionStartedAt: teams.deletionStartedAt })
+    .from(teams)
+    .where(eq(teams.id, input.teamId))
+    .limit(1);
+  if (!team || team.disabledAt || team.deletionStartedAt) return false;
+  const [memberRow] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(teamMembers)
+    .where(
+      and(
+        eq(teamMembers.teamId, input.teamId),
+        isNull(teamMembers.removedAt),
+        inArray(teamMembers.role, FULL_MEMBER_ROLES),
+      ),
+    );
+  return reconcileSeatSubscription({
+    ...input,
+    account,
+    active: memberRow?.n ?? 0,
+    mode: 'maintenance',
+    dryRun,
+  });
+}
+
+/**
+ * Polar is read without holding the workspace first. Only a difference takes
+ * the locks, and every fact is then read again before anything changes.
+ */
 export async function reconcileTeamPaidSeats(input: {
   db: Db;
   teamId: string;
   provider: BillingProvider;
 }) {
+  if (!(await maintainTeamPaidSeats(input, true))) return;
   await input.db.transaction(async (tx) => {
     const db = tx as unknown as Db;
     await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${input.teamId}, 4))`);
-    const [account] = await db
-      .select()
-      .from(teamBillingAccounts)
-      .where(eq(teamBillingAccounts.teamId, input.teamId))
-      .limit(1)
-      .for('update');
-    if (!account?.teamSeatTerms || account.planId !== 'team') return;
-    const [team] = await db
-      .select({ disabledAt: teams.disabledAt, deletionStartedAt: teams.deletionStartedAt })
-      .from(teams)
-      .where(eq(teams.id, input.teamId))
-      .limit(1);
-    if (!team || team.disabledAt || team.deletionStartedAt) return;
-    const [memberRow] = await db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(teamMembers)
-      .where(
-        and(
-          eq(teamMembers.teamId, input.teamId),
-          isNull(teamMembers.removedAt),
-          inArray(teamMembers.role, FULL_MEMBER_ROLES),
-        ),
-      );
-    await reconcileSeatSubscription({
-      ...input,
-      db,
-      account,
-      active: memberRow?.n ?? 0,
-      mode: 'maintenance',
-    });
+    await maintainTeamPaidSeats({ ...input, db }, false);
   });
 }
 

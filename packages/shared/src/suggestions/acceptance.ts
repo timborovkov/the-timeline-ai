@@ -584,6 +584,7 @@ export async function acceptAll(
   ctx: SuggestionContext,
   suggestionId: string,
 ): Promise<BulkAcceptanceResult> {
+  await recoverInterruptedTaskCreateAcceptances(ctx);
   const bundle = await loadBundle(ctx, suggestionId);
   return acceptItems(ctx, bundle?.items.filter(isBulkAcceptable) ?? []);
 }
@@ -596,6 +597,7 @@ export async function acceptSelected(
   },
 ): Promise<BulkAcceptanceResult> {
   const itemIds = [...new Set(input.itemIds)];
+  await recoverInterruptedTaskCreateAcceptances(ctx);
   const bundle = await loadBundle(ctx, input.suggestionId);
   if (!bundle) return { accepted: 0, merged: 0, failed: itemIds.length, failedItemIds: itemIds };
   const itemsById = new Map(bundle.items.map((item) => [item.id, item]));

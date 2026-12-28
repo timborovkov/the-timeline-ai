@@ -27,7 +27,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  lt,
   lte,
   notInArray,
   or,
@@ -45,10 +44,12 @@ import {
 } from '#src/billing/admission.js';
 import { createBillingScope } from '#src/billing/scope.js';
 import { currentExtractionModelVersion } from '#src/extraction-model-version.js';
+import { keysetBefore } from '#src/keyset.js';
 import { childLogger } from '#src/logger.js';
 import { participantNames } from '#src/meetings/participants.js';
 import { meetingVisibleToUser, savedMeetingVisibleToUser } from '#src/meetings/visibility.js';
 import { decodeCursor } from '#src/pagination.js';
+import { postgresError } from '#src/postgres-errors.js';
 import { timezoneOrUtc } from '#src/time/index.js';
 import { validateVisibilityUserIds } from '#src/visibility.js';
 
@@ -201,16 +202,7 @@ export class SavedMeetingAliasConflictError extends Error {
 }
 
 function isSavedMeetingAliasConflict(error: unknown): boolean {
-  let current = error;
-  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth += 1) {
-    if (
-      (current as { constraint?: unknown }).constraint === 'saved_meeting_aliases_team_norm_unq'
-    ) {
-      return true;
-    }
-    current = (current as { cause?: unknown }).cause;
-  }
-  return false;
+  return postgresError(error)?.constraint === 'saved_meeting_aliases_team_norm_unq';
 }
 
 export interface MeetingCaptureConfirmationRow {
@@ -1111,17 +1103,15 @@ export function createMeetingScope(deps: MeetingScopeDeps) {
       await ensureMember();
       const decoded = decodeCursor(opts.cursor);
       if (opts.cursor && !decoded) throw new Error('Invalid cursor');
-      const cursorSql = decoded
-        ? or(
-            lt(meetings.createdAt, new Date(decoded.at)),
-            and(eq(meetings.createdAt, new Date(decoded.at)), lt(meetings.id, decoded.id)),
-          )
-        : undefined;
       const rows = await db
         .select()
         .from(meetings)
         .where(
-          and(eq(meetings.teamId, teamId), meetingVisibility, ...(cursorSql ? [cursorSql] : [])),
+          and(
+            eq(meetings.teamId, teamId),
+            meetingVisibility,
+            decoded ? keysetBefore(decoded, meetings.createdAt, meetings.id) : undefined,
+          ),
         )
         .orderBy(desc(meetings.createdAt), desc(meetings.id))
         .limit(opts.limit ?? 50);

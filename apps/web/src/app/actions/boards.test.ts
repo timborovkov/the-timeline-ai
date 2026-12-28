@@ -269,6 +269,19 @@ describe('addBoardItemAction', () => {
 });
 
 describe('quickCreateBoardItemAction', () => {
+  it.each([
+    ['entities_team_type_canonical_name_unq', 'An object with that name already exists.'],
+    ['board_items_active_entity_unq', 'That item is already on this board.'],
+  ])('says what a repeat of %s repeats', async (constraint_name, error) => {
+    fakes.fakeBoards.createObjectAndAddBoardItem.mockRejectedValueOnce(
+      new Error('Failed query', { cause: { code: '23505', constraint_name } }),
+    );
+
+    await expect(
+      quickCreateBoardItemAction({ boardId: BOARD_ID, type: 'task', canonicalName: 'Follow up' }),
+    ).resolves.toEqual({ error });
+  });
+
   it('keeps optimistic quick creates successful when board revalidation fails after persistence', async () => {
     const err = new Error('cache unavailable');
     fakes.fakeRevalidatePath.mockImplementationOnce(() => {

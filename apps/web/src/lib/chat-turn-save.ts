@@ -69,12 +69,18 @@ export async function saveChatTurn(input: {
   sessionId: string;
   expectedRevision: string | null;
   replace?: boolean;
+  knownUserMessageIds?: string[];
   turn: Turn;
 }): Promise<ChatSaveResult> {
   const { scope, sessionId } = input;
   const turn: Turn = {
     ...input.turn,
-    save: { id: randomUUID(), expectedRevision: input.expectedRevision, replace: input.replace },
+    save: {
+      id: randomUUID(),
+      expectedRevision: input.expectedRevision,
+      replace: input.replace,
+      ...(input.knownUserMessageIds && { knownUserMessageIds: input.knownUserMessageIds }),
+    },
   };
   try {
     const result = await scope.objects.persistChatTurn(sessionId, turn);

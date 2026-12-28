@@ -31,6 +31,14 @@ assert.notEqual(liveWithoutOptIn.status, 0);
 const explicitLive = list('src/agent/live-eval.test.ts', '--live');
 assert.equal(explicitLive.status, 0, explicitLive.stderr);
 assert.ok(explicitLive.stdout.includes('src/agent/live-eval.test.ts'));
+const everyFile = list().stdout.trim().split('\n');
+const sharded = [1, 2, 3].flatMap((index) =>
+  list(`--shard=${String(index)}/3`)
+    .stdout.trim()
+    .split('\n'),
+);
+assert.deepEqual(sharded.sort(), everyFile.sort(), 'shards must cover every file exactly once');
+assert.ok(!everyFile.some((file) => file.includes('.postgres.test.')));
 console.log('Test selector contracts passed');
 
 // Explicit execution policy must run every registration, including parameterized/template cases.

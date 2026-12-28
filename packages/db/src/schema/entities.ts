@@ -117,8 +117,6 @@ export const entities = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    index('entities_team_idx').on(table.teamId),
-    index('entities_team_type_idx').on(table.teamId, table.type),
     index('entities_team_type_status_idx').on(table.teamId, table.type, table.status),
     index('entities_team_owner_idx').on(table.teamId, table.ownerUserId),
     index('entities_team_assignee_idx').on(table.teamId, table.assigneeUserId),
@@ -177,7 +175,7 @@ export const entities = pgTable(
       .where(sql`${table.mergedIntoId} IS NULL`),
     uniqueIndex('entities_team_id_unq').on(table.teamId, table.id),
     // GIN over aliases for alias-membership lookup. Team scoping happens via
-    // the btree (entities_team_idx) — Postgres bitmap-ands the two.
+    // a team_id btree — Postgres bitmap-ands the two.
     index('entities_aliases_gin').using('gin', sql`${table.aliases} jsonb_path_ops`),
     check(
       'entities_task_category_non_task_null_chk',

@@ -348,10 +348,13 @@ async function objectPreview(
   if (object.notes.length > 0) {
     sections.push({
       title: 'Recent Notes',
-      items: object.notes.slice(0, 4).map((note) => ({
-        label: dateLabel(note.createdAt) ?? 'Note',
-        value: compact(note.body, 240) ?? '',
-      })),
+      items: object.notes
+        .slice(-4)
+        .reverse()
+        .map((note) => ({
+          label: dateLabel(note.createdAt) ?? 'Note',
+          value: compact(note.body, 240) ?? '',
+        })),
     });
   }
   if (object.openTasks.length > 0) {

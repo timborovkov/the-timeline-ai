@@ -60,6 +60,18 @@ describe('CitationText artifact references', () => {
     expect(screen.queryByText('[ev:aaaaaaaa]')).toBeNull();
   });
 
+  it('renders every prefix of a streamed answer', () => {
+    const answer =
+      '## \n\n# Plan\ntext\n#### \n- \n- one\n* two\n1. \n1. first\n2. second\n| a | b |\n| --- | --- |\n| 1 | 2 |\n### \t\nend';
+    for (let length = 0; length <= answer.length; length += 1) {
+      render(<CitationText text={answer.slice(0, length)} />).unmount();
+    }
+    render(<CitationText text={answer} />);
+    expect(screen.getByText('Plan')).toBeTruthy();
+    expect(screen.getByRole('table')).toBeTruthy();
+    expect(screen.getByText('end', { exact: false })).toBeTruthy();
+  });
+
   it('reuses the first-appearance number when the same source is cited again', () => {
     render(<CitationText text={`Start [ev:${A}] then [ent:${B}] and [ev:${A}] again.`} />);
 

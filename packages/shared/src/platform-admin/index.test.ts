@@ -476,6 +476,9 @@ describe('impersonation lifecycle', () => {
     expect(await workspace.timeline.getEvent(ownEvent)).not.toBeNull();
     expect((await workspace.timeline.team())?.id).toBe(TEAM);
     expect(await workspace.objects.unreadNotificationCount()).toBe(0);
+    expect(await workspace.suggestions.getApprovalItemCounts()).toEqual({ pending: 0, failed: 0 });
+    expect(await workspace.suggestions.listPendingSuggestions()).toEqual([]);
+    expect(await workspace.suggestions.withCalendarResolutionHints([])).toEqual([]);
     expect(await workspace.timeline.getEvent(otherEvent)).toBeNull();
     expect(await workspace.timeline.getEventWithFacts(ownEvent)).not.toBeNull();
     const documentId = crypto.randomUUID();

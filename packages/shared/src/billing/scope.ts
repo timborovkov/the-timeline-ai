@@ -93,6 +93,7 @@ import {
   expireStaleBillingReservations,
   failedAttemptSettlementMetadata,
   reservationKeepsProviderResult,
+  askTurnCountsTowardAllowance,
 } from '#src/billing/reservations.js';
 import { accountUsesShadowBilling } from '#src/billing/shadow.js';
 import {
@@ -368,6 +369,8 @@ function storePolarProductCoverage(productId: string, names: readonly string[] |
   });
 }
 
+const log = childLogger('billing:scope');
+
 async function loadPolarProductCoverage(
   provider: BillingProvider,
   productId: string,
@@ -381,7 +384,8 @@ async function loadPolarProductCoverage(
       const names = await provider.listPricedEventNames(productId);
       storePolarProductCoverage(productId, names);
       return names;
-    } catch {
+    } catch (err) {
+      log.warn({ err, productId }, 'Polar product coverage could not be read');
       storePolarProductCoverage(productId, null);
       return null;
     }
@@ -653,7 +657,6 @@ async function loadPresentationSettlements(
 
 export function createBillingScope(deps: BillingScopeDeps) {
   const { db, teamId, userId, ensureMember, provider } = deps;
-  const log = childLogger('billing:scope');
 
   const ensureAccount = () => ensureTeamBillingAccount(db, teamId);
 
@@ -1183,7 +1186,7 @@ export function createBillingScope(deps: BillingScopeDeps) {
               .where(
                 and(
                   eq(billingUsageReservations.teamId, teamId),
-                  sql`${billingUsageReservations.operationId} LIKE 'ask:%'`,
+                  askTurnCountsTowardAllowance(),
                   gte(billingUsageReservations.createdAt, periodStart),
                 ),
               );
@@ -2642,8 +2645,11 @@ export async function flushPendingPolarUsageIngest(input: {
         provider: input.provider,
       });
       flushed += 1;
-    } catch {
-      // Leave pending for the next maintenance tick.
+    } catch (err) {
+      log.warn(
+        { err, teamId: row.teamId, operationId: row.operationId },
+        'Polar usage ingest failed; pending for the next maintenance tick',
+      );
     }
   }
   return flushed;

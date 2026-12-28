@@ -19,12 +19,25 @@ function isWorkerSentryConfigured(): boolean {
   return Boolean(process.env.SENTRY_DSN && process.env.SENTRY_DSN !== 'undefined');
 }
 
+const MODEL_CALL_OP = 'timeline.model_call';
+
 export function initWorkerSentry(): boolean {
   if (!isWorkerSentryConfigured()) return false;
+  const tracesSampleRate = sampleRate('SENTRY_TRACES_SAMPLE_RATE');
   Sentry.init({
     dsn: process.env.SENTRY_DSN,
     environment: process.env.SENTRY_ENVIRONMENT ?? process.env.NODE_ENV,
-    tracesSampleRate: sampleRate('SENTRY_TRACES_SAMPLE_RATE'),
+    // Zero switches tracing off, spend spans included.
+    ...(tracesSampleRate > 0
+      ? {
+          tracesSampler: ({ attributes, inheritOrSampleWith }) => {
+            if (attributes['sentry.op'] === MODEL_CALL_OP) return 1;
+            // Redis work outside a job is queue polling, which never stops.
+            if (attributes['db.system.name'] === 'redis') return 0;
+            return inheritOrSampleWith(tracesSampleRate);
+          },
+        }
+      : { tracesSampleRate }),
     dataCollection: RESTRICTED_SENTRY_DATA_COLLECTION,
     beforeSend(event) {
       return stampSentryRuntimeContext(scrubSentryRequestEvent(event));
@@ -42,14 +55,26 @@ export function initWorkerSentry(): boolean {
 }
 
 /**
+ * Give one job its own trace. Without this every span in the process shares the
+ * trace, and so the sampling draw, that was made at startup.
+ */
+export function traceWorkerJob<T>(queueName: string, run: () => Promise<T>): Promise<T> {
+  return Sentry.startNewTrace(() =>
+    Sentry.startSpan({ name: queueName, op: 'queue.process' }, run),
+  );
+}
+
+/**
  * One span per background model call, so spend can be read by stage and event
  * source. Sentry's own `gen_ai` spans miss structured calls, which are most of
  * them; separate attribute names keep the ones it does record from counting twice.
+ * It has no parent so that it is recorded even when its job was not sampled.
  */
 function recordModelCallSpan(call: ModelCallRecord): void {
   Sentry.startInactiveSpan({
     name: call.stage,
-    op: 'timeline.model_call',
+    op: MODEL_CALL_OP,
+    parentSpan: null,
     startTime: new Date(call.startedAt),
     attributes: {
       'timeline.model_call.stage': call.stage,

@@ -118,7 +118,6 @@ export const documents = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
   (table) => [
-    index('documents_team_folder_idx').on(table.teamId, table.folderId),
     index('documents_team_kind_idx').on(table.teamId, table.fileKind),
     index('documents_source_raw_event_idx').on(table.teamId, table.sourceRawEventId),
     check(
@@ -225,7 +224,6 @@ export const documentChunks = pgTable(
   },
   (table) => [
     uniqueIndex('document_chunks_version_index_unq').on(table.documentVersionId, table.chunkIndex),
-    index('document_chunks_team_idx').on(table.teamId),
     index('document_chunks_document_idx').on(table.documentId),
     index('document_chunks_team_document_idx').on(table.teamId, table.documentId),
   ],

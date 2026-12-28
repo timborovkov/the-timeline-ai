@@ -1,19 +1,17 @@
 import { integrationSelections, integrations as integrationsTable } from '@timeline/db';
-import * as email from '@timeline/shared/email';
 import { getEnv } from '@timeline/shared/env';
 import * as integrationsLib from '@timeline/shared/integrations';
-import * as rateLimit from '@timeline/shared/rate-limit';
 import { and, eq, inArray } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { db } from '@/lib/db';
-import { requireRedisQueue } from '@/lib/queue';
 import {
   payloadTooLargeResponse,
   readCappedTextBody,
   REQUEST_BODY_LIMITS,
 } from '@/lib/request-body';
-import { reportCaughtError, reportHandledEvent } from '@/lib/sentry-report';
+import { reportHandledEvent } from '@/lib/sentry-report';
+import { acceptWebhookDelivery, webhookIpLimit } from '@/lib/webhook-delivery';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -69,50 +67,8 @@ async function loadGithubTargets(
     );
 }
 
-// GitHub sends every hook from a small shared egress pool, so a normal per-IP
-// bucket lets one busy installation starve every other tenant. Before the
-// signature is checked only a wide per-IP cap applies; the per-repository
-// bucket is spent only by deliveries whose signed payload names that
-// repository, so neither unsigned headers nor rejected requests can drain it.
-const GITHUB_SHARED_IP_MULTIPLIER = 20;
-
-async function consumeRateLimit(
-  check: Parameters<typeof rateLimit.checkRateLimit>[0],
-): Promise<Response | null> {
-  const result = await rateLimit.checkRateLimit(check);
-  if (result.ok) return null;
-  // A non-2xx marks the delivery failed in GitHub's log so it can be
-  // redelivered; a 200 would silently drop the event.
-  return NextResponse.json(
-    { ok: false, reason: 'rate_limited' },
-    {
-      status: 429,
-      headers: { 'Retry-After': String(Math.max(1, Math.ceil(result.retryAfterMs / 1000))) },
-    },
-  );
-}
-
-function githubSharedIpLimit(headers: Headers): Promise<Response | null> {
-  const clientIp = email.clientIpFromHeaders(headers);
-  if (!clientIp) return Promise.resolve(null);
-  const bucket = rateLimit.RATE_LIMITS.integrationWebhook;
-  return consumeRateLimit({
-    key: rateLimit.rateLimitKey('integration', 'github_ip', clientIp),
-    capacity: bucket.capacity * GITHUB_SHARED_IP_MULTIPLIER,
-    refillPerSec: bucket.refillPerSec * GITHUB_SHARED_IP_MULTIPLIER,
-  });
-}
-
-function githubRepoLimit(repo: string | null): Promise<Response | null> {
-  if (!repo) return Promise.resolve(null);
-  return consumeRateLimit({
-    key: rateLimit.rateLimitKey('integration', 'github_repo', repo.toLowerCase()),
-    ...rateLimit.RATE_LIMITS.integrationWebhook,
-  });
-}
-
 export async function POST(req: Request): Promise<Response> {
-  const ipLimited = await githubSharedIpLimit(req.headers);
+  const ipLimited = await webhookIpLimit('github', req.headers);
   if (ipLimited) return ipLimited;
 
   const bodyResult = await readCappedTextBody(req, REQUEST_BODY_LIMITS.integrationWebhook);
@@ -152,18 +108,10 @@ export async function POST(req: Request): Promise<Response> {
   const deliveryId = req.headers.get('x-github-delivery');
   const hookId = req.headers.get('x-github-hook-id');
   const repo = repoFromPayload(payload);
-  const dedupKey = integrationsLib.webhookDeliveryDedupKey('github', body, deliveryId);
-  // A redelivery of a recorded delivery only re-enqueues existing work, so it
-  // must not spend the repository quota that new deliveries need.
-  if (!(await integrationsLib.webhookDeliveryRecorded(db, 'github', dedupKey))) {
-    const repoLimited = await githubRepoLimit(repo);
-    if (repoLimited) return repoLimited;
-  }
   const targets = await loadGithubTargets(repo);
 
-  let deliveryRowId: string;
-  try {
-    const recorded = await integrationsLib.recordWebhookDeliveryTargets(db, {
+  return acceptWebhookDelivery(
+    {
       provider: 'github',
       externalDeliveryId: deliveryId,
       externalAccountId: ownerFromRepo(repo) ?? null,
@@ -178,34 +126,9 @@ export async function POST(req: Request): Promise<Response> {
         x_github_hook_id: hookId,
       },
       payload,
-      dedupKey,
-      targets: targets.map((integration) => ({
-        teamId: integration.teamId,
-        integrationId: integration.id,
-        providerConnectionId: integration.providerConnectionId,
-      })),
-    });
-    if (!recorded.deliveryId) return NextResponse.json({ ok: true, reason: 'no_active_targets' });
-    deliveryRowId = recorded.deliveryId;
-  } catch (err) {
-    reportCaughtError(err, {
-      surface: 'background',
-      operation: 'github_webhook_record_delivery',
-      tags: { provider: 'github' },
-    });
-    return NextResponse.json({ ok: false, reason: 'delivery_persist_failed' }, { status: 503 });
-  }
-
-  try {
-    const queue = await requireRedisQueue();
-    await queue.enqueueWebhookDeliveryJob({ deliveryId: deliveryRowId });
-  } catch (err) {
-    reportCaughtError(err, {
-      surface: 'background',
-      operation: 'github_webhook_enqueue_delivery',
-      tags: { provider: 'github' },
-    });
-    return NextResponse.json({ ok: true, reason: 'enqueue_failed' }, { status: 200 });
-  }
-  return NextResponse.json({ ok: true });
+      dedupKey: integrationsLib.webhookDeliveryDedupKey('github', body, deliveryId),
+      targets,
+    },
+    repo?.toLowerCase() ?? null,
+  );
 }

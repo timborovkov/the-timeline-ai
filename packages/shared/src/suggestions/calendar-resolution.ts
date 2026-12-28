@@ -296,19 +296,38 @@ export function normalizeCalendarCreateSuggestionItem(
   return input;
 }
 
-export async function listCalendarCreateResolutionCandidates(
+interface CalendarWindow {
+  from: Date;
+  to: Date;
+}
+
+function calendarMatchWindow(input: CreateCalendarEventInput): CalendarWindow {
+  return {
+    from: new Date(input.startAt.getTime() - CALENDAR_SEMANTIC_MATCH_WINDOW_MS),
+    to: new Date(input.endAt.getTime() + CALENDAR_SEMANTIC_MATCH_WINDOW_MS),
+  };
+}
+
+function mergeCalendarWindows(windows: CalendarWindow[]): CalendarWindow[] {
+  const merged: CalendarWindow[] = [];
+  for (const window of [...windows].sort((a, b) => a.from.getTime() - b.from.getTime())) {
+    const last = merged.at(-1);
+    if (!last || window.from > last.to) merged.push({ ...window });
+    else if (window.to > last.to) last.to = window.to;
+  }
+  return merged;
+}
+
+async function listCalendarEventsInWindow(
   ctx: SuggestionContext,
-  input: CreateCalendarEventInput,
+  window: CalendarWindow,
 ): Promise<CalendarEventWithRedaction[]> {
-  const from = new Date(input.startAt.getTime() - CALENDAR_SEMANTIC_MATCH_WINDOW_MS);
-  const to = new Date(input.endAt.getTime() + CALENDAR_SEMANTIC_MATCH_WINDOW_MS);
   const events: CalendarEventWithRedaction[] = [];
   let offset = 0;
   let hasMore = true;
   while (hasMore) {
     const page = await ctx.calendar.listCalendarEventPage({
-      from,
-      to,
+      ...window,
       limit: CALENDAR_MATCH_PAGE_SIZE,
       offset,
       order: 'asc',
@@ -320,45 +339,90 @@ export async function listCalendarCreateResolutionCandidates(
   return events;
 }
 
-async function calendarResolutionHintForItem(
+export async function listCalendarCreateResolutionCandidates(
   ctx: SuggestionContext,
-  item: SuggestionItem,
-): Promise<CalendarResolutionHint | null> {
-  if (item.targetKind !== 'calendar_event') return null;
-  if (item.operation === 'create') {
-    const settings = await ctx.calendar.getCalendarSettings();
+  input: CreateCalendarEventInput,
+): Promise<CalendarEventWithRedaction[]> {
+  return listCalendarEventsInWindow(ctx, calendarMatchWindow(input));
+}
+
+async function createResolutionHints(
+  ctx: SuggestionContext,
+  items: SuggestionItem[],
+): Promise<[string, CalendarResolutionHint][]> {
+  if (items.length === 0) return [];
+  const { defaultTimezone } = await ctx.calendar.getCalendarSettings();
+  const proposals = items.flatMap((item) => {
     try {
-      const input = normalizeCalendarCreateSuggestionItem(
-        { id: item.id, title: item.title, proposedPayload: item.proposedPayload },
-        settings.defaultTimezone,
-      );
-      return calendarCreateResolutionDetails(
-        input,
-        await listCalendarCreateResolutionCandidates(ctx, input),
-      );
+      const input = normalizeCalendarCreateSuggestionItem(item, defaultTimezone);
+      return [{ id: item.id, input, window: calendarMatchWindow(input) }];
     } catch {
-      return null;
+      return [];
     }
-  }
-  if (!item.targetId) return { kind: 'missing_target' };
-  const event = await ctx.calendar.getCalendarEvent(item.targetId);
-  return event
-    ? { kind: 'target_event', event: calendarEventSummary(event) }
-    : { kind: 'missing_target' };
+  });
+  // Proposals cluster in time, so overlapping windows share one read.
+  const events = (
+    await Promise.all(
+      mergeCalendarWindows(proposals.map((proposal) => proposal.window)).map((window) =>
+        listCalendarEventsInWindow(ctx, window),
+      ),
+    )
+  ).flat();
+  return proposals.map(({ id, input, window }) => [
+    id,
+    calendarCreateResolutionDetails(
+      input,
+      events.filter((event) => event.endAt >= window.from && event.startAt < window.to),
+    ),
+  ]);
+}
+
+async function targetResolutionHints(
+  ctx: SuggestionContext,
+  items: SuggestionItem[],
+): Promise<[string, CalendarResolutionHint][]> {
+  const ids = [...new Set(items.flatMap((item) => (item.targetId ? [item.targetId] : [])))];
+  const events = ids.length
+    ? await ctx.calendar.listCalendarEvents({ ids, limit: ids.length })
+    : [];
+  const byId = new Map(events.map((event) => [event.id, event]));
+  return items.map((item) => {
+    const event = item.targetId ? byId.get(item.targetId) : undefined;
+    return [
+      item.id,
+      event
+        ? { kind: 'target_event', event: calendarEventSummary(event) }
+        : { kind: 'missing_target' },
+    ];
+  });
 }
 
 export async function withCalendarResolutionHints(
   ctx: SuggestionContext,
   bundles: SuggestionBundle[],
 ): Promise<SuggestionBundle[]> {
-  const nextBundles: SuggestionBundle[] = [];
-  for (const bundle of bundles) {
-    const nextItems: SuggestionItem[] = [];
-    for (const item of bundle.items) {
-      const calendarResolutionHint = await calendarResolutionHintForItem(ctx, item);
-      nextItems.push(calendarResolutionHint ? { ...item, calendarResolutionHint } : item);
-    }
-    nextBundles.push({ ...bundle, items: nextItems });
-  }
-  return nextBundles;
+  const items = bundles
+    .flatMap((bundle) => bundle.items)
+    .filter((item) => item.targetKind === 'calendar_event');
+  const hints = new Map(
+    (
+      await Promise.all([
+        createResolutionHints(
+          ctx,
+          items.filter((item) => item.operation === 'create'),
+        ),
+        targetResolutionHints(
+          ctx,
+          items.filter((item) => item.operation !== 'create'),
+        ),
+      ])
+    ).flat(),
+  );
+  return bundles.map((bundle) => ({
+    ...bundle,
+    items: bundle.items.map((item) => {
+      const calendarResolutionHint = hints.get(item.id);
+      return calendarResolutionHint ? { ...item, calendarResolutionHint } : item;
+    }),
+  }));
 }

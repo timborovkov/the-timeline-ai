@@ -201,6 +201,7 @@ export async function settleAskAiFromOpenRouterUsd(
     stageUsd?: Partial<Record<AiStage, number>>;
     model?: string;
     providerUsageIncomplete?: boolean;
+    answerUndelivered?: boolean;
   },
 ): Promise<void> {
   const stageUsd = Object.fromEntries(
@@ -218,6 +219,7 @@ export async function settleAskAiFromOpenRouterUsd(
     ...(input.providerUsageIncomplete
       ? { provider_usage_incomplete: true, usage_incomplete_reason: 'stream_aborted' }
       : {}),
+    ...(input.answerUndelivered ? { answer_undelivered: true } : {}),
     pending_openrouter_usd: input.openRouterUsd,
     pending_delivery_surface: input.deliverySurface,
     pending_stage: input.stage,

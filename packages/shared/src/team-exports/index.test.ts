@@ -167,6 +167,7 @@ describe('team export archive', () => {
 
   it('exports visible data, redacts secrets, and records omitted private rows', async () => {
     const signed: string[] = [];
+    const archive: Uint8Array[] = [];
     const result = await buildTeamExportArchive({
       db,
       teamExportId: '66666666-6666-6666-6666-666666666666',
@@ -181,10 +182,13 @@ describe('team export archive', () => {
         signed.push(`${input.bucket}/${input.key}/${input.ttlSec}`);
         return Promise.resolve(`https://signed.test/${input.bucket}/${input.key}`);
       },
+      async writeArchive(body) {
+        for await (const chunk of body) archive.push(chunk);
+      },
       now: new Date('2026-05-27T00:00:00.000Z'),
     });
 
-    const zip = await JSZip.loadAsync(result.archive);
+    const zip = await JSZip.loadAsync(Buffer.concat(archive));
     const rawEvents = parseJsonl(await zipText(zip, 'raw_events.jsonl'));
     expect(rawEvents.map((row) => row.id)).toEqual([TEAM_EVENT_ID, SOURCE_OWNED_EVENT_ID]);
 
@@ -235,8 +239,15 @@ describe('team export archive', () => {
     expect(integrations.filter((row) => row.secrets_omitted === true)).toHaveLength(1);
 
     const manifest = JSON.parse(await zipText(zip, 'manifest.json')) as {
+      files: Record<string, { rows?: number; bytes?: number }>;
       omissions: Record<string, number>;
     };
+    expect(Object.keys(zip.files)).toEqual([...Object.keys(manifest.files), 'manifest.json']);
+    for (const [name, written] of Object.entries(manifest.files)) {
+      const body = await zipText(zip, name);
+      expect(written.bytes).toBe(Buffer.byteLength(body));
+      if (written.rows !== undefined) expect(written.rows).toBe(parseJsonl(body).length);
+    }
     expect(manifest.omissions.raw_events).toBe(2);
     expect(manifest.omissions.facts).toBe(1);
     expect(manifest.omissions.folders).toBe(1);

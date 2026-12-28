@@ -132,7 +132,7 @@ describe('compressMessagesForContext', () => {
         summary: 'The user is planning the Ada launch.',
         coversThroughMessageId: 'u1',
         model: TIMELINE_MODELS.summarization.id,
-        promptVersion: 'chat-memory-v1',
+        promptVersion: 'chat-memory-v2',
       },
       model: makeSummaryModel('Ada launch planning continued.', (value) => {
         prompt = value;
@@ -154,7 +154,7 @@ describe('compressMessagesForContext', () => {
         summary: 'Unrelated history.',
         coversThroughMessageId: 'u1',
         model: TIMELINE_MODELS.summarization.id,
-        promptVersion: 'chat-memory-v1',
+        promptVersion: 'chat-memory-v2',
       },
       model: makeSummaryModel('unused'),
     });
@@ -281,36 +281,89 @@ describe('compressMessagesForContext', () => {
     expect(result.messages.at(-1)).toEqual({ role: 'user', content: 'latest question' });
   });
 
-  it('wraps summarization model failures with AI metadata', async () => {
-    const cause = new Error('summary model unavailable');
-    const turns = [
-      turn('u1', { role: 'user', content: OVER_BUDGET }),
-      turn('u2', { role: 'user', content: 'latest question' }),
-    ];
-
-    await expect(
-      compressMessagesForContext({
-        turns,
-        model: () => {
-          throw cause;
+  it('keeps the history verbatim and bills the attempts when no complete summary comes back', async () => {
+    for (const { text, finish, calls } of [
+      { text: 'The user wants to', finish: 'length', calls: 2 },
+      { text: '  ', finish: 'stop', calls: 1 },
+    ]) {
+      const model = new MockLanguageModelV3({
+        doGenerate: (() =>
+          Promise.resolve({
+            finishReason: { unified: finish, raw: undefined },
+            usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+            content: [{ type: 'text', text }],
+            providerMetadata: { openrouter: { usage: { cost: 0.01 } } },
+            warnings: [],
+          })) as never,
+      });
+      const result = await compressMessagesForContext({
+        turns: [
+          turn('u1', { role: 'user', content: 'covered question' }),
+          turn('u2', { role: 'user', content: 'aged question '.repeat(20_000) }),
+          turn('u3', { role: 'user', content: 'latest question' }),
+        ],
+        storedSummary: {
+          summary: 'The user is planning the Ada launch.',
+          coversThroughMessageId: 'u1',
+          model: TIMELINE_MODELS.summarization.id,
+          promptVersion: 'chat-memory-v2',
         },
-      }),
-    ).rejects.toMatchObject({
-      name: 'TimelineAiError',
-      timelineAi: true,
+        model,
+      });
+
+      expect(model.doGenerateCalls).toHaveLength(calls);
+      expect(result.newSummary).toBeNull();
+      expect(result.openRouterUsd).toBeCloseTo(0.01 * calls, 8);
+      expect(result.messages[0]?.content).toContain('The user is planning the Ada launch.');
+      expect(result.messages.slice(1)).toEqual([
+        { role: 'user', content: 'aged question '.repeat(20_000) },
+        { role: 'user', content: 'latest question' },
+      ]);
+    }
+  });
+
+  it('retries a summary that was cut off with more room', async () => {
+    const finishes = ['length', 'stop'];
+    const model = new MockLanguageModelV3({
+      doGenerate: (() =>
+        Promise.resolve({
+          finishReason: { unified: finishes.shift(), raw: undefined },
+          usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+          content: [{ type: 'text', text: finishes.length > 0 ? 'Cut o' : 'Complete summary.' }],
+          warnings: [],
+        })) as never,
+    });
+    const result = await compressMessagesForContext({
+      turns: [
+        turn('u1', { role: 'user', content: OVER_BUDGET }),
+        turn('u2', { role: 'user', content: 'latest question' }),
+      ],
+      model,
+    });
+    expect(result.newSummary?.summary).toBe('Complete summary.');
+  });
+
+  it('answers from bounded recent history and reports the failure when the summary model is down', async () => {
+    const result = await compressMessagesForContext({
+      turns: [
+        turn('u1', { role: 'user', content: OVER_BUDGET }),
+        turn('u2', { role: 'user', content: 'latest question' }),
+      ],
+      model: () => {
+        throw new Error('summary model unavailable');
+      },
+    });
+
+    expect(result.newSummary).toBeNull();
+    expect(result.messages).toHaveLength(2);
+    expect(result.messages[0]?.content).toContain('not available');
+    expect(result.messages[1]).toEqual({ role: 'user', content: 'latest question' });
+    expect(result.summaryError).toBeInstanceOf(TimelineAiError);
+    expect(result.summaryError).toMatchObject({
       operation: 'llm.compressMessagesForContext',
       model: TIMELINE_MODELS.summarization.id,
       causeName: 'Error',
     });
-
-    await expect(
-      compressMessagesForContext({
-        turns,
-        model: () => {
-          throw cause;
-        },
-      }),
-    ).rejects.toBeInstanceOf(TimelineAiError);
   });
 });
 

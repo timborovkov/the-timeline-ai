@@ -56,6 +56,27 @@ export function validateRRule(args: { rrule: string; startAt: Date; timezone: st
   return normalized;
 }
 
+/**
+ * rrule compares UNTIL with the event's local wall clock, but a trailing Z means
+ * UTC. Take a UTC UNTIL out of the rule so expansion can bound real instants.
+ */
+function takeUtcUntil(rrule: string): { rrule: string; until: Date | null } {
+  const stamps = new Set<string>();
+  const rest = rrule.replace(
+    /^(RRULE:(?:.*;)?)UNTIL=(\d{8}T\d{6}Z)(?:;|$)/gim,
+    (_match, before: string, stamp: string) => {
+      stamps.add(stamp);
+      return before;
+    },
+  );
+  const [stamp] = stamps;
+  if (!stamp || stamps.size > 1) return { rrule, until: null };
+  return {
+    rrule: rest.replace(/;$/gm, ''),
+    until: new Date(Temporal.Instant.from(stamp).epochMilliseconds),
+  };
+}
+
 export function expandRRuleBetween(args: {
   rrule: string;
   startAt: Date;
@@ -63,12 +84,13 @@ export function expandRRuleBetween(args: {
   from: Date;
   to: Date;
 }): Date[] {
-  const parsed = rrulestr(buildRRuleSource(args), {
+  const { rrule, until } = takeUtcUntil(normalizeRRuleText(args.rrule));
+  const parsed = rrulestr(buildRRuleSource({ ...args, rrule }), {
     forceset: true,
     compatible: true,
     tzid: args.timezone,
   });
-  return parsed.between(args.from, args.to, true);
+  return parsed.between(args.from, until && until < args.to ? until : args.to, true);
 }
 
 export function recurrenceWindowFrom(startAt: Date, now = new Date()): { from: Date; to: Date } {
@@ -109,14 +131,11 @@ export function rruleForSplit(args: {
   const originalCount = Number.parseInt(countMatch[1], 10);
   if (!Number.isFinite(originalCount) || originalCount <= 0) return normalized;
 
-  const parsed = rrulestr(buildRRuleSource({ ...args, rrule: normalized }), {
-    forceset: true,
-    compatible: true,
-    tzid: args.timezone,
-  });
-  const occurrencesBeforeSplit = parsed
-    .between(args.startAt, args.splitAt, true)
-    .filter((date) => date < args.splitAt).length;
+  const occurrencesBeforeSplit = expandRRuleBetween({
+    ...args,
+    from: args.startAt,
+    to: args.splitAt,
+  }).filter((date) => date < args.splitAt).length;
   const remainingCount = Math.max(1, originalCount - occurrencesBeforeSplit);
 
   return normalized

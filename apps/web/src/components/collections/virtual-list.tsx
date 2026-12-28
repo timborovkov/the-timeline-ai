@@ -172,6 +172,8 @@ export function VirtualList<T>({
           itemClassName,
           headerIndexes.has(virtualRow.index) && stickyGroupHeader?.className,
         )}
+        // Padding, not margin: the measured row height has to include the gap.
+        style={gap && virtualRow.index < items.length - 1 ? { paddingBottom: gap } : undefined}
       >
         {/* Virtualizer windows rows through a callback; the item component owns its own state. */}
         {/* react-doctor-disable-next-line react-doctor/no-render-in-render */}

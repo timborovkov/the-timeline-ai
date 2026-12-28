@@ -259,7 +259,6 @@ export const artifactEvidenceAssociations = pgTable(
       table.associationSource,
     ),
     uniqueIndex('artifact_evidence_associations_team_dedupe_unq').on(table.teamId, table.dedupeKey),
-    index('artifact_evidence_associations_team_cluster_idx').on(table.teamId, table.clusterId),
     index('artifact_evidence_associations_team_evidence_idx').on(table.teamId, table.evidenceId),
     index('artifact_evidence_associations_team_raw_event_idx')
       .on(table.teamId, table.rawEventId)

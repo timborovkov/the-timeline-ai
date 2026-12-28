@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import {
   type Db,
+  agentSuggestionItems,
   boardQualificationRequests,
   documentVersions,
   entities,
@@ -614,6 +615,43 @@ describe('processJanitorTick — task category sweep', () => {
   });
 });
 
+describe('processJanitorTick — interrupted task acceptances', () => {
+  it('returns an acceptance a crash left without a task to the failed list', async () => {
+    const scope = withTeam(db as unknown as Db, TEAM_ID, USER_ID);
+    const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: 'Two tasks',
+      dedupeKey: 'janitor-interrupted',
+      items: ['Interrupted', 'Still running'].map((name) => ({
+        operation: 'create' as const,
+        targetKind: 'task' as const,
+        title: name,
+        dedupeKey: `janitor-interrupted:${name}`,
+        proposedPayload: { canonicalName: name },
+      })),
+    });
+    for (const item of bundle.items) {
+      const at = new Date(Date.now() - (item.title === 'Interrupted' ? 10 : 1) * 60 * 1000);
+      await db
+        .update(agentSuggestionItems)
+        .set({ status: 'accepted', resolvedAt: at, updatedAt: at })
+        .where(eq(agentSuggestionItems.id, item.id));
+    }
+
+    const result = await processJanitorTick({
+      db: db as unknown as Db,
+      sweepOrphanDriveTransientExtracts: () => Promise.resolve(0),
+    });
+
+    expect(result.taskAcceptancesRecovered).toBe(1);
+    const rows = await db.select().from(agentSuggestionItems);
+    expect(Object.fromEntries(rows.map((row) => [row.title, row.status]))).toEqual({
+      Interrupted: 'failed',
+      'Still running': 'accepted',
+    });
+  });
+});
+
 describe('processJanitorTick — failure isolation', () => {
   it('continues sweeping when one enqueue throws', async () => {
     await seedVersion(db as never, {
@@ -918,6 +956,7 @@ describe('janitorTickIsIdle', () => {
     meetingsRequeued: 0,
     taskCategoriesRequeued: 0,
     taskCategoryFanoutsRequeued: 0,
+    taskAcceptancesRecovered: 0,
     timelineMomentPinsDeleted: 0,
     mcpOAuthAuthorizationCodesDeleted: 0,
     mcpOAuthTokensDeleted: 0,

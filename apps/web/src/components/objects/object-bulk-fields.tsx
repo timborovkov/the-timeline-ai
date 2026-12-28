@@ -5,14 +5,9 @@ import { TASK_CATEGORY_OPTIONS } from '@timeline/shared/task-categories/types';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 
-import {
-  resetTaskCategoryAction,
-  setTaskCategoryAction,
-  updateObjectAction,
-} from '@/app/actions/objects';
+import { bulkUpdateObjectsAction } from '@/app/actions/bulk-updates';
 import { BulkDateMenu, BulkFieldMenu } from '@/components/collections/bulk-field-menu';
 import { useAppDialog } from '@/components/ui/app-dialog';
-import { countFailedBulkActions, runBulkActions } from '@/lib/bulk-actions';
 import { isSchedulableObjectType } from '@/lib/due-dates';
 import { notifyAction } from '@/lib/notify';
 import { statusOptionsForType, taskListStatusRank } from '@/lib/object-status-options';
@@ -57,10 +52,7 @@ export function ObjectBulkFields({
   const hasTasks = types.has('task');
   const categoryReason = onlyType === 'task' ? undefined : 'Category applies to tasks only.';
 
-  function run(
-    label: string,
-    action: (id: string) => Promise<{ error?: string | undefined }>,
-  ): void {
+  function run(label: string, change: { patch: ObjectPatch } | { category: string }): void {
     const ids = rows.map((row) => row.id);
     startTransition(async () => {
       const result = await notifyAction({
@@ -68,20 +60,20 @@ export function ObjectBulkFields({
         loading: `Updating ${label}…`,
         success: `Updated ${ids.length} ${ids.length === 1 ? 'object' : 'objects'}`,
         error: `Couldn’t update ${label}`,
-        run: async () => {
-          const failed = countFailedBulkActions(await runBulkActions(ids, action));
-          return failed > 0
-            ? { error: `${failed} of ${ids.length} updates failed.` }
-            : { ok: true };
-        },
+        run: () => bulkUpdateObjectsAction({ ids, change }),
       });
-      router.refresh();
-      if (!result.error) onApplied();
+      if (result.error) {
+        // Any saved item revalidates, so only a fully failed batch needs a resync.
+        const failed = 'failedItemIds' in result ? result.failedItemIds?.length : undefined;
+        if ((failed ?? ids.length) === ids.length) router.refresh();
+        return;
+      }
+      onApplied();
     });
   }
 
   function update(label: string, patch: ObjectPatch): void {
-    run(label, (id) => updateObjectAction({ id, ...patch }));
+    run(label, { patch });
   }
 
   async function setCategory(category: string): Promise<void> {
@@ -95,11 +87,7 @@ export function ObjectBulkFields({
     ) {
       return;
     }
-    run('category', (id) =>
-      category === 'automatic'
-        ? resetTaskCategoryAction({ id })
-        : setTaskCategoryAction({ id, category }),
-    );
+    run('category', { category });
   }
 
   return (

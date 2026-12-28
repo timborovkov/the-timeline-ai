@@ -12,6 +12,7 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "bun scripts/testing/run.ts",
+    "test:postgres": "bun scripts/testing/run.ts --postgres",
     "test:ci": "bun run test:e2e-env && bun run test:demo-fixture && bun run test:eval && bun run test:reconciliation-eval && bun run test:dist-imports",
     "test:eval": "bun --conditions=development scripts/testing/run.ts src/agent/evals.test.ts src/agent/ask.test.ts src/agent/surface-evals.test.ts src/objects/summary-evals.test.ts src/task-categories/evals.test.ts src/team-scope.search.test.ts && bun --conditions=development scripts/testing/run.ts src/app/api/chat/route.test.ts && bun --conditions=development scripts/testing/run.ts src/workers/suggestions.evals.test.ts",
     "test:task-category-eval:live": "TASK_CATEGORY_LIVE_EVAL=1 bun --conditions=development scripts/testing/run.ts src/task-categories/live-eval.test.ts --live",

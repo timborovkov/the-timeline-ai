@@ -240,12 +240,18 @@ The desktop transcript scrolls up to the Ask header rule. Report an issue sits b
 
 The full Ask composer grows with the draft to a viewport-aware limit, then
 scrolls internally. Enter sends, Shift+Enter adds a line break, and
-composition keystrokes stay with the input method.
+composition keystrokes stay with the input method. The composer stays open for
+a draft while an answer streams, and Send becomes Stop in the same place; Enter
+does not send until the answer ends. A failed or stopped question stays in the
+transcript with **Try again**, which asks it again and leaves the draft alone.
+Turns with approval decisions are never replayed.
 
 A context-aware floating Ask sits on every authenticated page except Home and
 the full Ask route. It is a quiet icon button in the bottom-right corner, with
 `⌘J` / `Ctrl+J` as the shortcut on the launcher. Desktop opens a non-modal
-panel over the page so the board, object, or document stays usable. Mobile
+panel over the page so the board, object, or document stays usable: the page
+still scrolls, and Escape closes the panel only when no open menu or page field
+is using the key. Mobile
 opens a modal bottom sheet with a dimmed backdrop. The header shows only the
 current view label — the selected item name when a list page has one,
 otherwise the route label — plus New, full Ask, and close. Closing keeps the
@@ -309,6 +315,9 @@ on-card move path (Space or Enter, then arrow keys), and opening the card is
 an alternative to dragging. Task and curated board handles support Space/Enter pickup and drop, Left/Right lane movement, Escape cancellation, and contextual announcements. Touch gesture capture stays on the handle. Reduced motion disables overlay travel and drop settling. Task kanban paging uses card skeletons in columns
 that already have cards; empty lanes stay empty instead of flashing
 Loading more labels.
+Lanes share one cursor, so a lane loads older tasks when it is scrolled near its
+end, never because it is short. One **Load more** under the board covers short
+lanes, and a failed load replaces it with one retry.
 Grouped board list does not repeat the current lane name or add a Move row. Next
 step is the board-local immediate action on that card, not an object description
 and not a spreadsheet column. It sits under the title in kanban and list, and
@@ -689,8 +698,6 @@ are inline-editable on object and board items, matching the task list. Approval
 rows stay review-only. Due state keeps a consistent right-aligned position and
 follows the shared [due-date vocabulary](components.md#due-dates).
 
-
-
 ### Administrator dashboards
 
 Jobs and Reconciliation list rows show status, a human label, and relative time.
@@ -710,10 +717,7 @@ recovery Advanced tools uses the same quiet disclosure: unprocessed backlog as
 count rows, conversation suggestions as a heading with actions, and finished
 jobs as status/label/time rows with queue names in the hover title.
 
-
-
 Foundations: [design system](../../design.md). Shared behavior: [component contracts](components.md).
-
 
 ### Billing benefits and recorded charges
 
@@ -758,7 +762,6 @@ Light-mode signal controls use `oklch(0.51 0.15 130)` with near-white foreground
 
 Dark-theme dim text uses OKLCH lightness 0.64 (rather than 0.48). Browser sRGB measurement puts it above 5:1 on the secondary dark surface; dim is a hierarchy treatment, not permission for unreadable body text. The pricing browser regression checks both themes’ dim-text surfaces and primary-button pair at 4.5:1 or better.
 
-
 ### Account sign-in methods
 
 Account → Account settings opens the personal settings page. Under Sign-in
@@ -776,7 +779,6 @@ available for retry. Reset asks for matching new passwords (8–200 characters),
 announces pending/error/success states, and replaces expired or used links with a
 request-new-link action. Success directs the user to sign in again; recovery
 remains available without legal acceptance or new-account publication readiness.
-
 
 ### Coworker account and reporting controls
 

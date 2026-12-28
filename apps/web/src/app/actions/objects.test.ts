@@ -20,7 +20,7 @@ const fakes = vi.hoisted(() => ({
   trackProductEventBestEffort: vi.fn(),
   fakeObjects: {
     createObject: vi.fn(),
-    getObject: vi.fn(),
+    getObjectRecord: vi.fn(),
     updateObject: vi.fn(),
     archiveObject: vi.fn(),
     unarchiveObject: vi.fn(),
@@ -222,7 +222,7 @@ beforeEach(() => {
   });
   fakes.fakeObjects.createObject.mockResolvedValue({ id: OBJECT_ID });
   fakes.fakeCalendar.getCalendarSettings.mockResolvedValue({ defaultTimezone: 'UTC' });
-  fakes.fakeObjects.getObject.mockResolvedValue({ id: OBJECT_ID, archivedAt: null });
+  fakes.fakeObjects.getObjectRecord.mockResolvedValue({ id: OBJECT_ID, archivedAt: null });
   fakes.fakeObjects.updateObject.mockResolvedValue({
     object: { id: OBJECT_ID, type: 'task' },
     changedFields: ['status', 'dueAt'],
@@ -624,7 +624,9 @@ describe('object CRUD actions', () => {
   });
 
   it('maps duplicate-key errors to a friendly create error', async () => {
-    fakes.fakeObjects.createObject.mockRejectedValue({ code: '23505' });
+    fakes.fakeObjects.createObject.mockRejectedValue(
+      new Error('Failed query', { cause: { code: '23505' } }),
+    );
 
     await expect(createObjectAction({ type: 'task', canonicalName: 'Follow up' })).resolves.toEqual(
       {
@@ -1054,7 +1056,7 @@ describe('object CRUD actions', () => {
   });
 
   it('does not queue object-scoped memory repair for archived objects', async () => {
-    fakes.fakeObjects.getObject.mockResolvedValueOnce({
+    fakes.fakeObjects.getObjectRecord.mockResolvedValueOnce({
       id: OBJECT_ID,
       archivedAt: new Date('2026-06-02T10:00:00.000Z'),
     });

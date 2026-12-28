@@ -192,6 +192,51 @@ describe('FloatingAgentChat', () => {
     expect(screen.queryByRole('heading', { name: 'Object' })).toBeNull();
   });
 
+  it('leaves the page scrollable beside the desktop panel', async () => {
+    const user = userEvent.setup();
+    const main = document.createElement('main');
+    main.id = 'main';
+    document.body.append(main);
+    try {
+      renderChat();
+      await user.click(screen.getByRole('button', { name: /Open floating agent chat/ }));
+      await screen.findByRole('heading', { name: 'Object' });
+      expect(main.style.overflowY).toBe('');
+    } finally {
+      main.remove();
+    }
+  });
+
+  it('closes on Escape only when nothing else is using the key', async () => {
+    const user = userEvent.setup();
+    const pageField = document.createElement('input');
+    document.body.append(pageField);
+    const menuKey = (event: KeyboardEvent) => {
+      event.preventDefault();
+    };
+    try {
+      renderChat();
+      await user.click(screen.getByRole('button', { name: /Open floating agent chat/ }));
+      await screen.findByRole('heading', { name: 'Object' });
+
+      document.addEventListener('keydown', menuKey, true);
+      await user.keyboard('{Escape}');
+      document.removeEventListener('keydown', menuKey, true);
+      expect(screen.queryByRole('heading', { name: 'Object' })).toBeTruthy();
+
+      await user.click(pageField);
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('heading', { name: 'Object' })).toBeTruthy();
+
+      await user.click(screen.getByRole('textbox', { name: /Ask the timeline/ }));
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('heading', { name: 'Object' })).toBeNull();
+    } finally {
+      document.removeEventListener('keydown', menuKey, true);
+      pageField.remove();
+    }
+  });
+
   it('clears stale floating session id when hydration fails', async () => {
     const staleSessionId = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
     const storageKey = 'timeline:floating-agent-chat:team-1:session';

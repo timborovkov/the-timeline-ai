@@ -85,6 +85,7 @@ import { chatViewLabel } from '@/lib/chat-view';
 import { formatDisplayDateParts } from '@/lib/display-dates';
 import { notifyAction } from '@/lib/notify';
 import { formatDisplayNumber } from '@/lib/regional-format';
+import { recoverFromStaleServerAction } from '@/lib/stale-server-action';
 import { statusLabel } from '@/lib/status-labels';
 
 type CalendarViewMode = 'month' | 'week' | 'day';
@@ -319,10 +320,11 @@ function blankDraft(
   };
 }
 
-function draftFromEvent(event: CalendarEvent, timezone: string): Draft {
-  const displayTimezone = event.allDay ? timezoneOrUtc(event.timezone) : timezone;
-  const start = eventLocalStart(event, displayTimezone);
-  const end = eventLocalEnd(event, displayTimezone);
+function draftFromEvent(event: CalendarEvent): Draft {
+  // A series repeats on its own local clock, so edits stay in the event's zone.
+  const timezone = timezoneOrUtc(event.timezone);
+  const start = eventLocalStart(event, timezone);
+  const end = eventLocalEnd(event, timezone);
   return {
     title: event.redacted ? 'Busy' : event.title,
     description: event.description ?? '',
@@ -336,7 +338,7 @@ function draftFromEvent(event: CalendarEvent, timezone: string): Draft {
     rrule: event.rrule ?? '',
     recurrenceEditMode: event.recurringParentId ? 'single' : 'series',
     allDay: event.allDay,
-    timezone: displayTimezone,
+    timezone,
     startDate: start.toPlainDate().toString(),
     endDate: (event.allDay
       ? end.toPlainDate().subtract({ days: 1 })
@@ -345,6 +347,24 @@ function draftFromEvent(event: CalendarEvent, timezone: string): Draft {
     startDateTime: start.toString({ smallestUnit: 'minute' }),
     endDateTime: end.toString({ smallestUnit: 'minute' }),
   };
+}
+
+function isDeletedWith(
+  event: CalendarEvent,
+  target: CalendarEvent,
+  mode: CalendarRecurrenceEditMode,
+): boolean {
+  if (event.id === target.id) return true;
+  if (mode === 'single') return false;
+  if (mode === 'series') {
+    const seriesId = target.recurringParentId ?? target.id;
+    return event.id === seriesId || event.recurringParentId === seriesId;
+  }
+  return (
+    event.recurringParentId === target.recurringParentId &&
+    Date.parse(event.originalStartAt ?? event.startAt) >=
+      Date.parse(target.originalStartAt ?? target.startAt)
+  );
 }
 
 export function CalendarView(props: CalendarViewProps) {
@@ -483,12 +503,12 @@ function useCalendarViewModel({
     dialogContextRef.current += 1;
     dispatchCalendarUi({
       editing: focused,
-      draft: draftFromEvent(focused, timezone),
+      draft: draftFromEvent(focused),
       error: null,
       surfaceError: null,
       open: true,
     });
-  }, [displayEventListEvents, displayEvents, focusEventId, timezone]);
+  }, [displayEventListEvents, displayEvents, focusEventId]);
 
   const eventsByDay = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
@@ -553,7 +573,7 @@ function useCalendarViewModel({
     dialogContextRef.current += 1;
     dispatchCalendarUi({
       editing: event,
-      draft: draftFromEvent(event, timezone),
+      draft: draftFromEvent(event),
       error: null,
       surfaceError: null,
       open: true,
@@ -597,54 +617,53 @@ function useCalendarViewModel({
       });
       return;
     }
+    const saveDialogContext = dialogContextRef.current;
+    const input = {
+      title,
+      description: draft.description.trim() || null,
+      startAt: times.start,
+      endAt: times.end,
+      timezone: draft.timezone,
+      allDay: draft.allDay,
+      location: draft.location.trim() || null,
+      visibility: draft.visibility,
+      showAs: draft.showAs,
+      rrule: draft.rrule.trim() || null,
+      recurrenceEditMode: draft.recurrenceEditMode,
+      ...(draft.visibility === 'specific_users'
+        ? { visibilityUserIds: draft.visibilityUserIds }
+        : {}),
+    };
+    const optimisticId = editing?.id ?? `optimistic-${crypto.randomUUID()}`;
+    const originalEvent = editing
+      ? (mergeCalendarEvents(events, eventOverlay).find((event) => event.id === editing.id) ?? null)
+      : null;
+    const optimisticEvent: CalendarEvent = {
+      id: optimisticId,
+      pinned: editing?.pinned ?? false,
+      title,
+      description: draft.description.trim() || null,
+      startAt: times.start,
+      endAt: times.end,
+      timezone: draft.timezone,
+      allDay: draft.allDay,
+      location: draft.location.trim() || null,
+      showAs: draft.showAs,
+      rrule: draft.rrule.trim() || null,
+      recurringParentId: editing?.recurringParentId ?? null,
+      originalStartAt: editing?.originalStartAt ?? null,
+      isException: editing?.isException ?? false,
+      metadata: editing?.metadata ?? {},
+      redacted: false,
+      visibility: draft.visibility,
+      visibilityUserIds: draft.visibility === 'specific_users' ? draft.visibilityUserIds : null,
+      linkedObjects: editing?.linkedObjects ?? [],
+    };
+    // Outside the transition: updates made inside one stay hidden until the server answers.
+    markSaving();
+    dispatchCalendarUi({ surfaceError: null, open: false });
+    dispatchEventOverlay({ type: 'upsert', event: optimisticEvent });
     startTransition(async () => {
-      const saveDialogContext = dialogContextRef.current;
-      const input = {
-        title,
-        description: draft.description.trim() || undefined,
-        startAt: times.start,
-        endAt: times.end,
-        timezone: draft.timezone,
-        allDay: draft.allDay,
-        location: draft.location.trim() || undefined,
-        visibility: draft.visibility,
-        showAs: draft.showAs,
-        rrule: draft.rrule.trim() || null,
-        recurrenceEditMode: draft.recurrenceEditMode,
-        ...(draft.visibility === 'specific_users'
-          ? { visibilityUserIds: draft.visibilityUserIds }
-          : {}),
-      };
-      const optimisticId = editing?.id ?? `optimistic-${crypto.randomUUID()}`;
-      const originalEvent = editing
-        ? (mergeCalendarEvents(events, eventOverlay).find((event) => event.id === editing.id) ??
-          null)
-        : null;
-      const optimisticEvent: CalendarEvent = {
-        id: optimisticId,
-        pinned: editing?.pinned ?? false,
-        title,
-        description: draft.description.trim() || null,
-        startAt: times.start,
-        endAt: times.end,
-        timezone: draft.timezone,
-        allDay: draft.allDay,
-        location: draft.location.trim() || null,
-        showAs: draft.showAs,
-        rrule: draft.rrule.trim() || null,
-        recurringParentId: editing?.recurringParentId ?? null,
-        originalStartAt: editing?.originalStartAt ?? null,
-        isException: editing?.isException ?? false,
-        metadata: editing?.metadata ?? {},
-        redacted: false,
-        visibility: draft.visibility,
-        visibilityUserIds: draft.visibility === 'specific_users' ? draft.visibilityUserIds : null,
-        linkedObjects: editing?.linkedObjects ?? [],
-      };
-      dispatchCalendarUi({ surfaceError: null });
-      markSaving();
-      dispatchCalendarUi({ open: false });
-      dispatchEventOverlay({ type: 'upsert', event: optimisticEvent });
       const result = await notifyAction({
         id: editing ? `calendar:${editing.id}` : 'calendar:create',
         loading: editing ? 'Updating event…' : 'Creating event…',
@@ -665,24 +684,29 @@ function useCalendarViewModel({
             ? {
                 run: async () => {
                   dispatchEventOverlay({ type: 'restore', event: originalEvent });
-                  const undoResult = await updateCalendarEventAction({
-                    id: editing.id,
-                    title: originalEvent.title,
-                    description: originalEvent.description ?? undefined,
-                    startAt: originalEvent.startAt,
-                    endAt: originalEvent.endAt,
-                    timezone: originalEvent.timezone,
-                    allDay: originalEvent.allDay,
-                    location: originalEvent.location ?? undefined,
-                    visibility: originalEvent.visibility as EventVisibility,
-                    showAs: originalEvent.showAs,
-                    rrule: originalEvent.rrule,
-                    recurrenceEditMode: draft.recurrenceEditMode,
-                    ...(originalEvent.visibility === 'specific_users'
-                      ? { visibilityUserIds: originalEvent.visibilityUserIds ?? [] }
-                      : {}),
-                  });
-                  return undoResult.ok ? undoResult : { error: undoResult.error };
+                  let undone: Awaited<ReturnType<typeof updateCalendarEventAction>> | undefined;
+                  try {
+                    undone = await updateCalendarEventAction({
+                      id: editing.id,
+                      title: originalEvent.title,
+                      description: originalEvent.description,
+                      startAt: originalEvent.startAt,
+                      endAt: originalEvent.endAt,
+                      timezone: originalEvent.timezone,
+                      allDay: originalEvent.allDay,
+                      location: originalEvent.location,
+                      visibility: originalEvent.visibility as EventVisibility,
+                      showAs: originalEvent.showAs,
+                      rrule: originalEvent.rrule,
+                      recurrenceEditMode: draft.recurrenceEditMode,
+                      ...(originalEvent.visibility === 'specific_users'
+                        ? { visibilityUserIds: originalEvent.visibilityUserIds ?? [] }
+                        : {}),
+                    });
+                    return undone.ok ? undone : { error: undone.error };
+                  } finally {
+                    if (!undone?.ok) dispatchEventOverlay({ type: 'discard', id: editing.id });
+                  }
                 },
               }
             : undefined,
@@ -730,6 +754,15 @@ function useCalendarViewModel({
       destructive: true,
     });
     if (!confirmed) return;
+    const ids = Array.from(
+      new Set(
+        [editing, ...displayEvents, ...displayEventListEvents]
+          .filter((event) => isDeletedWith(event, editing, recurrenceEditMode))
+          .map((event) => event.id),
+      ),
+    );
+    dispatchEventOverlay({ type: 'remove', ids });
+    dispatchCalendarUi({ open: false });
     startTransition(async () => {
       const result = await notifyAction({
         id: `calendar:${editing.id}:delete`,
@@ -743,9 +776,7 @@ function useCalendarViewModel({
           return deleted.ok ? deleted : { error: deleted.error ?? 'Couldn’t delete event' };
         },
       });
-      if (result.error) return;
-      dispatchEventOverlay({ type: 'remove', id: editing.id });
-      dispatchCalendarUi({ open: false });
+      if (result.error) dispatchEventOverlay({ type: 'undo-remove', ids });
     });
   }
 
@@ -1136,22 +1167,27 @@ function CalendarEventListPages({
         onLoadMore={() => {
           if (offset === null || loading) return;
           startLoading(async () => {
-            const page = await loadCalendarEventListPageAction({
-              offset,
-              search: query,
-              scope,
-            });
-            if (page.error) {
-              setError(page.error);
-              return;
+            try {
+              const page = await loadCalendarEventListPageAction({
+                offset,
+                search: query,
+                scope,
+              });
+              if (page.error) {
+                setError(page.error);
+                return;
+              }
+              setError(null);
+              setPaged(true);
+              setExtraEvents((current) => {
+                const seen = new Set(current.map((event) => event.id));
+                return [...current, ...page.events.filter((event) => !seen.has(event.id))];
+              });
+              setExtraOffset(page.nextOffset);
+            } catch (loadError) {
+              if (recoverFromStaleServerAction(loadError)) return;
+              setError('Couldn’t load more events');
             }
-            setError(null);
-            setPaged(true);
-            setExtraEvents((current) => {
-              const seen = new Set(current.map((event) => event.id));
-              return [...current, ...page.events.filter((event) => !seen.has(event.id))];
-            });
-            setExtraOffset(page.nextOffset);
           });
         }}
         boundLabel="No more matching events"

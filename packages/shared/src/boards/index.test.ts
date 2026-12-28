@@ -395,12 +395,18 @@ describe('board scope', () => {
       canonicalName: 'Ship Boards 2.0',
       actor: { kind: 'user', userId: USER_OWNER },
     });
+    await scope.objects.updateObject(
+      task.id,
+      { plannedDate: '2026-08-03' },
+      { kind: 'user', userId: USER_OWNER },
+    );
     const item = await scope.boards.addBoardItem(board.id, {
       entityId: task.id,
       laneId: board.lanes[0]?.id ?? null,
       actor: { kind: 'user', userId: USER_OWNER },
     });
 
+    expect(item.object.plannedDate).toBe('2026-08-03');
     await expect(
       scope.boards.addBoardItem(board.id, {
         entityId: task.id,

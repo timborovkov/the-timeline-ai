@@ -230,6 +230,144 @@ describe('ChatPane', () => {
     });
   });
 
+  it('keeps a draft while an answer streams and stops the answer on request', async () => {
+    const user = userEvent.setup();
+    const sendMessage = vi.fn();
+    const stop = vi.fn();
+    const chat = {
+      messages: [{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'What is due?' }] }],
+      sendMessage,
+      stop,
+      status: 'streaming',
+      error: null,
+    };
+    fakes.useChat.mockReturnValue(chat);
+    const pane = createElement(ChatPane, {
+      teamId: 'team-1',
+      teamName: 'Acme',
+      sessionId: 'session-1',
+      initialMessages: [],
+      pinnedEntityId: null,
+      pinnedEntityName: null,
+    });
+    const { rerender } = render(pane);
+
+    const composer = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: /Ask the timeline/,
+    });
+    await user.type(composer, 'And next week?{Enter}');
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(composer.value).toBe('And next week?');
+
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(stop).toHaveBeenCalledOnce();
+
+    fakes.useChat.mockReturnValue({ ...chat, status: 'ready' });
+    rerender(createElement(ChatPane, { ...pane.props }));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(sendMessage).toHaveBeenCalledWith({ text: 'And next week?' });
+    expect(composer.value).toBe('');
+  });
+
+  it('asks a failed question again without touching the draft or replaying approvals', async () => {
+    const user = userEvent.setup();
+    const regenerate = vi.fn();
+    const question = { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'What is due?' }] };
+    const chat = {
+      messages: [question],
+      sendMessage: vi.fn(),
+      regenerate,
+      status: 'error',
+      error: new Error('Connection lost'),
+    };
+    fakes.useChat.mockReturnValue(chat);
+    const pane = createElement(ChatPane, {
+      teamId: 'team-1',
+      teamName: 'Acme',
+      sessionId: 'session-1',
+      initialMessages: [],
+      pinnedEntityId: null,
+      pinnedEntityName: null,
+    });
+    const { rerender } = render(pane);
+    const composer = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: /Ask the timeline/,
+    });
+    await user.type(composer, 'Another thought');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(regenerate).toHaveBeenCalledOnce();
+    expect(composer.value).toBe('Another thought');
+    expect(screen.getByText('What is due?')).toBeTruthy();
+
+    fakes.useChat.mockReturnValue({
+      ...chat,
+      messages: [
+        question,
+        {
+          id: 'a1',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool-execute_board_create',
+              toolCallId: 'call-1',
+              state: 'approval-responded',
+              input: {},
+              approval: { id: 'approval-1', approved: true },
+            },
+          ],
+        },
+      ],
+    });
+    rerender(createElement(ChatPane, { ...pane.props }));
+    expect(screen.getByText('Connection lost')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('does not render finished messages again while typing or streaming', async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    const finished = {
+      id: 'a1',
+      role: 'assistant',
+      parts: [
+        {
+          type: 'text',
+          get text() {
+            reads += 1;
+            return 'Finished answer';
+          },
+        },
+      ],
+    };
+    const ask = { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'More?' }] };
+    const streaming = (text: string) => ({
+      messages: [finished, ask, { id: 'a2', role: 'assistant', parts: [{ type: 'text', text }] }],
+      sendMessage: vi.fn(),
+      addToolApprovalResponse,
+      status: 'streaming',
+      error: null,
+    });
+    const addToolApprovalResponse = vi.fn();
+    fakes.useChat.mockReturnValue(streaming('One'));
+    const pane = createElement(ChatPane, {
+      teamId: 'team-1',
+      teamName: 'Acme',
+      sessionId: 'session-1',
+      initialMessages: [],
+      pinnedEntityId: null,
+      pinnedEntityName: null,
+    });
+    const { rerender } = render(pane);
+    const initialReads = reads;
+    expect(initialReads).toBeGreaterThan(0);
+
+    fakes.useChat.mockReturnValue(streaming('One two'));
+    rerender(createElement(ChatPane, { ...pane.props }));
+    expect(screen.getByText('One two')).toBeTruthy();
+    await user.type(screen.getByRole('textbox', { name: /Ask the timeline/ }), 'draft');
+    expect(reads).toBe(initialReads);
+  });
+
   it('consumes a Home handoff and sends it exactly once after SDK effect cleanup', async () => {
     const lifecycle: string[] = [];
     const sendMessage = vi.fn(() => {

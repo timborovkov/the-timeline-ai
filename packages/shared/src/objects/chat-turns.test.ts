@@ -119,6 +119,52 @@ describe('chat turn persistence and approval claims', () => {
     expect((await scope.getChatSession(session.id))?.messages).toHaveLength(3);
   });
 
+  it('saves the next question when the stopped answer before it lands late', async () => {
+    const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
+    const session = await scope.createChatSession();
+    const expectedRevision = await scope.chatTurnRevision(session.id);
+    const text = (id: string, role: 'user' | 'assistant'): UIMessage => ({
+      id,
+      role,
+      parts: [{ type: 'text', text: id }],
+    });
+    expect(
+      await scope.persistChatTurn(session.id, {
+        userMessage: text('question-1', 'user'),
+        assistantMessage: text('stopped', 'assistant'),
+        metadata: { interrupted: true, stopped_user_message_id: 'question-1' },
+        save: { id: 'stopped-save', expectedRevision },
+      }),
+    ).toBe('saved');
+    const next = {
+      userMessage: text('question-2', 'user'),
+      assistantMessage: text('answer-2', 'assistant'),
+    };
+    // A tab that never saw the stopped question still conflicts.
+    expect(
+      await scope.persistChatTurn(session.id, {
+        ...next,
+        save: { id: 'other-tab', expectedRevision, knownUserMessageIds: ['question-2'] },
+      }),
+    ).toBe('conflict');
+    expect(
+      await scope.persistChatTurn(session.id, {
+        ...next,
+        save: {
+          id: 'next-save',
+          expectedRevision,
+          knownUserMessageIds: ['question-1', 'question-2'],
+        },
+      }),
+    ).toBe('saved');
+    const saved = await scope.getChatSession(session.id);
+    expect(
+      saved?.messages.map(
+        (message) => (message.content as { ui_message: UIMessage }).ui_message.id,
+      ),
+    ).toEqual(['question-1', 'stopped', 'question-2', 'answer-2']);
+  });
+
   it('deduplicates users and replaces continued assistant messages without losing tool results', async () => {
     const scope = withTeam(db, TEAM_A, USER_OWNER).objects;
     const session = await scope.createChatSession();

@@ -16,6 +16,7 @@ import {
   type BillingPlanId,
 } from '#src/billing/catalog.js';
 import { FULL_MEMBER_ROLES } from '#src/billing/membership.js';
+import { askTurnCountsTowardAllowance } from '#src/billing/reservations.js';
 import type { PlanCapacityUsageRow } from '#src/billing/status.js';
 import { sumTeamStoredBytes } from '#src/billing/stored-bytes.js';
 
@@ -91,7 +92,7 @@ export async function getTeamCapacityUsage(input: {
         .where(
           and(
             eq(billingUsageReservations.teamId, input.teamId),
-            sql`${billingUsageReservations.operationId} LIKE 'ask:%'`,
+            askTurnCountsTowardAllowance(),
             gte(billingUsageReservations.createdAt, periodStart),
           ),
         )

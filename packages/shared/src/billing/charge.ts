@@ -377,10 +377,6 @@ export function pendingDiscountReservedCentsInWindow(
   );
 }
 
-export function isUniqueViolation(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && 'code' in err && err.code === '23505';
-}
-
 /** Six decimal places. Flooring keeps float noise from invoicing above the payable ratio. */
 const POLAR_INVOICE_UNIT_MICROS = 1_000_000;
 

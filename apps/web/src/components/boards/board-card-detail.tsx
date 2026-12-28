@@ -5,7 +5,7 @@ import type * as objects from '@timeline/shared/objects/types';
 import { presentDueDate } from '@timeline/shared/time';
 import { ExternalLink, Save } from 'lucide-react';
 import Link from 'next/link';
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type {
@@ -32,6 +32,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { useRegionalFormat, useWorkspaceTimezone } from '@/components/workspace-timezone-context';
+import { previousBoardItemPatch } from '@/lib/board-item-patch';
 import type { BoardLayout } from '@/lib/board-links';
 import { boardViewHref } from '@/lib/board-links';
 import { displayText, formatDisplayDateTime } from '@/lib/display-dates';
@@ -128,7 +129,7 @@ export function BoardCardDetail({
   onItemRemoved,
 }: Props) {
   const [draftState, setDraftState] = useState(() => draftStateForItem(item));
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
   const discussion = useObjectDiscussionState({
     entityId: item?.entityId ?? '',
     notes,
@@ -144,28 +145,29 @@ export function BoardCardDetail({
   const lane = lanes.find((candidate) => candidate.id === item.laneId) ?? null;
   const blocked = lane?.kind === 'blocked';
 
-  function savePatch(patch: BoardItemOptimisticPatch, onSuccess?: () => void): void {
+  async function savePatch(patch: BoardItemOptimisticPatch, onSuccess?: () => void): Promise<void> {
     if (!item || !onUpdateItem) return;
     const previous = previousBoardItemPatch(item, patch);
     const label = boardItemPatchLabel(patch);
-    startTransition(async () => {
-      const result = await notifyAction({
-        id: `board-item:${item.id}`,
-        loading: `Updating ${label}…`,
-        success: `${capitalizeLabel(label)} updated`,
-        error: `Couldn’t update ${label}`,
-        run: () => onUpdateItem(item.id, patch),
-        undo: {
-          run: () => onUpdateItem(item.id, previous),
-        },
-      });
-      if (result.error) return;
-      onSuccess?.();
+    setPending(true);
+    // Outside a transition, so the new value shows before the server answers.
+    const result = await notifyAction({
+      id: `board-item:${item.id}`,
+      loading: `Updating ${label}…`,
+      success: `${capitalizeLabel(label)} updated`,
+      error: `Couldn’t update ${label}`,
+      run: () => onUpdateItem(item.id, patch),
+      undo: {
+        run: () => onUpdateItem(item.id, previous),
+      },
+    }).finally(() => {
+      setPending(false);
     });
+    if (!result.error) onSuccess?.();
   }
 
   function saveNotes(): void {
-    savePatch({ notes: currentDraftState.noteDraft.trim() || null }, () => {
+    void savePatch({ notes: currentDraftState.noteDraft.trim() || null }, () => {
       setDraftState((current) => ({ ...current, editingNotes: false }));
     });
   }
@@ -173,7 +175,7 @@ export function BoardCardDetail({
   function saveNextStep(): void {
     const trimmed = currentDraftState.nextStepDraft.trim();
     if ((item?.nextStep ?? '') !== trimmed) {
-      savePatch({ nextStep: trimmed || null });
+      void savePatch({ nextStep: trimmed || null });
     }
   }
 
@@ -199,7 +201,7 @@ export function BoardCardDetail({
         lanes={lanes}
         members={members}
         disabled={pending || !onUpdateItem}
-        onPatch={savePatch}
+        onPatch={(patch) => void savePatch(patch)}
       />
       <NextStepSection
         value={currentDraftState.nextStepDraft}
@@ -869,20 +871,6 @@ function Detail({
       <dd className={cn('mt-1 truncate text-sm text-fg', danger && 'text-danger')}>{value}</dd>
     </div>
   );
-}
-
-function previousBoardItemPatch(
-  item: boards.BoardItemRow,
-  patch: BoardItemOptimisticPatch,
-): BoardItemOptimisticPatch {
-  const previous: BoardItemOptimisticPatch = {};
-  if (patch.laneId !== undefined) previous.laneId = item.laneId;
-  if (patch.responsibleUserId !== undefined) previous.responsibleUserId = item.responsibleUserId;
-  if (patch.dueAt !== undefined) previous.dueAt = item.dueAt;
-  if (patch.priority !== undefined) previous.priority = item.priority;
-  if (patch.nextStep !== undefined) previous.nextStep = item.nextStep;
-  if (patch.notes !== undefined) previous.notes = item.notes;
-  return previous;
 }
 
 function boardItemPatchLabel(patch: BoardItemOptimisticPatch): string {

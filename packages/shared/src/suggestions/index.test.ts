@@ -3898,6 +3898,40 @@ describe('suggestion scope', () => {
     expect(secondPage.map((bundle) => bundle.id)).toEqual([older.id]);
   });
 
+  it('finds proposals for one kind of record behind a hundred newer ones for another', async () => {
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const task = await scope.suggestions.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: 'Renew office lease',
+      dedupeKey: 'list-kind:task',
+      visibility: 'team',
+      items: [
+        {
+          operation: 'create',
+          targetKind: 'task',
+          title: 'Renew office lease',
+          dedupeKey: 'list-kind:task:item',
+          proposedPayload: { canonicalName: 'Renew office lease' },
+        },
+      ],
+    });
+    await db.execute(sql`
+      WITH bundles AS (
+        INSERT INTO agent_suggestions (team_id, source, title, dedupe_key, visibility, created_at)
+        SELECT ${TEAM_ID}::uuid, 'background', 'Newer ' || n, 'list-kind:newer:' || n, 'team',
+          now() + interval '1 hour'
+        FROM generate_series(1, 100) AS n
+        RETURNING id, title, dedupe_key
+      )
+      INSERT INTO agent_suggestion_items
+        (team_id, suggestion_id, operation, target_kind, title, dedupe_key, proposed_payload)
+      SELECT ${TEAM_ID}::uuid, id, 'create', 'object', title, dedupe_key || ':item', '{}'::jsonb
+      FROM bundles`);
+
+    const rows = await scope.suggestions.listPendingSuggestions({ targetKinds: ['task'] });
+    expect(rows.map((bundle) => bundle.id)).toEqual([task.id]);
+  });
+
   it('pages through approvals created within the same millisecond', async () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const ids: string[] = [];
@@ -7416,6 +7450,7 @@ describe('suggestion scope', () => {
         })
         .where(eq(agentSuggestionItems.id, itemId));
 
+      await scope.suggestions.recoverInterruptedTaskCreateAcceptances();
       const failed = await scope.suggestions.listSuggestions({ status: 'failed' });
       expect(failed).toEqual([
         expect.objectContaining({
@@ -7489,6 +7524,7 @@ describe('suggestion scope', () => {
       })
       .where(eq(agentSuggestionItems.id, itemId));
 
+    await scope.suggestions.recoverInterruptedTaskCreateAcceptances();
     const failed = await scope.suggestions.listSuggestions({ status: 'failed' });
     expect(failed[0]?.items[0]).toMatchObject({ id: itemId, status: 'failed', resultId: null });
     await expect(scope.suggestions.acceptSuggestionItem(itemId)).resolves.toBe(true);
@@ -11688,6 +11724,59 @@ describe('suggestion scope', () => {
     expect(bundle?.items[0]?.calendarResolutionHint).toMatchObject({
       kind: 'exact_duplicate_reuse',
       event: { id: existing.id, title: 'Nexia planning' },
+    });
+  });
+
+  it('matches each calendar proposal only against events near its own time', async () => {
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const later = await scope.calendar.createCalendarEvent({
+      title: 'Nexia planning',
+      startAt: new Date('2026-08-10T11:00:00.000Z'),
+      endAt: new Date('2026-08-10T12:00:00.000Z'),
+      visibility: 'team',
+    });
+    const create = (day: string) => ({
+      operation: 'create' as const,
+      targetKind: 'calendar_event' as const,
+      title: `Nexia follow-up ${day}`,
+      dedupeKey: `calendar-hint-window:${day}`,
+      proposedPayload: {
+        title: `Nexia follow-up ${day}`,
+        startAt: `${day}T11:00:00.000Z`,
+        endAt: `${day}T12:00:00.000Z`,
+        timezone: 'UTC',
+        visibility: 'team',
+      },
+    });
+    const bundle = await scope.suggestions.createOrMergeSuggestionBundle({
+      source: 'background',
+      title: 'Plan Nexia',
+      dedupeKey: 'calendar-hint-window',
+      items: [
+        create('2026-06-17'),
+        create('2026-07-20'),
+        {
+          operation: 'update',
+          targetKind: 'calendar_event',
+          targetId: later.id,
+          title: 'Move Nexia planning',
+          dedupeKey: 'calendar-hint-window:update',
+          proposedPayload: { location: 'Room 2' },
+        },
+      ],
+    });
+
+    const [hinted] = await scope.suggestions.withCalendarResolutionHints([bundle]);
+
+    const byTitle = new Map(hinted?.items.map((item) => [item.title, item.calendarResolutionHint]));
+    expect(byTitle.get('Nexia follow-up 2026-06-17')).toEqual({ kind: 'new_event' });
+    expect(byTitle.get('Nexia follow-up 2026-07-20')).toMatchObject({
+      kind: 'semantic_update_candidate',
+      event: { id: later.id },
+    });
+    expect(byTitle.get('Move Nexia planning')).toMatchObject({
+      kind: 'target_event',
+      event: { id: later.id },
     });
   });
 

@@ -3,6 +3,8 @@ export const queryKeys = {
     timezone ? (['timeline', filters, timezone] as const) : (['timeline', filters] as const),
   timelineMomentEvents: (momentId: string) => ['timeline', 'moment-events', momentId] as const,
   objectSection: (objectId: string, section: string) => ['object', objectId, section] as const,
+  objectOlderNotes: (objectId: string, cursor: string | null) =>
+    ['object', objectId, 'older-notes', cursor] as const,
   objectSearch: (query: string, excludeId: string) =>
     ['objects', 'search', query, excludeId] as const,
   documentList: (folderId: string | null) => ['documents', 'list', folderId] as const,

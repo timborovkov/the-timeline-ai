@@ -234,6 +234,8 @@ export interface ObjectNoteMentionView {
 }
 
 export interface ObjectDetail extends ObjectRow {
+  /** Set when the object has more notes than `notes` holds; pages the `notes` section. */
+  olderNotesCursor?: string | null;
   notes: {
     id: string;
     body: string;
@@ -409,7 +411,7 @@ export interface ObjectMergePreview {
   countsBySurvivorId: Record<string, ObjectMergePreview['counts']>;
 }
 
-export type ObjectSection = 'events' | 'facts' | 'changes' | 'tasks' | 'relationships';
+export type ObjectSection = 'events' | 'facts' | 'changes' | 'tasks' | 'relationships' | 'notes';
 
 export interface ObjectSectionPage {
   items: unknown[];

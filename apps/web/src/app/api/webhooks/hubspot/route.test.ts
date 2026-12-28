@@ -5,7 +5,12 @@ import { expect, vi } from '@timeline/test-support';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 
 const record =
-  vi.fn<(_db: unknown, portal: string, key: string) => Promise<{ deliveryId: string | null }>>();
+  vi.fn<
+    (
+      _db: unknown,
+      batch: { portal: string; key: string; dealIds: string[] },
+    ) => Promise<{ deliveryId: string | null }>
+  >();
 const enqueue = vi.fn().mockResolvedValue(undefined);
 await vi.mock(
   import.meta.resolve('@timeline/shared/integrations'),
@@ -56,7 +61,7 @@ describe('HubSpot webhook delivery', () => {
     expect(record).not.toHaveBeenCalled();
   });
   it('enqueues each known portal independently without forwarding property values', async () => {
-    record.mockImplementation((_db, portal) =>
+    record.mockImplementation((_db, { portal }) =>
       Promise.resolve({ deliveryId: portal === '17' ? 'matched' : null }),
     );
     const event = {
@@ -72,8 +77,11 @@ describe('HubSpot webhook delivery', () => {
     expect(
       (await POST(request(JSON.stringify([event, event, { ...event, portalId: 21 }])))).status,
     ).toBe(200);
-    expect(record.mock.calls.map(([, portal]) => portal).sort()).toEqual(['17', '21']);
-    expect(record.mock.calls.every(([, , key]) => /^[a-f0-9]{64}$/.test(key))).toBe(true);
+    expect(record.mock.calls.map(([, { portal, dealIds }]) => [portal, dealIds]).sort()).toEqual([
+      ['17', ['43']],
+      ['21', ['43']],
+    ]);
+    expect(record.mock.calls.every(([, { key }]) => /^[a-f0-9]{64}$/.test(key))).toBe(true);
     expect(enqueue.mock.calls).toEqual([[{ deliveryId: 'matched' }]]);
   });
 });

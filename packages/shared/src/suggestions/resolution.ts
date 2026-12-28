@@ -1,6 +1,7 @@
-import { agentSuggestionItems, agentSuggestions } from '@timeline/db';
+import { agentSuggestionItems, agentSuggestions, type Db } from '@timeline/db';
 import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
+import { activeWorkspaceCondition } from '#src/platform-admin/runtime.js';
 import type { DbOrTx, SuggestionContext } from '#src/suggestions/context.js';
 import { normalizedLocalRef } from '#src/suggestions/pending-identity.js';
 import { writeProjectedOutputStatusForItem } from '#src/suggestions/projection.js';
@@ -79,11 +80,43 @@ export async function archiveRejectedSuggestionCreateResult(
   }
 }
 
+function interruptedTaskCreateAcceptance() {
+  return and(
+    eq(agentSuggestionItems.status, 'accepted'),
+    or(
+      eq(agentSuggestionItems.targetKind, 'task'),
+      and(
+        eq(agentSuggestionItems.targetKind, 'object'),
+        sql`btrim(${agentSuggestionItems.proposedPayload} ->> 'type') = 'task'`,
+      ),
+    ),
+    eq(agentSuggestionItems.operation, 'create'),
+    isNull(agentSuggestionItems.resultId),
+    lt(
+      agentSuggestionItems.updatedAt,
+      new Date(Date.now() - INTERRUPTED_TASK_CREATE_ACCEPTANCE_MIN_AGE_MS),
+    ),
+  );
+}
+
+export async function listTeamsWithInterruptedTaskCreateAcceptances(db: Db): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ teamId: agentSuggestionItems.teamId })
+    .from(agentSuggestionItems)
+    .where(
+      and(interruptedTaskCreateAcceptance(), activeWorkspaceCondition(agentSuggestionItems.teamId)),
+    );
+  return rows.map((row) => row.teamId);
+}
+
+/**
+ * Returns acceptances a crash left half-finished to the failed list so they can
+ * be retried. The janitor sweeps them; accept and reject also run it first.
+ */
 export async function recoverInterruptedTaskCreateAcceptances(
   ctx: SuggestionContext,
-): Promise<void> {
-  const cutoff = new Date(Date.now() - INTERRUPTED_TASK_CREATE_ACCEPTANCE_MIN_AGE_MS);
-  await ctx.db.transaction(async (tx) => {
+): Promise<number> {
+  return ctx.db.transaction(async (tx) => {
     const recoveredItems = await tx
       .update(agentSuggestionItems)
       .set({
@@ -95,24 +128,9 @@ export async function recoverInterruptedTaskCreateAcceptances(
         metadata: sql`${agentSuggestionItems.metadata} - ${ACCEPTANCE_ATTEMPT_METADATA_KEY} - ${ACCEPTANCE_STARTED_AT_METADATA_KEY}`,
         updatedAt: new Date(),
       })
-      .where(
-        and(
-          eq(agentSuggestionItems.teamId, ctx.teamId),
-          eq(agentSuggestionItems.status, 'accepted'),
-          or(
-            eq(agentSuggestionItems.targetKind, 'task'),
-            and(
-              eq(agentSuggestionItems.targetKind, 'object'),
-              sql`btrim(${agentSuggestionItems.proposedPayload} ->> 'type') = 'task'`,
-            ),
-          ),
-          eq(agentSuggestionItems.operation, 'create'),
-          isNull(agentSuggestionItems.resultId),
-          lt(agentSuggestionItems.updatedAt, cutoff),
-        ),
-      )
+      .where(and(eq(agentSuggestionItems.teamId, ctx.teamId), interruptedTaskCreateAcceptance()))
       .returning();
-    if (recoveredItems.length === 0) return;
+    if (recoveredItems.length === 0) return 0;
 
     for (const item of recoveredItems) {
       await writeProjectedOutputStatusForItem(ctx, tx, item, 'failed', {
@@ -122,6 +140,7 @@ export async function recoverInterruptedTaskCreateAcceptances(
     for (const suggestionId of new Set(recoveredItems.map((item) => item.suggestionId))) {
       await refreshBundleStatus(ctx, suggestionId, undefined, tx);
     }
+    return recoveredItems.length;
   });
 }
 

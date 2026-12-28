@@ -69,6 +69,7 @@ import {
 import {
   BILLING_ENRICHMENT_CHECKED_AT,
   BILLING_ENRICHMENT_DEFERRED,
+  isBillingEnrichmentDeferred,
 } from '#src/raw-events/billing-deferral.js';
 import {
   AUTHORITY_POLICY_VERSION,
@@ -425,7 +426,11 @@ export async function writeIntegrationEvents(deps: {
             signal_class: signalClass,
             ...(objectMap ? { object_map: objectMap } : {}),
             ...sourcePayloadMetadata,
-            ...deletionMetadata,
+            // Cleared once the row is metered and its jobs are queued. Until
+            // then the deferred flush picks it up if this process dies.
+            ...(Object.keys(deletionMetadata).length > 0
+              ? deletionMetadata
+              : { [BILLING_ENRICHMENT_DEFERRED]: true }),
             ...extractionSkip,
           },
           evt.contentText,
@@ -474,8 +479,7 @@ export async function writeIntegrationEvents(deps: {
     (row) => (row.sourceMetadata as { deleted?: unknown }).deleted !== true,
   );
   const eventByDedupKey = new Map(writableEvents.map((event) => [event.dedupKey, event]));
-  const billableInserted: typeof activeInserted = [];
-  for (const row of activeInserted) {
+  for (const row of [...activeInserted, ...activeExisting]) {
     const metered = await meterAcceptedSources({
       db: deps.db,
       teamId,
@@ -487,68 +491,51 @@ export async function writeIntegrationEvents(deps: {
         { teamId, code: metered.code, rawEventId: row.id },
         'accepted-source billing admission failed; storing raw event without AI enrichment',
       );
-      const patch = JSON.stringify({ [BILLING_ENRICHMENT_DEFERRED]: true });
-      await deps.db
-        .update(rawEvents)
-        .set({
-          sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
-        })
-        .where(eq(rawEvents.id, row.id));
-      continue;
-    }
-    billableInserted.push(row);
-  }
-  for (const row of activeExisting) {
-    const metered = await meterAcceptedSources({
-      db: deps.db,
-      teamId,
-      ...(authorUserId ? { userId: authorUserId } : {}),
-      rawEventIds: [row.id],
-    });
-    if (!metered.ok) {
-      const patch = JSON.stringify({ [BILLING_ENRICHMENT_DEFERRED]: true });
-      await deps.db
-        .update(rawEvents)
-        .set({
-          sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
-        })
-        .where(eq(rawEvents.id, row.id));
-      continue;
-    }
-    // Replay of an already-metered row is a no-op. A crash after insert and
-    // before metering has no ledger yet, so enqueue enrichment on first recover.
-    if (!metered.duplicate) {
-      billableInserted.push(row);
-    }
-  }
-
-  await Promise.all(
-    billableInserted.flatMap((row) => {
-      const matchingEvent = eventByDedupKey.get(row.dedupKey);
-      const jobs = [
-        enqueueIntegrationProcessingJob(deps.db, row.id, 'embedding', () =>
-          enqueueEmbedJob({ scope: 'raw_event', teamId, rawEventId: row.id }),
-        ),
-      ];
-      if (
-        !integrationSkipsExtract({
-          sourceMetadata: row.sourceMetadata,
-          extra: matchingEvent?.extra,
-          objectMap: matchingEvent?.objectMap,
-          provider: matchingEvent?.provider ?? deps.integration.provider,
-          eventType: matchingEvent?.eventType,
-          signalClass: matchingEvent?.signalClass,
-        })
-      ) {
-        jobs.unshift(
-          enqueueIntegrationProcessingJob(deps.db, row.id, 'extraction', () =>
-            enqueueExtractJob({ teamId, rawEventId: row.id }),
-          ),
-        );
+      if (!isBillingEnrichmentDeferred(row.sourceMetadata)) {
+        const patch = JSON.stringify({ [BILLING_ENRICHMENT_DEFERRED]: true });
+        await deps.db
+          .update(rawEvents)
+          .set({
+            sourceMetadata: sql`COALESCE(${rawEvents.sourceMetadata}, '{}'::jsonb) || ${patch}::jsonb`,
+          })
+          .where(eq(rawEvents.id, row.id));
       }
-      return jobs;
-    }),
-  );
+      continue;
+    }
+    // Whoever metered this row first enqueues it, or left it for the deferred flush.
+    if (metered.duplicate) continue;
+    const matchingEvent = eventByDedupKey.get(row.dedupKey);
+    const jobs = [
+      enqueueIntegrationProcessingJob(deps.db, row.id, 'embedding', () =>
+        enqueueEmbedJob({ scope: 'raw_event', teamId, rawEventId: row.id }),
+      ),
+    ];
+    if (
+      !integrationSkipsExtract({
+        sourceMetadata: row.sourceMetadata,
+        extra: matchingEvent?.extra,
+        objectMap: matchingEvent?.objectMap,
+        provider: matchingEvent?.provider ?? deps.integration.provider,
+        eventType: matchingEvent?.eventType,
+        signalClass: matchingEvent?.signalClass,
+      })
+    ) {
+      jobs.unshift(
+        enqueueIntegrationProcessingJob(deps.db, row.id, 'extraction', () =>
+          enqueueExtractJob({ teamId, rawEventId: row.id }),
+        ),
+      );
+    }
+    const enqueued = await Promise.all(jobs);
+    if (enqueued.every(Boolean)) {
+      await deps.db
+        .update(rawEvents)
+        .set({
+          sourceMetadata: sql`${rawEvents.sourceMetadata} - ${BILLING_ENRICHMENT_DEFERRED}::text`,
+        })
+        .where(eq(rawEvents.id, row.id));
+    }
+  }
 
   // Normalization and artifact reconciliation are repairable from existing
   // raw_events. Replays with the same dedup_key must fill missing evidence,

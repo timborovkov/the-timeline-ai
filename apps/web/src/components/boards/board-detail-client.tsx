@@ -6,6 +6,7 @@ import type { WorkFilterState } from '@timeline/shared/work-filters';
 import { useCallback, useMemo, useState } from 'react';
 
 import { updateBoardItemAction } from '@/app/actions/boards';
+import { bulkUpdateBoardItemsAction } from '@/app/actions/bulk-updates';
 import { BoardActionsMenu } from '@/components/boards/board-actions-menu';
 import { BoardAddItemForm } from '@/components/boards/board-add-item-form';
 import { BoardCardDetail } from '@/components/boards/board-card-detail';
@@ -22,6 +23,7 @@ import { SaveViewButton } from '@/components/saved-views/save-view-button';
 import { TaskCategoryPollingProvider } from '@/components/tasks/task-category-badge';
 import { WorkFilterBar } from '@/components/work-filter-bar';
 import { visibleBoardDescription } from '@/lib/board-description';
+import { previousBoardItemPatch } from '@/lib/board-item-patch';
 import type { BoardLayout } from '@/lib/board-links';
 import { boardViewHref } from '@/lib/board-links';
 import type { BoardQualificationDraft } from '@/lib/board-qualification';
@@ -99,6 +101,86 @@ const EMPTY_OBJECT_NOTES: objects.ObjectDetail['notes'] = [];
 const EMPTY_OBJECT_RECENT_CHANGES: objects.ObjectDetail['recentChanges'] = [];
 const EMPTY_OBJECT_RELATIONSHIPS: objects.ObjectDetail['relationships'] = [];
 
+/** Board items with unsaved and just-saved edits applied over the server's rows. */
+function usePatchedBoardItems(
+  initialItems: boards.BoardItemRow[],
+  localItems: boards.BoardItemRow[],
+) {
+  const [itemPatches, setItemPatches] = useState<Record<string, BoardItemPatchOverlay>>({});
+  const serverItemsById = useMemo(
+    () => new Map(initialItems.map((item) => [item.id, item])),
+    [initialItems],
+  );
+  const effectiveItemPatches = useMemo(
+    () => reconcileItemPatches(itemPatches, serverItemsById),
+    [itemPatches, serverItemsById],
+  );
+  const items = useMemo(() => {
+    const serverEntityIds = new Set(initialItems.map((item) => item.entityId));
+    const pendingItems = localItems.filter(
+      (item) => !serverItemsById.has(item.id) && !serverEntityIds.has(item.entityId),
+    );
+    return [...initialItems, ...pendingItems].map((item) => ({
+      ...item,
+      ...(effectiveItemPatches[item.id] ?? {}),
+    }));
+  }, [effectiveItemPatches, initialItems, localItems, serverItemsById]);
+
+  const updateItems = useCallback(
+    async (itemIds: string[], patch: BoardItemOptimisticPatch) => {
+      const previousItems = new Map(items.map((item) => [item.id, item]));
+      const patchItems = (
+        ids: string[],
+        nextPatch: (current: BoardItemOptimisticPatch, itemId: string) => BoardItemOptimisticPatch,
+      ) => {
+        setItemPatches((current) => {
+          const next = { ...reconcilePatchOverlays(current, serverItemsById) };
+          for (const itemId of ids) {
+            next[itemId] = {
+              patch: nextPatch(next[itemId]?.patch ?? {}, itemId),
+              submittedAt: Date.now(),
+            };
+          }
+          return next;
+        });
+      };
+      const rollback = (ids: string[]) => {
+        patchItems(ids, (current, itemId) => ({
+          ...current,
+          ...previousBoardItemPatch(previousItems.get(itemId), patch),
+        }));
+      };
+
+      patchItems(itemIds, (current) => ({ ...current, ...patch }));
+      const { dueAt, ...rest } = patch;
+      const values = {
+        ...rest,
+        ...(dueAt !== undefined ? { dueAt: dueAt?.toISOString() ?? null } : {}),
+      };
+      const [onlyId] = itemIds;
+      try {
+        if (itemIds.length === 1 && onlyId) {
+          const result = await updateBoardItemAction({ id: onlyId, ...values });
+          if (result.error) rollback(itemIds);
+          return result;
+        }
+        const result = await bulkUpdateBoardItemsAction({ ids: itemIds, patch: values });
+        if (result.error) rollback(result.failedItemIds ?? itemIds);
+        return result;
+      } catch (error) {
+        rollback(itemIds);
+        throw error;
+      }
+    },
+    [items, serverItemsById],
+  );
+  const updateItem = useCallback(
+    (itemId: string, patch: BoardItemOptimisticPatch) => updateItems([itemId], patch),
+    [updateItems],
+  );
+  return { items, updateItem, updateItems };
+}
+
 export function BoardDetailClient({
   boardId,
   boardName,
@@ -129,25 +211,7 @@ export function BoardDetailClient({
 }: Props) {
   const [localItems, setLocalItems] = useState<boards.BoardItemRow[]>([]);
   const [localCandidates, setLocalCandidates] = useState<objects.ObjectRow[]>([]);
-  const [itemPatches, setItemPatches] = useState<Record<string, BoardItemPatchOverlay>>({});
-  const serverItemsById = useMemo(
-    () => new Map(initialItems.map((item) => [item.id, item])),
-    [initialItems],
-  );
-  const effectiveItemPatches = useMemo(
-    () => reconcileItemPatches(itemPatches, serverItemsById),
-    [itemPatches, serverItemsById],
-  );
-  const items = useMemo(() => {
-    const serverEntityIds = new Set(initialItems.map((item) => item.entityId));
-    const pendingItems = localItems.filter(
-      (item) => !serverItemsById.has(item.id) && !serverEntityIds.has(item.entityId),
-    );
-    return [...initialItems, ...pendingItems].map((item) => ({
-      ...item,
-      ...(effectiveItemPatches[item.id] ?? {}),
-    }));
-  }, [effectiveItemPatches, initialItems, localItems, serverItemsById]);
+  const { items, updateItem, updateItems } = usePatchedBoardItems(initialItems, localItems);
   const candidates = useMemo(() => {
     const serverCandidateIds = new Set(initialCandidates.map((candidate) => candidate.id));
     const pendingCandidates = localCandidates.filter(
@@ -200,53 +264,6 @@ export function BoardDetailClient({
       current.filter((row) => row.id !== itemId && row.entityId !== entityId),
     );
   }
-
-  const updateItem = useCallback(
-    async (itemId: string, patch: BoardItemOptimisticPatch) => {
-      const previousItem = items.find((item) => item.id === itemId);
-      setItemPatches((current) => {
-        const reconciled = reconcilePatchOverlays(current, serverItemsById);
-        return {
-          ...reconciled,
-          [itemId]: {
-            patch: {
-              ...(reconciled[itemId]?.patch ?? {}),
-              ...patch,
-            },
-            submittedAt: Date.now(),
-          },
-        };
-      });
-
-      const dueAt = patch.dueAt === undefined ? undefined : (patch.dueAt?.toISOString() ?? null);
-      const result = await updateBoardItemAction({
-        id: itemId,
-        ...patch,
-        ...(dueAt !== undefined ? { dueAt } : {}),
-      });
-      if ('error' in result && result.error) {
-        setItemPatches((current) => {
-          const reconciled = reconcilePatchOverlays(current, serverItemsById);
-          let nextForItem = { ...(reconciled[itemId]?.patch ?? {}) };
-          for (const key of Object.keys(patch) as (keyof BoardItemOptimisticPatch)[]) {
-            if (previousItem) {
-              nextForItem = { ...nextForItem, [key]: previousItem[key] };
-            } else {
-              nextForItem = omitPatchKey(nextForItem, key);
-            }
-          }
-          if (Object.keys(nextForItem).length === 0) {
-            const { [itemId]: _removed, ...rest } = reconciled;
-            return rest;
-          }
-          return { ...reconciled, [itemId]: { patch: nextForItem, submittedAt: Date.now() } };
-        });
-        return result;
-      }
-      return result;
-    },
-    [items, serverItemsById],
-  );
 
   const description = visibleBoardDescription(purpose);
   const derivedProjectOptions = useMemo(() => {
@@ -360,6 +377,7 @@ export function BoardDetailClient({
                 items={items}
                 members={members}
                 onUpdateItem={updateItem}
+                onUpdateItems={updateItems}
                 filterParams={filterParams}
               />
             )}

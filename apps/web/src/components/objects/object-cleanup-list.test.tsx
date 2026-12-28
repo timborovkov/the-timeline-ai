@@ -12,6 +12,7 @@ const fakes = vi.hoisted(() => ({
   bulkArchiveObjectsAction: vi.fn(),
   loadObjectRowsAction: vi.fn(),
   updateObjectAction: vi.fn(),
+  bulkUpdateObjectsAction: vi.fn(),
   notifyAction: vi.fn(),
   notifyError: vi.fn(),
 }));
@@ -144,6 +145,11 @@ await vi.mock(
   () => import('@/app/actions/objects'),
 );
 await vi.mock(
+  import.meta.resolve('@/app/actions/bulk-updates'),
+  () => ({ bulkUpdateObjectsAction: fakes.bulkUpdateObjectsAction }),
+  () => import('@/app/actions/bulk-updates'),
+);
+await vi.mock(
   import.meta.resolve('@/components/collections/virtual-list'),
   () => ({
     VirtualList: ({
@@ -220,6 +226,8 @@ describe('ObjectCleanupList', () => {
     fakes.confirm.mockResolvedValue(false);
     fakes.bulkArchiveObjectsAction.mockResolvedValue({ ok: true });
     fakes.updateObjectAction.mockResolvedValue({ ok: true });
+    fakes.bulkUpdateObjectsAction.mockReset();
+    fakes.bulkUpdateObjectsAction.mockResolvedValue({ ok: true });
   });
 
   it('retries the same cursor after the first continuation fails', async () => {
@@ -362,8 +370,9 @@ describe('ObjectCleanupList', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'P1' }));
 
     await waitFor(() => {
-      expect(fakes.updateObjectAction).toHaveBeenCalledWith({ id: 'object-1', priority: 1 });
-      expect(fakes.updateObjectAction).toHaveBeenCalledWith({ id: 'object-2', priority: 1 });
+      expect(fakes.bulkUpdateObjectsAction.mock.calls).toEqual([
+        [{ ids: ['object-1', 'object-2'], change: { patch: { priority: 1 } } }],
+      ]);
     });
   });
 
@@ -385,7 +394,7 @@ describe('ObjectCleanupList', () => {
 
     expect(await screen.findByText('Select objects of one type to set status.')).toBeTruthy();
     expect(screen.queryByRole('menuitem')).toBeNull();
-    expect(fakes.updateObjectAction).not.toHaveBeenCalled();
+    expect(fakes.bulkUpdateObjectsAction).not.toHaveBeenCalled();
   });
 
   it('does not expose a disabled merge action as a keyboard-activatable link', async () => {

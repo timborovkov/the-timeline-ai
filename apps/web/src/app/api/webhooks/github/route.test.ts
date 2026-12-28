@@ -199,15 +199,15 @@ describe('POST /api/webhooks/github', () => {
     expect(fakes.enqueueWebhookDeliveryJob).toHaveBeenCalledWith({ deliveryId: 'delivery-row-1' });
   });
 
-  it('keeps persisted deliveries when Redis queue setup fails', async () => {
+  it('asks for redelivery of a persisted delivery when the queue is unavailable', async () => {
     fakes.requireRedisQueue.mockRejectedValue(new Error('REDIS_URL is required'));
 
     const response = await POST(
       signedRequest({ action: 'opened', repository: { full_name: 'acme/app' } }),
     );
 
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ ok: true, reason: 'enqueue_failed' });
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ ok: false, reason: 'enqueue_failed' });
     expect(fakes.recordWebhookDeliveryTargets).toHaveBeenCalled();
     expect(fakes.enqueueWebhookDeliveryJob).not.toHaveBeenCalled();
   });

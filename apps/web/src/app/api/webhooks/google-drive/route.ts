@@ -1,16 +1,14 @@
 import { createHash } from 'node:crypto';
 
 import { integrations as integrationsTable } from '@timeline/db';
-import * as email from '@timeline/shared/email';
 import { getEnv } from '@timeline/shared/env';
 import * as integrationsLib from '@timeline/shared/integrations';
-import * as rateLimit from '@timeline/shared/rate-limit';
 import { and, eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { db } from '@/lib/db';
-import { requireRedisQueue } from '@/lib/queue';
-import { reportCaughtError, reportHandledEvent } from '@/lib/sentry-report';
+import { reportHandledEvent } from '@/lib/sentry-report';
+import { acceptWebhookDelivery, webhookIpLimit } from '@/lib/webhook-delivery';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,16 +36,8 @@ function googleDeliveryDedupKey(integrationId: string, envelope: Record<string, 
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const clientIp = email.clientIpFromHeaders(req.headers);
-  if (clientIp) {
-    const rl = await rateLimit.checkRateLimit({
-      key: rateLimit.rateLimitKey('integration', 'drive_ip', clientIp),
-      ...rateLimit.RATE_LIMITS.integrationWebhook,
-    });
-    if (!rl.ok) {
-      return NextResponse.json({ ok: true, reason: 'rate_limited' }, { status: 200 });
-    }
-  }
+  const ipLimited = await webhookIpLimit('google_drive', req.headers);
+  if (ipLimited) return ipLimited;
   const channelToken = req.headers.get('x-goog-channel-token') ?? '';
   if (!channelToken) {
     reportHandledEvent({
@@ -102,9 +92,8 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json({ ok: true });
   }
   const envelope = googleHeaderEnvelope(req.headers);
-  let deliveryId: string;
-  try {
-    const recorded = await integrationsLib.recordWebhookDeliveryTargets(db, {
+  return acceptWebhookDelivery(
+    {
       provider: 'google_drive',
       externalDeliveryId: envelope.messageNumber,
       externalAccountId: integration.externalAccountId,
@@ -114,34 +103,8 @@ export async function POST(req: Request): Promise<Response> {
       headers: envelope,
       payload: { headers: envelope },
       dedupKey: googleDeliveryDedupKey(integration.id, envelope),
-      targets: [
-        {
-          teamId: integration.teamId,
-          integrationId: integration.id,
-          providerConnectionId: integration.providerConnectionId,
-        },
-      ],
-    });
-    if (!recorded.deliveryId) return NextResponse.json({ ok: true, reason: 'no_active_targets' });
-    deliveryId = recorded.deliveryId;
-  } catch (err) {
-    reportCaughtError(err, {
-      surface: 'background',
-      operation: 'google_drive_webhook_record_delivery',
-      tags: { provider: 'google_drive' },
-    });
-    return NextResponse.json({ ok: false, reason: 'delivery_persist_failed' }, { status: 503 });
-  }
-  try {
-    const queue = await requireRedisQueue();
-    await queue.enqueueWebhookDeliveryJob({ deliveryId });
-  } catch (err) {
-    reportCaughtError(err, {
-      surface: 'background',
-      operation: 'google_drive_webhook_enqueue_delivery',
-      tags: { provider: 'google_drive' },
-    });
-    return NextResponse.json({ ok: true, reason: 'enqueue_failed' }, { status: 200 });
-  }
-  return NextResponse.json({ ok: true });
+      targets: [integration],
+    },
+    integration.id,
+  );
 }

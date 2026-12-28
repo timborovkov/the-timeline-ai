@@ -36,8 +36,8 @@ export async function POST(req: Request) {
   }
   const batches = hubspotWebhookBatches(payload);
   if (!batches) return Response.json({ error: 'invalid_batch' }, { status: 400 });
-  const enqueuePortal = async ({ portal, key }: { portal: string; key: string }) => {
-    const recorded = await recordHubspotWakeup(db, portal, key);
+  const enqueuePortal = async (batch: (typeof batches)[number]) => {
+    const recorded = await recordHubspotWakeup(db, batch);
     if (recorded.deliveryId)
       await (
         await requireRedisQueue()

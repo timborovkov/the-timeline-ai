@@ -355,7 +355,7 @@ async function loadTasksPage({ searchParams }: Pick<PageProps<'/app/tasks'>, 'se
       activeFilters
         ? countTaskRows(scope.objects, now, unfilteredTaskFilter, calendarSettings.defaultTimezone)
         : Promise.resolve(null),
-      scope.suggestions.listPendingSuggestions(),
+      scope.suggestions.listPendingSuggestions({ targetKinds: ['task'] }),
       scope.timeline.listMembers(),
     ]);
   const { selectedVisibleTaskId, rows } = await resolveSelectedTask(
