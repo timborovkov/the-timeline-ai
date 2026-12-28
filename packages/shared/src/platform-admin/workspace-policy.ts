@@ -357,6 +357,8 @@ export const WORKSPACE_OPERATOR_POLICY = {
   'suggestions.acceptSelected': write,
   'suggestions.reviseSuggestionItem': write,
   'suggestions.reviseTaskSuggestionItem': write,
+  'suggestions.setProposalMember': write,
+  'suggestions.confirmExistingTaskUpdate': write,
   'reconciliation.recordProductionSamplingEvalReport': write,
   'reconciliation.getDashboardSnapshot': read,
   'engineMaintenance.latestRuns': read,

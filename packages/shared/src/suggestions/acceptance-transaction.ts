@@ -1,7 +1,8 @@
 import type { Db } from '@timeline/db';
 
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
-type AcceptanceOutcome = 'accepted' | 'superseded' | null;
+/** `merged` means an existing record already covered the proposal, so none was created. */
+export type AcceptanceOutcome = 'accepted' | 'merged' | 'superseded' | null;
 
 export interface SuggestionAcceptanceTransaction {
   kind: 'transaction';

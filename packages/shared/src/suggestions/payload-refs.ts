@@ -11,28 +11,18 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { UUID_RE } from '#src/identifiers.js';
 import type { ObjectType } from '#src/objects/index.js';
 import type { SuggestionContext } from '#src/suggestions/context.js';
+import { SuggestionNeedsReviewError } from '#src/suggestions/errors.js';
 import {
   normalizeLifecyclePayload,
   normalizeSuggestionSourceEventPayload,
 } from '#src/suggestions/lifecycle-payload.js';
+import { createMemberMatcher } from '#src/suggestions/member-match.js';
 import { coerceMemberIdFields } from '#src/suggestions/proposal-payload.js';
 import type { SuggestionItemInput } from '#src/suggestions/types.js';
 
-function memberRefKeys(value: string | null): string[] {
-  if (!value) return [];
-  const normalized = value.trim().toLowerCase();
-  if (!normalized) return [];
-  const keys = [normalized];
-  if (normalized.includes('@')) keys.push(normalized.split('@')[0] ?? '');
-  for (const token of normalized.split(/\s+/)) {
-    if (token.length >= 2) keys.push(token);
-  }
-  return [...new Set(keys.filter(Boolean))];
-}
-
 export async function teamMemberDirectory(ctx: SuggestionContext): Promise<{
   labelsById: Map<string, string>;
-  refs: Map<string, Set<string>>;
+  match: (value: unknown) => string | null;
 }> {
   ctx.teamMemberDirectoryPromise ??= (async () => {
     const rows = await ctx.db
@@ -40,32 +30,14 @@ export async function teamMemberDirectory(ctx: SuggestionContext): Promise<{
       .from(teamMembers)
       .innerJoin(users, eq(users.id, teamMembers.userId))
       .where(and(eq(teamMembers.teamId, ctx.teamId), isNull(teamMembers.removedAt)));
-    const refs = new Map<string, Set<string>>();
     const labelsById = new Map<string, string>();
     for (const row of rows) {
-      const trimmedName = row.name?.trim();
-      let label = row.email.trim();
-      if (trimmedName) label = trimmedName;
+      const label = row.name?.trim() ? row.name.trim() : row.email.trim();
       if (label) labelsById.set(row.userId, label);
-      for (const key of [...memberRefKeys(row.name), ...memberRefKeys(row.email)]) {
-        const userIds = refs.get(key) ?? new Set<string>();
-        userIds.add(row.userId);
-        refs.set(key, userIds);
-      }
     }
-    return { labelsById, refs };
+    return { labelsById, match: createMemberMatcher(rows) };
   })();
   return ctx.teamMemberDirectoryPromise;
-}
-
-async function resolveTeamMemberRef(
-  ctx: SuggestionContext,
-  value: unknown,
-): Promise<string | null> {
-  if (typeof value !== 'string') return null;
-  const ids = (await teamMemberDirectory(ctx)).refs.get(value.trim().toLowerCase());
-  if (ids?.size !== 1) return null;
-  return [...ids][0] ?? null;
 }
 
 async function teamMemberLabel(ctx: SuggestionContext, memberId: string): Promise<string | null> {
@@ -94,7 +66,7 @@ export async function resolvePayloadMemberRefs(
     if (normalized[idKey] !== undefined && normalized[idKey] !== null && normalized[idKey] !== '') {
       continue;
     }
-    const resolved = await resolveTeamMemberRef(ctx, normalized[nameKey]);
+    const resolved = (await teamMemberDirectory(ctx)).match(normalized[nameKey]);
     if (resolved) {
       normalized[idKey] = resolved;
       if (options.includeLabels) {
@@ -103,7 +75,10 @@ export async function resolvePayloadMemberRefs(
         normalized[nameKey] = undefined;
       }
     } else if (options.requireUnique && typeof normalized[nameKey] === 'string') {
-      throw new Error(`${nameKey} was not uniquely matched to an active team member`);
+      throw new SuggestionNeedsReviewError(
+        `“${normalized[nameKey]}” does not match one person on the team. Choose the ${nameKey === 'ownerName' ? 'owner' : 'assignee'} to continue.`,
+        { kind: nameKey === 'ownerName' ? 'owner' : 'assignee' },
+      );
     }
   }
   if (options.includeLabels && Array.isArray(normalized.visibilityUserIds)) {
@@ -446,7 +421,7 @@ export async function resolveBoardItemRefs(
         ? normalized.newValue
         : null;
   if (!ref) return normalized;
-  const resolved = await resolveTeamMemberRef(ctx, ref);
+  const resolved = (await teamMemberDirectory(ctx)).match(ref);
   if (resolved) {
     normalized.newValue = resolved;
     if (options.includeLabels) {

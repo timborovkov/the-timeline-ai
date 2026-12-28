@@ -175,6 +175,7 @@ function toBundle(
         title: item.title,
         description: item.description,
         proposedPayload: item.proposedPayload as Record<string, unknown>,
+        createdAt: item.createdAt,
         metadata:
           item.metadata && typeof item.metadata === 'object'
             ? (item.metadata as Record<string, unknown>)

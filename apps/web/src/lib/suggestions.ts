@@ -1,4 +1,7 @@
+import { createHash } from 'node:crypto';
+
 import type * as suggestionTypes from '@timeline/shared/suggestions';
+import { audienceKey } from '@timeline/shared/suggestions/versions';
 import type { AgentIdentity } from '@timeline/shared/timeline/agent-capture';
 
 type SuggestionBundle = suggestionTypes.SuggestionBundle;
@@ -27,8 +30,9 @@ type SerializableCalendarResolutionHint =
 
 type SerializableSuggestionItem = Omit<
   SuggestionBundle['items'][number],
-  'calendarResolutionHint' | 'evidence'
+  'calendarResolutionHint' | 'createdAt' | 'evidence'
 > & {
+  createdAt: string;
   calendarResolutionHint?: SerializableCalendarResolutionHint | null;
   evidence?: SerializableSuggestionEvidence[];
 };
@@ -56,6 +60,8 @@ interface SerializableSuggestionBundle {
   confidence: string;
   metadata: Record<string, unknown>;
   createdAt: string;
+  /** Equal for proposals the same people can read. Hashed so it never names them. */
+  audienceKey: string;
   items: SerializableSuggestionItem[];
   evidence: SerializableSuggestionEvidence[];
 }
@@ -88,8 +94,10 @@ export function serializeSuggestionBundle(bundle: SuggestionBundle): Serializabl
     confidence: bundle.confidence,
     metadata: bundle.metadata,
     createdAt: bundle.createdAt.toISOString(),
+    audienceKey: createHash('sha256').update(audienceKey(bundle)).digest('base64url'),
     items: bundle.items.map((item) => ({
       ...item,
+      createdAt: item.createdAt.toISOString(),
       calendarResolutionHint: serializeCalendarResolutionHint(item.calendarResolutionHint),
       evidence: item.evidence?.map(serializeSuggestionEvidence),
     })),

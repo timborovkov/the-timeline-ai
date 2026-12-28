@@ -965,7 +965,9 @@ test.describe.serial('reconciliation dashboard', () => {
       .toBe(1);
   });
 
-  test('moves failed rows to the Failed filter after partial bulk approval', async ({ page }) => {
+  test('moves rows that need a decision to the Needs you filter after partial bulk approval', async ({
+    page,
+  }) => {
     await seedApprovalBulkPartialBundle();
     await signIn(page, e2eUsers.owner.email);
     await page.goto('/app/approvals');
@@ -990,12 +992,12 @@ test.describe.serial('reconciliation dashboard', () => {
     await expect(
       approval.getByText(fixtures.approvalBulkPartial.calendarTitle, { exact: true }),
     ).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'failed 1' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Needs you 1' })).toBeVisible();
 
     await page.goto('/app/approvals?status=failed');
     const failedFilter = page
       .getByRole('navigation', { name: 'Approval status filters', exact: true })
-      .getByRole('link', { name: 'failed 1', exact: true });
+      .getByRole('link', { name: 'Needs you 1', exact: true });
     await expect(failedFilter).toHaveAttribute('aria-current', 'page');
     const failedApproval = page.getByRole('article').getByRole('button', {
       name: `Preview ${fixtures.approvalBulkPartial.calendarTitle}`,

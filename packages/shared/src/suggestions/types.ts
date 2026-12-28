@@ -111,6 +111,7 @@ export interface SuggestionItem {
   supersededByItemId: string | null;
   supersededReason: string | null;
   calendarResolutionHint?: CalendarResolutionHint | null;
+  createdAt: Date;
   evidence?: SuggestionEvidence[];
   evidenceStatus?: 'legacy' | 'current' | 'stale';
   evidenceChanges?: SuggestionEvidenceChange[];

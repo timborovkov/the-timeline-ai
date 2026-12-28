@@ -4,13 +4,14 @@ import {
   agentSuggestions,
   rawEvents,
 } from '@timeline/db';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { isBillingAdmissionError } from '#src/billing/errors.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { recordFromUnknown } from '#src/objects/row.js';
 import { log, type SuggestionContext } from '#src/suggestions/context.js';
+import { stringArrayFromUnknown } from '#src/suggestions/evidence.js';
 import {
   type CalendarDedupeCandidate,
   pendingCalendarCreatePayload,
@@ -19,12 +20,20 @@ import {
   shouldSupersedePendingItem,
   stringPayloadValue,
 } from '#src/suggestions/pending-identity.js';
+import { suggestionVisibilityPredicate } from '#src/suggestions/predicates.js';
 import { refreshBundleStatus, supersedeItem } from '#src/suggestions/resolution.js';
+import { staleActionableItemReason } from '#src/suggestions/stale.js';
 import { ACTIONABLE_ITEM_STATUSES } from '#src/suggestions/status.js';
 import type {
   DuplicatePendingApprovalPair,
   DuplicatePendingApprovalReconcileResult,
 } from '#src/suggestions/types.js';
+import { isRecordUpdatePair, narrowOlderUpdate } from '#src/suggestions/update-overlap.js';
+import {
+  areTaskVersions,
+  isNewerProposal,
+  isTaskCreateProposal,
+} from '#src/suggestions/versions.js';
 
 const MAX_CALENDAR_DEDUPE_AI_ADJUDICATIONS = 25;
 const MAX_CALENDAR_ADJUDICATION_EVIDENCE_CHARS = 1200;
@@ -64,6 +73,62 @@ function mergedDuplicateRecords(value: unknown): Record<string, unknown>[] {
           item !== null && typeof item === 'object' && !Array.isArray(item),
       )
     : [];
+}
+
+/**
+ * Settles an older pending item against the one replacing it. An update that still
+ * proposes other fields keeps them, so a newer priority cannot discard an older due date.
+ */
+async function replacePendingItem(
+  ctx: SuggestionContext,
+  older: { item: typeof agentSuggestionItems.$inferSelect },
+  newer: typeof agentSuggestionItems.$inferSelect,
+  reason: string,
+): Promise<'superseded' | 'kept'> {
+  if (isRecordUpdatePair(older.item, newer)) {
+    const narrowed = await ctx.db.transaction(async (tx) => {
+      const [current] = await tx
+        .select()
+        .from(agentSuggestionItems)
+        .where(
+          and(
+            eq(agentSuggestionItems.teamId, ctx.teamId),
+            eq(agentSuggestionItems.id, older.item.id),
+            inArray(agentSuggestionItems.status, ACTIONABLE_ITEM_STATUSES),
+          ),
+        )
+        .for('update')
+        .limit(1);
+      if (!current) return null;
+      const remaining = narrowOlderUpdate(current, newer);
+      if (!remaining) return null;
+      if (remaining.replaced.length === 0) return current;
+      const metadata = recordFromUnknown(current.metadata);
+      const [updated] = await tx
+        .update(agentSuggestionItems)
+        .set({
+          proposedPayload: remaining.payload,
+          metadata: {
+            ...metadata,
+            replaced_changes: [
+              ...new Set([
+                ...stringArrayFromUnknown(metadata.replaced_changes),
+                ...remaining.replaced,
+              ]),
+            ],
+          },
+          updatedAt: new Date(),
+        })
+        .where(eq(agentSuggestionItems.id, current.id))
+        .returning();
+      return updated ?? null;
+    });
+    if (narrowed) {
+      older.item = narrowed;
+      return 'kept';
+    }
+  }
+  return (await supersedeItem(ctx, older.item.id, newer.id, reason)) ? 'superseded' : 'kept';
 }
 
 async function mergeDuplicateSuggestionIntoSurvivor(
@@ -384,13 +449,13 @@ export async function reconcileNewSuggestionItems(
       });
       if (supersede.adjudicated) aiAdjudications += 1;
       if (supersede.supersede) {
-        const superseded = await supersedeItem(
+        const outcome = await replacePendingItem(
           ctx,
-          candidate.item.id,
-          newerItem.id,
+          candidate,
+          newerItem,
           'Replaced by newer workspace reconciliation evidence.',
         );
-        if (superseded) {
+        if (outcome === 'superseded') {
           await mergeDuplicateSuggestionIntoSurvivor(ctx, {
             duplicateSuggestion: candidate.suggestion,
             survivorSuggestion: newerSuggestion,
@@ -401,6 +466,75 @@ export async function reconcileNewSuggestionItems(
     }
   }
   await refreshBundleStatus(ctx, suggestionId);
+}
+
+const PARALLEL_ACCEPTANCE_MS = 10 * 60 * 1000;
+
+/**
+ * Bulk acceptance has no reviewer choosing between versions, so the newest wins:
+ * an older version is retired in its favour, wherever the newest currently waits.
+ */
+export async function retireOlderTaskVersion(
+  ctx: SuggestionContext,
+  itemId: string,
+): Promise<boolean> {
+  const [older] = await ctx.db
+    .select({ item: agentSuggestionItems, suggestion: agentSuggestions })
+    .from(agentSuggestionItems)
+    .innerJoin(agentSuggestions, eq(agentSuggestions.id, agentSuggestionItems.suggestionId))
+    .where(
+      and(
+        eq(agentSuggestionItems.id, itemId),
+        inArray(agentSuggestionItems.status, ACTIONABLE_ITEM_STATUSES),
+        suggestionVisibilityPredicate(ctx.teamId, ctx.userId),
+      ),
+    )
+    .limit(1);
+  if (!older || !isTaskCreateProposal(older.item)) return false;
+  const rivals = await ctx.db
+    .select({ item: agentSuggestionItems, suggestion: agentSuggestions })
+    .from(agentSuggestionItems)
+    .innerJoin(agentSuggestions, eq(agentSuggestions.id, agentSuggestionItems.suggestionId))
+    .where(
+      and(
+        eq(agentSuggestionItems.teamId, ctx.teamId),
+        or(
+          inArray(agentSuggestionItems.status, ACTIONABLE_ITEM_STATUSES),
+          // A rival accepted by a parallel batch may not have retired this one yet.
+          and(
+            eq(agentSuggestionItems.status, 'accepted'),
+            gte(agentSuggestionItems.resolvedAt, new Date(Date.now() - PARALLEL_ACCEPTANCE_MS)),
+          ),
+        ),
+        inArray(agentSuggestionItems.targetKind, ['object', 'task']),
+        eq(agentSuggestionItems.operation, 'create'),
+        gte(agentSuggestionItems.createdAt, older.item.createdAt),
+        suggestionVisibilityPredicate(ctx.teamId, ctx.userId),
+      ),
+    );
+  const [newest] = rivals
+    .filter(
+      (rival) =>
+        areTaskVersions(older.item, rival.item) &&
+        isNewerProposal(rival.item, older.item) &&
+        sameAudience(older.suggestion, rival.suggestion),
+    )
+    .sort((left, right) => (isNewerProposal(left.item, right.item) ? -1 : 1));
+  if (!newest) return false;
+  if (newest.item.status !== 'accepted' && (await staleActionableItemReason(ctx, newest.item)))
+    return false;
+  const superseded = await supersedeItem(
+    ctx,
+    older.item.id,
+    newest.item.id,
+    'Replaced by a newer version of this task.',
+  );
+  if (superseded)
+    await mergeDuplicateSuggestionIntoSurvivor(ctx, {
+      duplicateSuggestion: older.suggestion,
+      survivorSuggestion: newest.suggestion,
+    });
+  return superseded;
 }
 
 async function reconcileAcceptedItem(
@@ -451,7 +585,13 @@ async function reconcileAcceptedItem(
     );
 
   for (const candidate of candidateRows) {
+    // Only a reviewer's choice settles the other versions; automatic approval made none.
+    const otherVersion =
+      !ctx.recordMaintenanceWorker &&
+      areTaskVersions(candidate.item, item) &&
+      sameAudience(candidate.suggestion, acceptedSuggestion);
     if (
+      otherVersion ||
       shouldSupersedePendingItem({
         olderItem: candidate.item,
         olderSuggestion: candidate.suggestion,
@@ -459,13 +599,15 @@ async function reconcileAcceptedItem(
         newerSuggestion: acceptedSuggestion,
       })
     ) {
-      const superseded = await supersedeItem(
+      const outcome = await replacePendingItem(
         ctx,
-        candidate.item.id,
-        item.id,
-        'Canonical state changed through an accepted approval.',
+        candidate,
+        item,
+        otherVersion
+          ? 'Another version of this task was accepted.'
+          : 'Canonical state changed through an accepted approval.',
       );
-      if (superseded) {
+      if (outcome === 'superseded') {
         await mergeDuplicateSuggestionIntoSurvivor(ctx, {
           duplicateSuggestion: candidate.suggestion,
           survivorSuggestion: acceptedSuggestion,
@@ -557,8 +699,8 @@ export async function reconcileDuplicatePendingApprovals(
         reason: 'Replaced by duplicate pending approval cleanup.',
       };
       if (!opts.dryRun) {
-        const superseded = await supersedeItem(ctx, older.item.id, newer.item.id, pair.reason);
-        if (!superseded) continue;
+        if ((await replacePendingItem(ctx, older, newer.item, pair.reason)) !== 'superseded')
+          continue;
         await mergeDuplicateSuggestionIntoSurvivor(ctx, {
           duplicateSuggestion: older.suggestion,
           survivorSuggestion: newer.suggestion,

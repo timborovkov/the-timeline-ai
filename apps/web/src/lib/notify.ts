@@ -27,8 +27,9 @@ interface NotifyUndo<T extends ActionResult = ActionResult> {
 export interface NotifyActionOptions<T extends ActionResult = ActionResult> {
   id: string;
   loading: string;
-  success: string;
+  success: string | ((result: T) => string);
   error: string;
+  tone?: (result: T) => 'success' | 'warning';
   run: () => Promise<T>;
   undo?: NotifyUndo<T>;
 }
@@ -75,6 +76,10 @@ export async function notifyAction<T extends ActionResult>(
       toast.error(message, { id: options.id, duration: ACTION_TOAST_ERROR_MS });
       return;
     }
+    if (result && options.tone?.(result) === 'warning') {
+      toast.warning(message, { id: options.id, duration: ACTION_TOAST_ERROR_MS });
+      return;
+    }
     toast.success(message, {
       id: options.id,
       duration: undo ? Infinity : ACTION_TOAST_SUCCESS_MS,
@@ -98,9 +103,11 @@ export async function notifyAction<T extends ActionResult>(
   try {
     const result = await options.run();
     const failed = Boolean(resultError(result));
+    const success =
+      typeof options.success === 'function' ? options.success(result) : options.success;
     finish(
       failed,
-      failed ? displayActionError(resultError(result), options.error) : options.success,
+      failed ? displayActionError(resultError(result), options.error) : success,
       failed ? undefined : options.undo,
       result,
     );

@@ -2398,6 +2398,9 @@
   "packages/shared/src/suggestions/kinds/index.test.ts": {
     "group": "unit"
   },
+  "packages/shared/src/suggestions/member-match.test.ts": {
+    "group": "unit"
+  },
   "packages/shared/src/suggestions/linked-hubs.test.ts": {
     "group": "integration"
   },

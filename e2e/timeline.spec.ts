@@ -1940,15 +1940,15 @@ for (const view of ['failed', 'pending', 'work'] as const) {
         await expect(
           ownerPage.getByRole('button', { name: `Preview ${taskTitle}`, exact: true }),
         ).toBeVisible();
-        await expect(ownerPage.getByText('E2E approval retry failed')).toBeVisible();
         const review = await openApprovalReview(ownerPage, taskTitle);
+        await expect(review.getByText('E2E approval retry failed')).toBeVisible();
         await expect(review.getByRole('button', { name: 'Accept', exact: true })).toBeVisible();
         await expect(review.getByRole('button', { name: 'Reject', exact: true })).toBeVisible();
         await expect(
           ownerPage.getByRole('link', { name: `pending ${countsBefore.pending}` }),
         ).toBeVisible();
         await expect(
-          ownerPage.getByRole('link', { name: `failed ${countsBefore.failed + 1}` }),
+          ownerPage.getByRole('link', { name: `Needs you ${countsBefore.failed + 1}` }),
         ).toBeVisible();
       }
       if (view === 'pending') {
@@ -2184,7 +2184,7 @@ test('approvals page bulk accept recovers failed proposal rows', async ({ browse
     await expect(
       ownerPage
         .getByRole('region', { name: 'Notifications alt+T' })
-        .getByText('1 item(s) failed to apply'),
+        .getByText('Accepted 1 · 1 needs you'),
     ).toBeVisible();
     await expect(
       ownerPage.getByRole('button', { name: `Preview ${calendarTitle}`, exact: true }),
@@ -2195,9 +2195,11 @@ test('approvals page bulk accept recovers failed proposal rows', async ({ browse
       ownerPage.getByRole('button', { name: `Preview ${calendarTitle}`, exact: true }),
     ).toBeVisible();
     await expect(
-      ownerPage.getByText(
-        'Calendar proposal is missing a start or end time. Reject it or revise the source details before accepting.',
-      ),
+      ownerPage
+        .getByRole('button', { name: `Preview ${calendarTitle}`, exact: true })
+        .getByText(
+          'Calendar proposal is missing a start or end time. Reject it or revise the source details before accepting.',
+        ),
     ).toBeVisible();
     const failedReview = await openApprovalReview(ownerPage, calendarTitle);
     await expect(failedReview.getByRole('button', { name: 'Accept', exact: true })).toBeVisible();

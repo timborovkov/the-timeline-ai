@@ -29,6 +29,13 @@ export const metadata: Metadata = {
   description: 'Review pending agent suggestions and approvals.',
 };
 
+const STATUS_LABELS: Record<ApprovalStatusFilter, string> = {
+  pending: 'Pending',
+  failed: 'Needs you',
+  resolved: 'Resolved',
+  all: 'All',
+};
+
 const EMPTY_STATES: Record<
   ApprovalStatusFilter,
   { title: string; body: string; href?: string; action?: string }
@@ -40,8 +47,8 @@ const EMPTY_STATES: Record<
     action: 'Open timeline',
   },
   failed: {
-    title: 'No failed approvals',
-    body: 'Approvals that need a retry or rejection will appear here.',
+    title: 'Nothing needs you',
+    body: 'Proposals that need a choice before they can be accepted will appear here.',
   },
   resolved: {
     title: 'No resolved approvals',
@@ -110,13 +117,13 @@ function ApprovalFiltersToolbar({
               key={filter}
               href={`/app/approvals?${new URLSearchParams({ ...filters, status: filter }).toString()}`}
               aria-current={status === filter ? 'page' : undefined}
-              className={`inline-flex min-h-9 items-center rounded-sm px-2.5 text-xs capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong ${
+              className={`inline-flex min-h-9 items-center rounded-sm px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong ${
                 status === filter
                   ? 'bg-signal-soft text-signal'
                   : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
               }`}
             >
-              {filter}
+              {STATUS_LABELS[filter]}
               {showCounts && (filter === 'pending' || filter === 'failed')
                 ? ` ${counts[filter]}`
                 : ''}
@@ -216,7 +223,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps) {
           ...(inventoryCount !== null
             ? [
                 {
-                  label: status === 'pending' ? 'To review' : 'Needs attention',
+                  label: status === 'pending' ? 'To review' : 'Needs you',
                   value: inventoryCount,
                   mono: true,
                 },
