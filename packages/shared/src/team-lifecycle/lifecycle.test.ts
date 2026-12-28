@@ -797,7 +797,9 @@ describe('team lifecycle', () => {
       UPDATE teams SET created_at=now()-interval '40 days', disabled_periods=jsonb_build_array(jsonb_build_object('start',now()-interval '1 day','end',now()-interval '12 hours')) WHERE id='${TEAM}';
       UPDATE team_members SET created_at=now()-interval '2 days' WHERE team_id='${TEAM}';
       INSERT INTO documents (id,team_id,name,created_at) VALUES ('10000000-0000-4000-8000-000000000003','${TEAM}','Historical file',now()-interval '2 days');
-      INSERT INTO document_versions (team_id,document_id,version,object_key,byte_size,created_at) VALUES ('${TEAM}','10000000-0000-4000-8000-000000000003',1,'${TEAM}/fixture',1073741824,now()-interval '2 days');`);
+      INSERT INTO document_versions (team_id,document_id,version,object_key,byte_size,created_at) VALUES ('${TEAM}','10000000-0000-4000-8000-000000000003',1,'${TEAM}/fixture',1073741824,now()-interval '2 days');
+      INSERT INTO billing_usage_ledger (team_id,operation_id,kind,meter_id,native_units,operation_class) VALUES ('${TEAM}','storage_gb:${TEAM}:'||(current_date-3)::text,'settlement','storage_gb_month',0.01,'storage_snapshot');
+      INSERT INTO billing_member_day_ledger (team_id,user_id,day,role,plan_id) VALUES ('${TEAM}','${OWNER}',(current_date-3)::text,'owner','team');`);
     await beginTeamDeletion(db, actor, {
       teamId: TEAM,
       confirmation: 'First',
@@ -852,6 +854,26 @@ describe('team lifecycle', () => {
     ).toHaveLength(0);
     const [team] = await db.select().from(teams).where(eq(teams.id, TEAM));
     expect(team?.lifecycleWork.stage).toBe('verify');
+  });
+  it('does not bill the days before metering started when a workspace is deleted', async () => {
+    await pg.exec(`INSERT INTO team_billing_accounts (team_id,plan_id,billing_state,shadow_billing,price_override) VALUES ('${TEAM}','team','team_active',true,'{"includedActiveMembers":0}');
+      UPDATE teams SET created_at=now()-interval '20 days' WHERE id='${TEAM}';
+      UPDATE team_members SET created_at=now()-interval '20 days' WHERE team_id='${TEAM}';
+      INSERT INTO documents (id,team_id,name) VALUES ('10000000-0000-4000-8000-000000000003','${TEAM}','Historical file');
+      INSERT INTO document_versions (team_id,document_id,version,object_key,byte_size,created_at) VALUES ('${TEAM}','10000000-0000-4000-8000-000000000003',1,'${TEAM}/fixture',1073741824,now()-interval '20 days');`);
+    await beginTeamDeletion(db, actor, {
+      teamId: TEAM,
+      confirmation: 'First',
+      reason: 'Unmetered history fixture',
+    });
+    await settleTeamPreDisableDailyUsage({ db, teamId: TEAM });
+    const charged = await pg.query<{ meter_id: string; days: number }>(
+      `SELECT meter_id, count(*)::int AS days FROM billing_usage_ledger WHERE team_id='${TEAM}' GROUP BY meter_id ORDER BY meter_id::text`,
+    );
+    expect(charged.rows).toEqual([
+      { meter_id: 'member_days', days: 1 },
+      { meter_id: 'storage_gb_month', days: 1 },
+    ]);
   });
   it('requires ownership and exact confirmation before immediately disabling', async () => {
     await expect(withTeam(db, TEAM, OWNER).lifecycle.requestDeletion('Wrong')).rejects.toThrow(

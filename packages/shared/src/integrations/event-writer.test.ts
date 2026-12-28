@@ -2868,6 +2868,50 @@ describe('writeIntegrationEvents visibility', () => {
     expect(cleared?.sourceMetadata).toMatchObject({ billing_enrichment_deferred: false });
   });
 
+  it('recovers an imported event that was charged but never queued', async () => {
+    const [integration] = await db
+      .insert(integrations)
+      .values({
+        teamId: TEAM_ID,
+        connectedByUserId: USER_ID,
+        provider: 'github',
+        displayName: 'GitHub',
+        externalAccountId: 'acct-charged-unqueued',
+        visibilityDefault: 'team',
+      })
+      .returning();
+    if (!integration) throw new Error('integration insert failed');
+    vi.mocked(enqueueEmbedJob).mockRejectedValueOnce(new Error('redis down'));
+    const [eventId] = await writeIntegrationEvents({
+      db: db as never,
+      integration,
+      events: [
+        {
+          dedupKey: 'github:charged-unqueued:1',
+          provider: 'github',
+          externalObjectId: 'repo#charged-unqueued',
+          eventType: 'issue.opened',
+          occurredAt: new Date('2026-05-27T09:00:00Z'),
+          contentText: 'Charged before the queue accepted it',
+        },
+      ],
+    });
+    if (!eventId) throw new Error('event insert failed');
+    const charges = () =>
+      db.select().from(billingUsageLedger).where(eq(billingUsageLedger.teamId, TEAM_ID));
+    expect(await charges()).toHaveLength(1);
+    vi.mocked(enqueueEmbedJob).mockClear();
+
+    expect(await flushDeferredAcceptedSourceEnrichment(db as never)).toBe(1);
+    expect(enqueueEmbedJob).toHaveBeenCalledWith({
+      scope: 'raw_event',
+      teamId: TEAM_ID,
+      rawEventId: eventId,
+    });
+    expect(await charges()).toHaveLength(1);
+    expect(await flushDeferredAcceptedSourceEnrichment(db as never)).toBe(0);
+  });
+
   it('does not flush deferred inbound-email rows through accepted-source enrichment', async () => {
     await pg.exec(`
       INSERT INTO raw_events (id, team_id, source, content_text, source_metadata)

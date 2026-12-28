@@ -1195,8 +1195,8 @@ export async function applyElapsedScheduledCancellations(
         // Active state is safe to downgrade only when Polar reports the actual end.
         if (!ended) continue;
         incomingModifiedAt = subscription.modifiedAt;
-      } catch {
-        log.warn({ teamId: row.teamId }, 'Could not verify scheduled Team cancellation');
+      } catch (err) {
+        log.warn({ err, teamId: row.teamId }, 'Could not verify scheduled Team cancellation');
         continue;
       }
     }

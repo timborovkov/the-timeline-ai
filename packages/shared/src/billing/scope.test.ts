@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 
+import { settleAskAiFromOpenRouterUsd } from '#src/billing/admission.js';
 import { FREE_ALLOWANCES } from '#src/billing/catalog.js';
 import {
   daysInPeriodYm,
@@ -4109,6 +4110,48 @@ describe('billing scope', () => {
     ]);
     expect([first, second].filter((row) => row.ok)).toHaveLength(1);
     expect([first, second].some((row) => !row.ok && row.code === 'usage_limit_reached')).toBe(true);
+  });
+
+  it('does not count Ask turns that ended without an answer', async () => {
+    const scope = createBillingScope({
+      db,
+      teamId: TEAM_ID,
+      userId: USER_ID,
+      ensureMember: () => Promise.resolve('owner'),
+    });
+    await scope.getAccount();
+    await pg.exec(`
+      INSERT INTO billing_usage_reservations (
+        team_id, operation_id, meter_id, reserved_native_units, reserved_charge_cents, expires_at, state
+      )
+      SELECT '${TEAM_ID}', 'ask:web:' || g, 'ai', 1, 1, now() + interval '1 hour', 'settled'
+      FROM generate_series(1, 49) AS g;
+    `);
+    const ask = (operationId: string) =>
+      scope.reserve({
+        operationId,
+        meterId: 'ai',
+        reservedNativeUnits: 1,
+        reservedChargeCents: 1,
+      });
+    expect(await ask('ask:web:no-cost')).toMatchObject({ ok: true });
+    await scope.release('ask:web:no-cost');
+    expect(await ask('ask:web:failed-late')).toMatchObject({ ok: true });
+    await settleAskAiFromOpenRouterUsd(scope, {
+      operationId: 'ask:web:failed-late',
+      openRouterUsd: 0.001,
+      deliverySurface: 'web',
+      stage: 'agent.turn',
+      answerUndelivered: true,
+    });
+    expect(await ask('ask:web:answered')).toMatchObject({ ok: true });
+    await settleAskAiFromOpenRouterUsd(scope, {
+      operationId: 'ask:web:answered',
+      openRouterUsd: 0.001,
+      deliverySurface: 'web',
+      stage: 'agent.turn',
+    });
+    expect(await ask('ask:web:over')).toMatchObject({ ok: false, code: 'usage_limit_reached' });
   });
 
   it('treats existing shadow rows as live charging once BILLING_CHARGES_ENABLED is on', async () => {

@@ -374,6 +374,16 @@ function settlementInDiscountWindow(
   );
 }
 
+/** Whether the included discount period can open or roll, for a check that needs no lock. */
+export function includedDiscountMayRoll(
+  account: typeof teamBillingAccounts.$inferSelect,
+  now: Date,
+): boolean {
+  // Seat grants renew only after Polar confirms the next period and quantity.
+  if (account.planId === 'team' && account.teamSeatTerms) return false;
+  return !account.periodEndsAt || account.periodEndsAt <= now;
+}
+
 /**
  * Refill the included-usage discount when the stored renewal window has
  * closed. A missing window is left alone unless the caller is the janitor,
@@ -386,13 +396,9 @@ export async function rollIncludedDiscountIfElapsed(
   now: Date,
   options?: { openMissingBounds?: boolean },
 ): Promise<{ account: typeof teamBillingAccounts.$inferSelect; rolled: boolean }> {
-  // Seat grants renew only after Polar confirms the next period and quantity.
-  if (account.planId === 'team' && account.teamSeatTerms) return { account, rolled: false };
+  if (!includedDiscountMayRoll(account, now)) return { account, rolled: false };
   const hasBounds = Boolean(account.periodStartedAt && account.periodEndsAt);
   if (!hasBounds && options?.openMissingBounds !== true) {
-    return { account, rolled: false };
-  }
-  if (account.periodEndsAt && account.periodEndsAt > now) {
     return { account, rolled: false };
   }
   const next = nextIncludedDiscountPeriod({
