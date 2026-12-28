@@ -916,6 +916,40 @@ describe('calendar scope', () => {
     expect(starts).not.toContain('2026-07-02T16:00:00.000Z');
   });
 
+  it('clears a location for one event and for a split series', async () => {
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const parent = await scope.calendar.createCalendarEvent({
+      title: 'Daily call',
+      location: 'Old office',
+      startAt: new Date('2026-07-01T16:00:00Z'),
+      endAt: new Date('2026-07-01T16:30:00Z'),
+      timezone: 'UTC',
+      visibility: 'team',
+      rrule: 'FREQ=DAILY;COUNT=4',
+    });
+    const rows = await scope.calendar.listCalendarEvents({
+      from: new Date('2026-07-01T00:00:00Z'),
+      to: new Date('2026-07-08T00:00:00Z'),
+      limit: 20,
+    });
+    const single = rows.find((row) => row.originalStartAt?.getUTCDate() === 2);
+    const splitFrom = rows.find((row) => row.originalStartAt?.getUTCDate() === 3);
+
+    await scope.calendar.updateCalendarEvent(single?.id ?? '', { location: null });
+    const split = await scope.calendar.updateCalendarEvent(splitFrom?.id ?? '', {
+      location: null,
+      recurrenceEditMode: 'this_and_future',
+    });
+
+    expect(split?.id).not.toBe(parent.id);
+    expect(split?.location).toBeNull();
+    const [raw] = await db
+      .select()
+      .from(rawEvents)
+      .where(eq(rawEvents.id, single?.startAtRawEventId ?? ''));
+    expect(raw?.contentText).not.toContain('Old office');
+  });
+
   it('splits this-and-future recurring edits into a new parent series', async () => {
     const scope = withTeam(db as never, TEAM_ID, USER_ID);
     const parent = await scope.calendar.createCalendarEvent({
@@ -972,6 +1006,35 @@ describe('calendar scope', () => {
         deleted: true,
       });
     }
+  });
+
+  it('does not bring the old occurrence back beside a series split west of UTC', async () => {
+    const scope = withTeam(db as never, TEAM_ID, USER_ID);
+    const parent = await scope.calendar.createCalendarEvent({
+      title: 'Daily call',
+      startAt: new Date('2026-07-01T15:00:00Z'),
+      endAt: new Date('2026-07-01T15:30:00Z'),
+      timezone: 'America/New_York',
+      visibility: 'team',
+      rrule: 'FREQ=DAILY',
+    });
+    const window = { from: new Date('2026-07-01T00:00:00Z'), to: new Date('2026-07-06T00:00:00Z') };
+    await scope.calendar.materializeRecurringEvent(parent.id, window);
+    const occurrence = (await scope.calendar.listCalendarEvents(window)).find(
+      (row) => row.originalStartAt?.toISOString() === '2026-07-03T15:00:00.000Z',
+    );
+    await scope.calendar.updateCalendarEvent(occurrence?.id ?? '', {
+      startAt: new Date('2026-07-03T18:00:00Z'),
+      endAt: new Date('2026-07-03T18:30:00Z'),
+      recurrenceEditMode: 'this_and_future',
+    });
+
+    await scope.calendar.materializeRecurringEvent(parent.id, window);
+
+    const active = await scope.calendar.listCalendarEvents(window);
+    expect(
+      active.map((row) => row.startAt.toISOString()).filter((start) => start < '2026-07-04'),
+    ).toEqual(['2026-07-01T15:00:00.000Z', '2026-07-02T15:00:00.000Z', '2026-07-03T18:00:00.000Z']);
   });
 
   it('requires parent write access before splitting this-and-future from an occurrence', async () => {

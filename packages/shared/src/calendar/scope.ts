@@ -209,6 +209,7 @@ export interface CalendarEventUpdateResult extends CalendarEventWithRedaction {
 }
 
 export interface ListCalendarEventsInput {
+  ids?: string[];
   from?: Date;
   to?: Date;
   /** Apply date-only bounds to the displayed dates of all-day events. */
@@ -217,7 +218,7 @@ export interface ListCalendarEventsInput {
   includeDeleted?: boolean;
 }
 
-export interface ListCalendarEventPageInput extends ListCalendarEventsInput {
+export interface ListCalendarEventPageInput extends Omit<ListCalendarEventsInput, 'ids'> {
   offset?: number;
   order?: 'asc' | 'desc';
   search?: string;
@@ -923,6 +924,7 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
       if (!opts.includeDeleted) {
         conditions.push(isNull(calendarEvents.deletedAt));
       }
+      if (opts.ids) conditions.push(inArray(calendarEvents.id, opts.ids));
       if (opts.from) {
         const timedOverlap = gt(calendarEvents.endAt, opts.from);
         conditions.push(
@@ -989,17 +991,21 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
       }
 
       const where = and(...conditions);
-      const totalRows = await db
-        .select({ total: sql<number>`count(*)::int` })
-        .from(calendarEvents)
-        .where(where);
-      const rows = await db
-        .select()
-        .from(calendarEvents)
-        .where(where)
-        .orderBy(opts.order === 'desc' ? desc(calendarEvents.startAt) : asc(calendarEvents.startAt))
-        .limit(opts.limit ?? 50)
-        .offset(opts.offset ?? 0);
+      const [totalRows, rows] = await Promise.all([
+        db
+          .select({ total: sql<number>`count(*)::int` })
+          .from(calendarEvents)
+          .where(where),
+        db
+          .select()
+          .from(calendarEvents)
+          .where(where)
+          .orderBy(
+            opts.order === 'desc' ? desc(calendarEvents.startAt) : asc(calendarEvents.startAt),
+          )
+          .limit(opts.limit ?? 50)
+          .offset(opts.offset ?? 0),
+      ]);
 
       return {
         events: (rows as CalendarEventRow[]).map(redactIfNeeded),
@@ -1108,12 +1114,13 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
               teamId,
               createdByUserId: current.createdByUserId,
               title: patch.title ?? current.title,
-              description: patch.description ?? current.description,
+              description:
+                patch.description === undefined ? current.description : patch.description,
               startAt: newStart,
               endAt: newEnd,
               timezone: newTimezone,
               allDay: patch.allDay ?? current.allDay,
-              location: patch.location ?? current.location,
+              location: patch.location === undefined ? current.location : patch.location,
               showAs: patch.showAs ?? showAsOrDefault(current.showAs),
               visibility: patch.visibility ?? current.visibility,
               visibilityUserIds: patch.visibilityUserIds ?? current.visibilityUserIds,
@@ -1330,11 +1337,12 @@ export function createCalendarScope(deps: CalendarScopeDeps) {
         const calendarPayloadInput = {
           calendarEventId: targetId,
           title: newTitle,
-          description: effectivePatch.description ?? row.description,
+          description:
+            effectivePatch.description === undefined ? row.description : effectivePatch.description,
           startAt: effectiveStart,
           endAt: effectiveEnd,
           timezone: effectivePatch.timezone ?? row.timezone,
-          location: effectivePatch.location ?? row.location,
+          location: effectivePatch.location === undefined ? row.location : effectivePatch.location,
         };
         const timelineFields: (keyof UpdateCalendarEventInput)[] = [
           'title',

@@ -478,6 +478,7 @@ a soft-delete flag alone is not a complete deletion claim.
 | Data/system | Current known handling | Publicly safe statement |
 | --- | --- | --- |
 | Timeline account and workspace records | Stored in active systems until user/team action, contract need, or legal obligation; no complete hosted schedule is yet evidenced | Do not promise a deletion SLA |
+| AI results kept for billing replay | A paid result is stored with its billing reservation so a job retry does not pay twice. Maintenance removes it about a day after settlement; the usage record stays. | Do not promise immediate removal |
 | PostgreSQL backups and Railway volumes | Configuration is deployment-specific and unverified | Say backup retention is being documented, not that deletion is immediate |
 | Qdrant vectors | Derived points are team-scoped and many deletion paths remove them; full propagation test remains open | Do not claim every vector is deleted immediately |
 | RustFS files and exports | Active objects have application deletion helpers and signed access; backup/version deletion is not yet end-to-end verified | Distinguish active object deletion from backup expiry |
@@ -501,8 +502,11 @@ meeting-provider data, and other subprocessors. Preserve only records required b
 law, security, fraud prevention, or contract, and record the purpose and expiry.
 
 Team exports must preserve the requesting user's visibility and use short-lived
-download access. Export generation and signed-file counts are auditable; export
-archives require expiry and cleanup.
+download access. Export generation and signed-file counts are auditable. The
+worker janitor deletes an archive once its export expires, keeping the key on the
+row until storage confirms. Archives of disabled or deleted workspaces are left
+to workspace deletion, and copies kept by bucket versioning or backups are not
+covered.
 
 The [manual support deletion runbook](./setup/manual-support-deletion.md) defines
 intake, authority checks, inventory, coordinated source shutdown, case-specific

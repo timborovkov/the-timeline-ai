@@ -38,7 +38,8 @@ export interface CalendarOverlayState {
 export type CalendarOverlayAction =
   | { type: 'upsert'; event: CalendarEvent }
   | { type: 'replace-id'; previousId: string; event: CalendarEvent }
-  | { type: 'remove'; id: string }
+  | { type: 'remove'; ids: string[] }
+  | { type: 'undo-remove'; ids: string[] }
   | { type: 'restore'; event: CalendarEvent }
   | { type: 'discard'; id: string }
   | {
@@ -70,13 +71,11 @@ export function calendarOverlayReducer(
     };
   }
   if (action.type === 'remove') {
-    const { [action.id]: _discarded, ...rest } = state.upserts;
-    return {
-      upserts: rest,
-      removedIds: state.removedIds.includes(action.id)
-        ? state.removedIds
-        : [...state.removedIds, action.id],
-    };
+    return { ...state, removedIds: Array.from(new Set([...state.removedIds, ...action.ids])) };
+  }
+  if (action.type === 'undo-remove') {
+    const restored = new Set(action.ids);
+    return { ...state, removedIds: state.removedIds.filter((id) => !restored.has(id)) };
   }
   if (action.type === 'restore') {
     return {

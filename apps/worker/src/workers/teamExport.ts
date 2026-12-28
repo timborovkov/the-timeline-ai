@@ -13,11 +13,12 @@ import {
   getS3Client,
   getS3PresignClient,
   getSignedGetObjectUrl,
-  putObject,
+  putObjectStream,
   queue,
 } from '@timeline/shared';
+import { activeWorkspaceCondition } from '@timeline/shared/platform-admin/runtime';
 import type { Worker } from 'bullmq';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, lt } from 'drizzle-orm';
 
 import { startQueueWorker } from '#src/job-runner.js';
 
@@ -33,7 +34,7 @@ export interface TeamExportWorkerIO {
   putArchive: (input: {
     bucket: string;
     key: string;
-    body: Buffer;
+    body: AsyncIterable<Uint8Array>;
     contentType: string;
   }) => Promise<void>;
   deleteArchive: (input: { bucket: string; key: string }) => Promise<void>;
@@ -45,7 +46,7 @@ function defaultTeamExportIO(): TeamExportWorkerIO {
   return {
     buildArchive: buildTeamExportArchive,
     async putArchive(input) {
-      await putObject(getS3Client(), input);
+      await putObjectStream(getS3Client(), input);
     },
     async deleteArchive(input) {
       await deleteObject(getS3Client(), input.bucket, input.key);
@@ -86,6 +87,7 @@ export async function processTeamExportJob(
   const objectKey = buildTeamExportObjectKey(data.teamId, data.teamExportId);
   let shouldDeleteArchive = false;
   try {
+    shouldDeleteArchive = true;
     const built = await io.buildArchive({
       db: deps.db,
       teamExportId: data.teamExportId,
@@ -97,14 +99,15 @@ export async function processTeamExportJob(
         documents: buckets.documents,
       },
       signFileUrl: io.signFileUrl,
+      async writeArchive(body) {
+        await io.putArchive({
+          bucket: buckets.exports,
+          key: objectKey,
+          body,
+          contentType: 'application/zip',
+        });
+      },
     });
-    await io.putArchive({
-      bucket: buckets.exports,
-      key: objectKey,
-      body: built.archive,
-      contentType: 'application/zip',
-    });
-    shouldDeleteArchive = true;
 
     const completedAt = new Date();
     const expiresAt = new Date(built.manifest.expires_at);
@@ -165,6 +168,65 @@ export async function processTeamExportJob(
       .where(eq(teamExports.id, data.teamExportId));
     throw err;
   }
+}
+
+const EXPIRED_EXPORTS_PER_SWEEP = 500;
+
+/**
+ * Deletes the archive of each expired export, and nothing else: a row must be
+ * past its expiry and hold exactly the key this worker gave that export. The key
+ * stays on the row until storage confirms, so a failed delete is retried.
+ */
+export async function deleteExpiredTeamExportArchives(
+  deps: TeamExportWorkerDeps,
+  now = new Date(),
+): Promise<number> {
+  const io = deps.io ?? defaultTeamExportIO();
+  const expired = and(
+    inArray(teamExports.status, ['ready', 'expired']),
+    lt(teamExports.expiresAt, now),
+    isNotNull(teamExports.objectKey),
+    activeWorkspaceCondition(teamExports.teamId),
+  );
+  const rows = await deps.db
+    .select({
+      id: teamExports.id,
+      teamId: teamExports.teamId,
+      objectKey: teamExports.objectKey,
+    })
+    .from(teamExports)
+    .where(expired)
+    .orderBy(asc(teamExports.expiresAt))
+    .limit(EXPIRED_EXPORTS_PER_SWEEP);
+
+  let deleted = 0;
+  let failed = 0;
+  for (const row of rows) {
+    const key = buildTeamExportObjectKey(row.teamId, row.id);
+    if (row.objectKey !== key) {
+      log.error({ teamExportId: row.id }, 'expired team export holds an unexpected key; skipped');
+      continue;
+    }
+    try {
+      // Close downloads before the object goes away.
+      await deps.db
+        .update(teamExports)
+        .set({ status: 'expired' })
+        .where(and(eq(teamExports.id, row.id), expired));
+      await io.deleteArchive({ bucket: io.getBuckets().exports, key });
+      await deps.db
+        .update(teamExports)
+        .set({ objectKey: null })
+        .where(and(eq(teamExports.id, row.id), eq(teamExports.status, 'expired')));
+      deleted += 1;
+    } catch (err) {
+      failed += 1;
+      log.error({ err, teamExportId: row.id }, 'failed to delete expired team export archive');
+    }
+  }
+  if (failed > 0)
+    throw new Error(`${String(failed)} expired team export archives could not be deleted`);
+  return deleted;
 }
 
 export function startTeamExportWorker(deps: TeamExportWorkerDeps): Worker<queue.TeamExportJobData> {
