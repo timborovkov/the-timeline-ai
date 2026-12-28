@@ -41,6 +41,7 @@ import { buildDocumentObjectKey, sanitiseFilename } from '#src/documents/object-
 import { documentPresentation } from '#src/documents/presentation.js';
 import { documentVisibleToUser } from '#src/documents/visibility.js';
 import { UUID_RE } from '#src/identifiers.js';
+import { keysetBefore } from '#src/keyset.js';
 import { childLogger } from '#src/logger.js';
 import { decodeCursor, pageWindow } from '#src/pagination.js';
 import { operatorContext, recordScopedReadAudit } from '#src/platform-admin/runtime.js';
@@ -556,14 +557,7 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
     const conditions = documentListConditions(args);
     const cursor = decodeCursor(args.cursor);
     if (args.cursor && !cursor) throw new Error('Invalid cursor');
-    if (cursor) {
-      const cursorDate = new Date(cursor.at);
-      const cursorCondition = or(
-        lt(documents.updatedAt, cursorDate),
-        and(eq(documents.updatedAt, cursorDate), lt(documents.id, cursor.id)),
-      );
-      if (cursorCondition) conditions.push(cursorCondition);
-    }
+    if (cursor) conditions.push(keysetBefore(cursor, documents.updatedAt, documents.id));
     const rows = await db
       .select()
       .from(documents)
@@ -721,14 +715,7 @@ export function createDocumentScope(deps: DocumentScopeDeps) {
 
     const cursor = decodeCursor(args.cursor);
     if (args.cursor && !cursor) throw new Error('Invalid cursor');
-    if (cursor) {
-      const cursorDate = new Date(cursor.at);
-      const cursorCondition = or(
-        lt(documents.updatedAt, cursorDate),
-        and(eq(documents.updatedAt, cursorDate), lt(documents.id, cursor.id)),
-      );
-      if (cursorCondition) conditions.push(cursorCondition);
-    }
+    if (cursor) conditions.push(keysetBefore(cursor, documents.updatedAt, documents.id));
     const rows = await db
       .select({
         document: documents,

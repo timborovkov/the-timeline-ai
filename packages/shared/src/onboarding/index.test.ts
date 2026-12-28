@@ -98,6 +98,7 @@ describe('onboarding checklist scope', () => {
       VALUES ('${TEAM_ID}', 'mcp', 'Legacy connector');
     `);
 
+    await expect(scope().isEmailForwarded()).resolves.toBe(true);
     const state = await scope().getChecklistState();
 
     expect(completedKeys(state)).toEqual([

@@ -22,7 +22,9 @@ export function decodeCursor(input: string | undefined | null): TimeIdCursor | n
     if (rank !== undefined && rank !== 0 && rank !== 1) return null;
     const d = new Date(at);
     if (Number.isNaN(d.getTime()) || !UUID_RE.test(id)) return null;
-    return { at: d.toISOString(), id, ...(rank !== undefined ? { rank } : {}) };
+    // Postgres stores microseconds; a Date round trip would drop them.
+    const exact = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{4,6}Z$/.test(at);
+    return { at: exact ? at : d.toISOString(), id, ...(rank !== undefined ? { rank } : {}) };
   } catch {
     return null;
   }

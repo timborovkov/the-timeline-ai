@@ -39,13 +39,13 @@ import {
   rawEventVisibilityPredicate,
   suggestionVisibilityPredicate,
 } from '#src/suggestions/predicates.js';
-import { recoverInterruptedTaskCreateAcceptances } from '#src/suggestions/resolution.js';
 import type {
   ApprovalItemCounts,
   SuggestionBundle,
   SuggestionEvidence,
   SuggestionEvidenceChange,
   SuggestionListStatus,
+  TargetKind,
 } from '#src/suggestions/types.js';
 import { agentCaptureFromEvent, agentCaptureText } from '#src/timeline/agent-capture.js';
 import {
@@ -240,7 +240,6 @@ export async function loadBundle(
   id: string,
 ): Promise<SuggestionBundle | null> {
   await ctx.ensureMember();
-  await recoverInterruptedTaskCreateAcceptances(ctx);
   const rows = await ctx.db
     .select()
     .from(agentSuggestions)
@@ -417,10 +416,12 @@ export async function listSuggestions(
     itemIds?: string[];
     projectId?: string | undefined;
     decisionOnly?: boolean | undefined;
+    /** Only bundles with a pending item of one of these kinds. */
+    targetKinds?: TargetKind[];
+    bundleKind?: string;
   } = {},
 ): Promise<SuggestionBundle[]> {
   await ctx.ensureMember();
-  await recoverInterruptedTaskCreateAcceptances(ctx);
   const status = opts.status ?? 'pending';
   const conditions = [suggestionVisibilityPredicate(ctx.teamId, ctx.userId)];
   if (opts.itemIds) conditions.push(captureItemsPredicate(ctx, opts.itemIds));
@@ -484,6 +485,8 @@ export async function listSuggestions(
       ),
     );
   }
+  if (opts.bundleKind)
+    conditions.push(sql`${agentSuggestions.metadata} ->> 'kind' = ${opts.bundleKind}`);
   if (opts.boardId)
     conditions.push(
       exists(
@@ -503,7 +506,7 @@ export async function listSuggestions(
   if (status === 'pending') {
     conditions.push(
       inArray(agentSuggestions.status, ['pending', 'partially_resolved']),
-      pendingItemExistsPredicate(),
+      pendingItemExistsPredicate(opts.targetKinds),
     );
   } else if (status === 'resolved') {
     conditions.push(
@@ -556,8 +559,11 @@ export async function listSuggestions(
   }));
 }
 
-export async function listPendingSuggestions(ctx: SuggestionContext): Promise<SuggestionBundle[]> {
-  return listSuggestions(ctx, { status: 'pending' });
+export async function listPendingSuggestions(
+  ctx: SuggestionContext,
+  opts: { targetKinds?: TargetKind[]; bundleKind?: string } = {},
+): Promise<SuggestionBundle[]> {
+  return listSuggestions(ctx, { ...opts, status: 'pending' });
 }
 
 export async function listPendingSuggestionsForObject(
@@ -565,7 +571,6 @@ export async function listPendingSuggestionsForObject(
   objectId: string,
 ): Promise<SuggestionBundle[]> {
   await ctx.ensureMember();
-  await recoverInterruptedTaskCreateAcceptances(ctx);
   const trimmed = objectId.trim();
   if (!trimmed) return [];
   const rows = await ctx.db
@@ -620,7 +625,6 @@ export async function getApprovalItemCounts(
   opts: { itemIds?: string[] } = {},
 ): Promise<ApprovalItemCounts> {
   await ctx.ensureMember();
-  await recoverInterruptedTaskCreateAcceptances(ctx);
   const countEvidence = alias(agentSuggestionEvidence, 'approval_count_evidence');
   const countEvent = alias(rawEvents, 'approval_count_event');
   const hasPackEvidence = exists(

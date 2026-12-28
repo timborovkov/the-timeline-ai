@@ -490,6 +490,12 @@
       "import": "./dist/passwords.js",
       "types": "./dist/passwords.d.ts"
     },
+    "./postgres-errors": {
+      "types": "./src/postgres-errors.ts",
+      "development": "./src/postgres-errors.ts",
+      "import": "./dist/postgres-errors.js",
+      "default": "./dist/postgres-errors.js"
+    },
     "./pagination": {
       "types": "./src/pagination.ts",
       "development": "./src/pagination.ts",

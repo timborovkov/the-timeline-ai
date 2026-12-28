@@ -2,6 +2,7 @@ import type { agentSuggestionItems } from '@timeline/db';
 import { z } from 'zod';
 
 import { isObjectNotFoundError } from '#src/mutation-errors.js';
+import { postgresError } from '#src/postgres-errors.js';
 
 const EXPECTED_SUGGESTION_APPLY_FAILURE_CODE = 'TIMELINE_EXPECTED_SUGGESTION_APPLY_FAILURE';
 const PROPOSAL_REVISION_CONFLICT_CODE = 'TIMELINE_PROPOSAL_REVISION_CONFLICT';
@@ -10,15 +11,10 @@ const PROPOSAL_REVISION_CONFLICT_MESSAGE =
 const ENTITY_CANONICAL_NAME_UNIQUE_CONSTRAINT = 'entities_team_type_canonical_name_unq';
 
 export function isCanonicalObjectNameConflict(error: unknown): boolean {
-  let current = error;
-  for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth += 1) {
-    const record = current as { code?: unknown; constraint?: unknown; cause?: unknown };
-    if (record.code === '23505' && record.constraint === 'entities_team_type_canonical_name_unq') {
-      return true;
-    }
-    current = record.cause;
-  }
-  return false;
+  const failure = postgresError(error);
+  return (
+    failure?.code === '23505' && failure.constraint === ENTITY_CANONICAL_NAME_UNIQUE_CONSTRAINT
+  );
 }
 
 export class ExpectedSuggestionApplyFailure extends Error {
@@ -59,38 +55,9 @@ export class TransactionalSuggestionApplyFailure extends Error {
   }
 }
 
-function errorCode(err: unknown): unknown {
-  return err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
-}
-
-function errorConstraint(err: unknown): unknown {
-  return err && typeof err === 'object' ? (err as { constraint?: unknown }).constraint : undefined;
-}
-
-function errorCause(err: unknown): unknown {
-  return err && typeof err === 'object' ? (err as { cause?: unknown }).cause : undefined;
-}
-
-function errorMessageIncludes(err: unknown, value: string): boolean {
-  return err instanceof Error && err.message.includes(value);
-}
-
-function isEntityCanonicalNameDuplicate(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  if (
-    errorCode(err) === '23505' &&
-    (errorConstraint(err) === ENTITY_CANONICAL_NAME_UNIQUE_CONSTRAINT ||
-      errorMessageIncludes(err, ENTITY_CANONICAL_NAME_UNIQUE_CONSTRAINT))
-  ) {
-    return true;
-  }
-  const cause = errorCause(err);
-  return cause ? isEntityCanonicalNameDuplicate(cause) : false;
-}
-
 export function isExpectedApplyFailure(err: unknown): boolean {
   return (
-    err instanceof z.ZodError || isEntityCanonicalNameDuplicate(err) || isObjectNotFoundError(err)
+    err instanceof z.ZodError || isCanonicalObjectNameConflict(err) || isObjectNotFoundError(err)
   );
 }
 
@@ -98,7 +65,7 @@ export function suggestionApplyFailureReason(err: unknown): string {
   if (isObjectNotFoundError(err)) {
     return 'The target workspace object no longer exists. Reject this proposal or recreate it against a current object.';
   }
-  if (isEntityCanonicalNameDuplicate(err)) {
+  if (isCanonicalObjectNameConflict(err)) {
     return 'A workspace object with this name already exists. Reject this proposal or update the existing object instead.';
   }
   if (err instanceof z.ZodError) {

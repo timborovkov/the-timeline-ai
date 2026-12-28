@@ -620,7 +620,6 @@ export async function undoTaskCategoryChange(
     const [targetChange] = await tx
       .select({
         id: objectChanges.id,
-        changedAt: objectChanges.changedAt,
         previousValue: objectChanges.previousValue,
         newValue: objectChanges.newValue,
       })
@@ -648,7 +647,8 @@ export async function undoTaskCategoryChange(
               eq(objectChanges.entityId, taskId),
               eq(objectChanges.field, 'taskCategory'),
               eq(objectChanges.status, 'applied'),
-              sql`${objectChanges.changedAt} > ${targetChange.changedAt}`,
+              // Compared in SQL: a JS Date drops microseconds and makes the change later than itself.
+              sql`${objectChanges.changedAt} > (SELECT target.changed_at FROM object_changes AS target WHERE target.id = ${changeId}::uuid)`,
             ),
           )
           .limit(1)

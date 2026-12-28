@@ -7,25 +7,19 @@
  * scope. That's the chokepoint that keeps a typo in a caller from leaking
  * across teams.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import {
-  type Db,
   agentSuggestionEvidence,
   agentSuggestionItems,
   agentSuggestions,
   artifactClusters,
   artifactEvidenceAssociations,
-  boardImportLinks,
-  boardImportRules,
   boardLanes,
-  boardItemChanges,
   boardItems,
   boards,
   calendarEventEntities,
   calendarEvents,
-  chatMessages,
-  chatSessions,
   documentChunks,
   documentVersions,
   documents,
@@ -43,16 +37,14 @@ import {
   objectSummaries,
   objectViews,
   rawEvents,
-  relationshipKind,
   reconciliationEvidence,
   reconciliationOutputs,
   reconciliationRuns,
   taskCategoryAssignments,
-  userPins,
   users,
+  type Db,
 } from '@timeline/db';
 import {
-  type SQL,
   and,
   asc,
   desc,
@@ -68,6 +60,7 @@ import {
   notInArray,
   or,
   sql,
+  type SQL,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
@@ -79,28 +72,33 @@ import {
   notifyBoardItemDueDate,
   syncBoardItemDueDateCalendarEvent,
   syncObjectDueDateCalendarEvent,
-  tombstoneObjectDueDateCalendarEventsForEntities,
   type DueDateCalendarSyncResult,
 } from '#src/calendar/due-dates.js';
-import {
-  type ChatContextRef,
-  chatContextTrailEqual,
-  mergeChatContextTrail,
-  parseChatContextTrail,
-  pinnedObjectIdFromContext,
-} from '#src/chat-context.js';
-import { resetSurfaceSessionByIdInTransaction } from '#src/conversation-surfaces/scope.js';
-import { uniqueChatTitle } from '#src/conversation-surfaces/titles.js';
-import { reconcileLinkArtifactsForRawEvent } from '#src/conversational/link-artifacts.js';
+import type { ChatContextRef } from '#src/chat-context.js';
 import { dueDateRangeConditions } from '#src/due-date-filter.js';
 import { importedWorkEvents, relatedWorkReferences } from '#src/evidence-pack/work-references.js';
 import { UUID_RE } from '#src/identifiers.js';
-import { lockBoardImports, taskStatusSources } from '#src/integrations/import-sources.js';
-import { remapIntegrationSelectionObjectLinks } from '#src/integrations/selection-links.js';
+import { taskStatusSources } from '#src/integrations/import-sources.js';
+import { cursorCondition } from '#src/keyset.js';
 import { TIMELINE_MODELS } from '#src/llm/models.js';
 import { childLogger } from '#src/logger.js';
 import { meetingVisibleToUser } from '#src/meetings/visibility.js';
 import { ObjectNotFoundError, StaleWorkspaceStateError } from '#src/mutation-errors.js';
+import {
+  hasCompletedChatAnswer,
+  listChatSessions,
+  createChatSession,
+  chatSessionExists,
+  chatSessionTitleStatus,
+  getChatSession,
+  appendChatMessages,
+  setChatSessionTitle,
+  setUniqueChatSessionTitle,
+  linkChatSessionToObject,
+  mergeChatSessionContextTrail,
+  archiveChatSession,
+  type AppendChatMessageInput,
+} from '#src/objects/chat-sessions.js';
 import { createChatTurnScope } from '#src/objects/chat-turns.js';
 import {
   normalizeIdentityFacet,
@@ -115,9 +113,21 @@ import {
   persistObjectNoteMentions,
   pingObjectDiscussionAgent,
 } from '#src/objects/mention-fanout.js';
+import { getMergedObjectTarget, getObjectMergePreview, mergeObjects } from '#src/objects/merge.js';
 import { mergeObjectMetadata } from '#src/objects/metadata-schemas.js';
+import {
+  listNotifications,
+  notificationCount,
+  unreadNotificationCount,
+  markNotificationRead,
+  markAllNotificationsRead,
+} from '#src/objects/notifications.js';
 import { recordFromUnknown, stringArrayFromUnknown, toObjectRow } from '#src/objects/row.js';
 import { suggestedProjectIsUnusedCondition } from '#src/objects/suggested-projects.js';
+import {
+  relevantSuggestionEvidenceRows,
+  sourceRefRawEventIdsBySuggestionItem,
+} from '#src/objects/suggestion-evidence.js';
 import {
   enqueueObjectSummaryRefresh,
   fireAndForgetObjectSummaryRefresh,
@@ -129,6 +139,11 @@ import {
 import { summarySourcesAreCurrent } from '#src/objects/summary-visibility.js';
 import {
   OBJECT_TYPES as CLIENT_OBJECT_TYPES,
+  CLOSED_OBJECT_STATUSES,
+  MAINTAINED_TASK_FIELDS,
+  TASK_PRIMARY_PROJECT_LOOKUP_LIMIT,
+  maintainedRecordFields,
+  objectActivityRank,
   type ObjectCountFilter,
   type ObjectListFilter,
   type ObjectRow,
@@ -136,19 +151,27 @@ import {
   type ObjectType,
   type PersonPrimaryCompanyRow,
   type TaskPrimaryProjectRow,
-} from '#src/objects/types.js';
-import {
-  CLOSED_OBJECT_STATUSES,
-  MAINTAINED_TASK_FIELDS,
-  TASK_PRIMARY_PROJECT_LOOKUP_LIMIT,
-  maintainedRecordFields,
-  objectActivityRank,
   type MaintainedRecordField,
   type MaintainedTaskField,
+  type UpdateActor,
+  type ObjectDetail as ObjectDetailContract,
 } from '#src/objects/types.js';
-import type { UpdateActor, ObjectDetail as ObjectDetailContract } from '#src/objects/types.js';
-import { decodeCursor, pageWindow } from '#src/pagination.js';
-import { deleteSourcePoints } from '#src/qdrant/source-points.js';
+import {
+  embedLog,
+  OBJECT_DIRECT_WRITE_RUN_VERSION,
+  OBJECT_DIRECT_WRITE_PLANNER_VERSION,
+  systemDirectWriteSourceMetadata,
+  reconcileObjectAuditLinks,
+  fireAndForgetEmbed,
+  runOrDeferPostCommit,
+  normalizeSystemRawEventEvidence,
+  emitObjectDirectWriteOutput,
+  canonicalRelationshipEndpoints,
+  type RelationshipKind,
+  type DbTx,
+  type DbOrTx,
+} from '#src/objects/write-support.js';
+import { decodeCursor, encodeCursor, pageWindow } from '#src/pagination.js';
 import * as embedQueue from '#src/queue/queues.js';
 import { AUTHORITY_POLICY_VERSION } from '#src/reconciliation/authority.js';
 import { buildOutputDedupeKey, reconciliationDedupeKey } from '#src/reconciliation/core.js';
@@ -156,7 +179,6 @@ import {
   buildDirectWriteSourceContext as buildObjectDirectWriteSourceContext,
   directWriteSourceEnvelope,
 } from '#src/reconciliation/direct-write-source.js';
-import { normalizeRawEventsToEvidenceBestEffort } from '#src/reconciliation/normalization.js';
 import {
   escapeLike,
   likeMentionCondition,
@@ -164,6 +186,7 @@ import {
   textMentionsAnyValue,
 } from '#src/sql-like.js';
 import { stableStringify } from '#src/stable-stringify.js';
+import { reconciliationOutputVisibilityPredicate } from '#src/suggestions/predicates.js';
 import {
   readTaskCategoryFilterRefreshState,
   type TaskCategoryFilterRefreshState,
@@ -193,8 +216,8 @@ import {
   TASK_CATEGORY_TAXONOMY_VERSION,
   taskCategorySchema,
   type TaskCategory,
+  type TaskCategoryFilterKey,
 } from '#src/task-categories/types.js';
-import type { TaskCategoryFilterKey } from '#src/task-categories/types.js';
 import type { TeamScopeCore } from '#src/team-scope-core.js';
 import { displaySourceSql } from '#src/timeline/agent-capture-sql.js';
 import { readableAgentContent } from '#src/timeline/agent-capture.js';
@@ -253,17 +276,42 @@ export {
   slugifyMetadataLabel,
   typedMetadataKeysFor,
 } from '#src/objects/metadata-schemas.js';
+export {
+  type ChatSessionRow,
+  type ChatMessageRow,
+  hasCompletedChatAnswer,
+  listChatSessions,
+  createChatSession,
+  chatSessionExists,
+  chatSessionTitleStatus,
+  getChatSession,
+  type AppendChatMessageInput,
+  appendChatMessages,
+  setChatSessionTitle,
+  setUniqueChatSessionTitle,
+  linkChatSessionToObject,
+  mergeChatSessionContextTrail,
+  archiveChatSession,
+} from '#src/objects/chat-sessions.js';
+export {
+  type ObjectMergePreview,
+  getMergedObjectTarget,
+  getObjectMergePreview,
+  mergeObjects,
+} from '#src/objects/merge.js';
+export {
+  type NotificationRow,
+  listNotifications,
+  notificationCount,
+  unreadNotificationCount,
+  markNotificationRead,
+  markAllNotificationsRead,
+} from '#src/objects/notifications.js';
+export { RELATIONSHIP_KINDS, type RelationshipKind } from '#src/objects/write-support.js';
 export { mentionInsertToken, type MentionMember } from '#src/objects/mentions.js';
 
-const embedLog = childLogger('objects:embed');
 const summaryRefreshLog = childLogger('objects:summary-refresh');
 const OBJECT_QUERY_LIMIT_MAX = 50_000;
-const NOTIFICATION_QUERY_LIMIT_MAX = 50_000;
-const OBJECT_DIRECT_WRITE_RUN_VERSION = 'object-direct-write-2026-06';
-const OBJECT_DIRECT_WRITE_PLANNER_VERSION = 'object-direct-write-planner-2026-06';
-const SYSTEM_DIRECT_WRITE_SOURCE_SNAPSHOT_VERSION = 'system-direct-write-source-snapshot-2026-06';
-type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
-type DbOrTx = Db | DbTx;
 const SHAREABLE_RECORD_FIELDS = ['canonicalName', 'status', 'dueAt'];
 
 function hasGuestRecordProjection(type: ObjectType) {
@@ -338,60 +386,6 @@ interface RecordApprovalProof {
   outputIds: string[];
 }
 
-function systemDirectWriteSourceMetadata(input: {
-  rawEventId: string;
-  kind: string;
-  metadata: Record<string, unknown>;
-  snapshot: Record<string, unknown>;
-}): Record<string, unknown> {
-  const sourceSnapshot = {
-    event_kind: input.kind,
-    raw_event_id: input.rawEventId,
-    ...input.snapshot,
-  };
-  const digest = `sha256:${createHash('sha256').update(stableStringify(sourceSnapshot)).digest('hex')}`;
-  return {
-    ...input.metadata,
-    kind: input.kind,
-    source_payload_ref: `inline://timeline/system/${input.kind}/${input.rawEventId}`,
-    payload_digest: digest,
-    source_snapshot_kind: 'system_direct_write_event',
-    source_snapshot_version: SYSTEM_DIRECT_WRITE_SOURCE_SNAPSHOT_VERSION,
-    source_snapshot: sourceSnapshot,
-  };
-}
-
-async function reconcileObjectAuditLinks(
-  tx: DbOrTx,
-  args: { teamId: string; rawEventId: string | null; text: string },
-): Promise<void> {
-  if (!args.rawEventId) return;
-  await reconcileLinkArtifactsForRawEvent(tx, {
-    teamId: args.teamId,
-    rawEventId: args.rawEventId,
-    text: args.text,
-  });
-}
-
-/**
- * Best-effort enqueue of a workspace-object embed job. Failures are logged
- * and swallowed — the coverage audit script (apps/worker/src/scripts/
- * embed-coverage.ts) catches drift and the reembed script repairs it. We
- * deliberately do not surface enqueue failures to the caller because the
- * write has already committed; the user shouldn't see an "object created
- * but search is offline" error for a transient Redis hiccup.
- */
-function fireAndForgetEmbed(fn: () => Promise<void>, context: Record<string, unknown>): void {
-  void fn().catch((err: unknown) => {
-    embedLog.error({ err, ...context }, 'failed to enqueue embed job');
-  });
-}
-
-function runOrDeferPostCommit(scope: TeamScopeCore, effect: () => void): void {
-  if (scope.postCommitEffects) scope.postCommitEffects.push(effect);
-  else effect();
-}
-
 async function lockActiveProject(tx: DbTx, teamId: string, projectId: string) {
   const [project] = await tx
     .select({
@@ -434,161 +428,6 @@ async function lockActiveCompany(tx: DbTx, teamId: string, companyId: string) {
     .for('update')
     .limit(1);
   return company ?? null;
-}
-
-async function normalizeSystemRawEventEvidence(input: {
-  db: DbOrTx;
-  teamId: string;
-  rawEventId: string | null | undefined;
-}): Promise<void> {
-  await normalizeRawEventsToEvidenceBestEffort({
-    db: input.db,
-    teamId: input.teamId,
-    rawEventIds: [input.rawEventId],
-    source: 'objects',
-  });
-}
-
-async function emitObjectDirectWriteOutput(input: {
-  db: DbTx;
-  teamId: string;
-  userId: string;
-  entityId: string;
-  objectType: ObjectType;
-  canonicalName: string;
-  actor: { kind: ActorKind; userId?: string | null };
-  sourceEventId: string | null;
-  operation: 'create' | 'update' | 'archive_or_cancel' | 'merge';
-  systemEventKind: 'object_create' | 'object_update' | 'object_merge';
-  changedFields?: string[];
-  changes?: { field: string; previousValue: unknown; newValue: unknown }[];
-  merge?: {
-    mergedEntityIds: string[];
-    mergedObjects: { id: string; canonicalName: string; type: ObjectType }[];
-    aliases: string[];
-  };
-}): Promise<void> {
-  if (!input.sourceEventId) return;
-  await requestBoardQualification(input.db, {
-    teamId: input.teamId,
-    userId: input.userId,
-    entityId: input.entityId,
-    sourceEventId: input.sourceEventId,
-    includeRelationshipNeighbors: input.operation !== 'create',
-  });
-  const sourceContext = await buildObjectDirectWriteSourceContext({
-    db: input.db,
-    teamId: input.teamId,
-    sourceRawEventId: input.sourceEventId,
-  });
-  const metrics = {
-    target_kind: 'object',
-    operation: input.operation,
-    object_type: input.objectType,
-    actor_kind: input.actor.kind,
-    ...(input.changedFields ? { changed_fields: input.changedFields } : {}),
-    ...(input.merge ? { merged_entity_count: input.merge.mergedEntityIds.length } : {}),
-  };
-  const [run] = await input.db
-    .insert(reconciliationRuns)
-    .values({
-      teamId: input.teamId,
-      trigger: 'raw_event',
-      scope: 'object_direct_write',
-      status: 'completed',
-      inputFingerprint: reconciliationDedupeKey('object-direct-write-run', {
-        teamId: input.teamId,
-        entityId: input.entityId,
-        rawEventId: input.sourceEventId,
-        operation: input.operation,
-        policyVersion: AUTHORITY_POLICY_VERSION,
-      }),
-      engineVersion: OBJECT_DIRECT_WRITE_RUN_VERSION,
-      completedAt: new Date(),
-      metrics,
-    })
-    .onConflictDoUpdate({
-      target: [
-        reconciliationRuns.teamId,
-        reconciliationRuns.inputFingerprint,
-        reconciliationRuns.engineVersion,
-      ],
-      set: {
-        status: 'completed',
-        completedAt: new Date(),
-        metrics,
-      },
-    })
-    .returning({ id: reconciliationRuns.id });
-  if (!run) return;
-
-  await input.db
-    .insert(reconciliationOutputs)
-    .values({
-      teamId: input.teamId,
-      runId: run.id,
-      outputKind: 'direct_write',
-      targetKind: 'object',
-      operation: input.operation,
-      targetId: input.entityId,
-      payload: {
-        source: 'system',
-        system_event_kind: input.systemEventKind,
-        object_type: input.objectType,
-        canonical_name: input.canonicalName,
-        actor_kind: input.actor.kind,
-        actor_user_id: input.actor.userId ?? null,
-        ...(input.changedFields ? { changed_fields: input.changedFields } : {}),
-        ...(input.changes ? { changes: input.changes } : {}),
-        ...(input.merge
-          ? {
-              merged_entity_ids: input.merge.mergedEntityIds,
-              merged_objects: input.merge.mergedObjects,
-              aliases: input.merge.aliases,
-            }
-          : {}),
-      },
-      authorityDecision: {
-        decision: 'direct_write',
-        authority_decision: 'direct',
-        reason: 'user_or_agent_confirmed_workspace_write',
-        source: 'system',
-        provider: null,
-        target_kind: 'object',
-        target_field:
-          input.operation === 'create'
-            ? '__create__'
-            : input.operation === 'merge'
-              ? '__merge__'
-              : input.operation === 'archive_or_cancel'
-                ? '__archive__'
-                : '__update__',
-        ...(input.changedFields ? { changed_fields: input.changedFields } : {}),
-        policy_version: AUTHORITY_POLICY_VERSION,
-      },
-      confidence: 'high',
-      requiresApproval: false,
-      ...directWriteSourceEnvelope(sourceContext),
-      dedupeKey: buildOutputDedupeKey({
-        teamId: input.teamId,
-        targetKind: 'object',
-        operation: input.operation,
-        targetId: input.entityId,
-        sourceRefs: sourceContext.sourceRefs,
-        authorityPolicyVersion: AUTHORITY_POLICY_VERSION,
-        plannerVersion: OBJECT_DIRECT_WRITE_PLANNER_VERSION,
-      }),
-      status: 'applied',
-    })
-    .onConflictDoUpdate({
-      target: [reconciliationOutputs.teamId, reconciliationOutputs.dedupeKey],
-      set: {
-        runId: run.id,
-        ...directWriteSourceEnvelope(sourceContext),
-        status: 'applied',
-        updatedAt: new Date(),
-      },
-    });
 }
 
 async function emitRelationshipDirectWriteOutput(input: {
@@ -1115,30 +954,6 @@ async function syncBoardItemDueDatesForObject(
   return mergeDueDateCalendarSyncResults(results);
 }
 
-async function deleteMergedObjectEmbeddingPoints(teamId: string, entityId: string): Promise<void> {
-  try {
-    await deleteSourcePoints(teamId, [
-      { scope: 'object', sourceId: entityId },
-      { scope: 'entity', sourceId: entityId },
-    ]);
-  } catch (err) {
-    embedLog.error({ err, teamId, entityId }, 'failed to delete merged object embed points');
-  }
-}
-
-export const RELATIONSHIP_KINDS = relationshipKind.enumValues;
-export type RelationshipKind = (typeof RELATIONSHIP_KINDS)[number];
-
-function canonicalRelationshipEndpoints(
-  fromEntityId: string,
-  toEntityId: string,
-  kind: RelationshipKind,
-): { fromEntityId: string; toEntityId: string } {
-  if (kind !== 'related') return { fromEntityId, toEntityId };
-  const [from, to] = [fromEntityId, toEntityId].sort();
-  return { fromEntityId: from ?? fromEntityId, toEntityId: to ?? toEntityId };
-}
-
 function metadataString(metadata: Record<string, unknown>, key: string): string | null {
   const value = metadata[key];
   if (typeof value !== 'string' && typeof value !== 'number') return null;
@@ -1175,6 +990,7 @@ type EntityRow = typeof entities.$inferSelect;
 
 const NOTE_AUDIT_FIELDS = ['__note_create__', '__note_update__', '__note_delete__'] as const;
 const DISCUSSION_NOTE_LIMIT = 100;
+const SUMMARY_RELATIONSHIP_LIMIT = 8;
 const DISCUSSION_CHANGE_LIMIT = 100;
 
 async function attachCommentCounts(
@@ -1593,6 +1409,8 @@ export interface ObjectDetail extends ObjectRow {
       endOffset: number;
     }[];
   }[];
+  /** Set when the object has more notes than `notes` holds; pages the `notes` section. */
+  olderNotesCursor?: string | null;
   relationships: {
     id: string;
     direction: 'out' | 'in';
@@ -1721,71 +1539,7 @@ export interface ObjectSummarySearchRow {
   updatedAt: Date;
 }
 
-const MERGE_COMPATIBLE_TYPES: readonly ObjectType[] = [
-  'person',
-  'company',
-  'project',
-  'topic',
-  'deal',
-  'vendor',
-  'incident',
-  'document',
-  'decision',
-  'hiring_loop',
-  'other',
-];
-
-function canMergeTypes(rows: Pick<ObjectRow, 'type'>[]): boolean {
-  if (rows.some((row) => row.type === 'task' || row.type === 'follow_up')) return false;
-  if (rows.some((row) => !MERGE_COMPATIBLE_TYPES.includes(row.type))) return false;
-  const types = new Set(rows.map((row) => row.type));
-  if (types.size <= 1) return true;
-  return types.size === 2 && types.has('company') && types.has('vendor');
-}
-
-function mergeAliases(survivor: ObjectRow, losers: ObjectRow[]): string[] {
-  const seen = new Set<string>();
-  const aliases: string[] = [];
-  const push = (value: string) => {
-    const trimmed = value.trim();
-    if (!trimmed) return;
-    const key = trimmed.toLowerCase();
-    if (key === survivor.canonicalName.toLowerCase() || seen.has(key)) return;
-    seen.add(key);
-    aliases.push(trimmed);
-  };
-  for (const alias of survivor.aliases) push(alias);
-  for (const loser of losers) {
-    push(loser.canonicalName);
-    for (const alias of loser.aliases) push(alias);
-  }
-  return aliases;
-}
-
-export interface ObjectMergePreview {
-  objects: ObjectRow[];
-  survivorId: string;
-  aliasesToAdd: string[];
-  factSamplesByObjectId: Record<
-    string,
-    {
-      id: string;
-      statement: string;
-      confidence: number;
-      rawEventId: string;
-      extractedAt: Date;
-    }[]
-  >;
-  counts: {
-    facts: number;
-    notes: number;
-    relationships: number;
-    openTasks: number;
-  };
-  countsBySurvivorId: Record<string, ObjectMergePreview['counts']>;
-}
-
-export type ObjectSection = 'events' | 'facts' | 'changes' | 'tasks' | 'relationships';
+export type ObjectSection = 'events' | 'facts' | 'changes' | 'tasks' | 'relationships' | 'notes';
 
 export interface ObjectSectionPage {
   items: unknown[];
@@ -2030,33 +1784,6 @@ function artifactAssociatedRawEventCondition(db: Db, scope: TeamScopeCore, entit
   );
 }
 
-function reconciliationOutputVisibleToScope(scope: TeamScopeCore): SQL {
-  return sql`(
-    (
-      ${reconciliationOutputs.visibility} = 'team'
-      OR (
-        ${reconciliationOutputs.visibility} = 'private'
-        AND ${reconciliationOutputs.visibilityOwnerUserId} = ${scope.userId}
-      )
-      OR (
-        ${reconciliationOutputs.visibility} = 'specific_users'
-        AND ${scope.userId} = ANY(${reconciliationOutputs.visibilityUserIds})
-      )
-    )
-    AND (
-      ${reconciliationOutputs.visibilityFloor} = 'team'
-      OR (
-        ${reconciliationOutputs.visibilityFloor} = 'private'
-        AND ${reconciliationOutputs.visibilityFloorOwnerUserId} = ${scope.userId}
-      )
-      OR (
-        ${reconciliationOutputs.visibilityFloor} = 'specific_users'
-        AND ${scope.userId} = ANY(${reconciliationOutputs.visibilityFloorUserIds})
-      )
-    )
-  )`;
-}
-
 function emptyObjectProvenance(): ObjectDetail['provenance'] {
   return { whyThisExists: [], whatChangedIt: [], relatedEvidence: [] };
 }
@@ -2071,7 +1798,7 @@ async function getObjectProvenance(
   db: Db,
   scope: TeamScopeCore,
   object: Pick<ObjectRow, 'id' | 'metadata'>,
-  connectedWork: ObjectDetail['connectedWork'],
+  timelineEvents: ObjectDetail['connectedWork']['timelineEvents'] = [],
 ): Promise<ObjectDetail['provenance']> {
   const agentSuggestionItemId = metadataString(object.metadata, 'agent_suggestion_item_id');
   const payloadMention = likePattern(object.id);
@@ -2185,7 +1912,7 @@ async function getObjectProvenance(
     for (const evidence of entry.evidence) usedRelated.add(evidence.rawEventId);
   }
 
-  for (const event of connectedWork.timelineEvents) {
+  for (const event of timelineEvents) {
     if (usedRelated.has(event.id)) continue;
     provenance.relatedEvidence.push({
       id: `observed:${event.id}`,
@@ -2228,84 +1955,6 @@ function objectProvenancePreview(contentText: string | null, maxChars = 160): st
   return `${cleaned.slice(0, Math.max(0, maxChars - 3))}...`;
 }
 
-async function sourceRefRawEventIdsBySuggestionItem(
-  db: Db,
-  scope: TeamScopeCore,
-  rows: { itemId: string; itemMetadata: unknown }[],
-): Promise<Map<string, Set<string>>> {
-  const outputIdsByItemId = new Map<string, string[]>();
-  for (const row of rows) {
-    const outputIds = reconciliationOutputIdsFromMetadata(row.itemMetadata);
-    if (outputIds.length === 0) continue;
-    outputIdsByItemId.set(row.itemId, outputIds);
-  }
-  const outputIds = [...new Set([...outputIdsByItemId.values()].flat())];
-  if (outputIds.length === 0) return new Map();
-
-  const outputRows = await db
-    .select({ id: reconciliationOutputs.id, sourceRefs: reconciliationOutputs.sourceRefs })
-    .from(reconciliationOutputs)
-    .where(
-      and(
-        eq(reconciliationOutputs.teamId, scope.teamId),
-        inArray(reconciliationOutputs.id, outputIds),
-        reconciliationOutputVisibleToScope(scope),
-      ),
-    );
-  const rawIdsByOutputId = new Map(
-    outputRows.map((row) => [row.id, sourceRefRawEventIds(row.sourceRefs)] as const),
-  );
-  const result = new Map<string, Set<string>>();
-  for (const [itemId, ids] of outputIdsByItemId) {
-    const rawEventIds = ids.flatMap((id) => rawIdsByOutputId.get(id) ?? []);
-    result.set(itemId, new Set(rawEventIds));
-  }
-  return result;
-}
-
-function relevantSuggestionEvidenceRows<
-  T extends { rawEventId: string; bundleEvidenceCount: number },
->(itemRows: T[], outputRawEventIds: Set<string> | undefined): T[] {
-  if (outputRawEventIds !== undefined) {
-    if (outputRawEventIds.size === 0) return [];
-    const visibleRawEventIds = new Set(itemRows.map((row) => row.rawEventId));
-    const allOutputRefsVisible = [...outputRawEventIds].every((id) => visibleRawEventIds.has(id));
-    return allOutputRefsVisible
-      ? itemRows.filter((row) => outputRawEventIds.has(row.rawEventId))
-      : [];
-  }
-
-  return itemRows[0]?.bundleEvidenceCount === 1 && itemRows.length === 1 ? itemRows : [];
-}
-
-function reconciliationOutputIdsFromMetadata(metadata: unknown): string[] {
-  const record = recordFromUnknown(metadata);
-  const outputIds = Array.isArray(record.reconciliation_output_ids)
-    ? record.reconciliation_output_ids.filter(
-        (value): value is string => typeof value === 'string' && UUID_RE.test(value),
-      )
-    : [];
-  const single =
-    typeof record.reconciliation_output_id === 'string' &&
-    UUID_RE.test(record.reconciliation_output_id)
-      ? [record.reconciliation_output_id]
-      : [];
-  return [...new Set([...single, ...outputIds])];
-}
-
-function sourceRefRawEventIds(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return [
-    ...new Set(
-      value.flatMap((item) => {
-        const ref = recordFromUnknown(item);
-        const rawEventId = ref.rawEventId;
-        return typeof rawEventId === 'string' && UUID_RE.test(rawEventId) ? [rawEventId] : [];
-      }),
-    ),
-  ];
-}
-
 function reconciliationOutputCitesAnyRawEventId(rawEventIds: string[]): SQL {
   const sourceRefIdList = sql.join(
     rawEventIds.map((id) => sql`${id}`),
@@ -2316,21 +1965,6 @@ function reconciliationOutputCitesAnyRawEventId(rawEventIds: string[]): SQL {
     FROM jsonb_array_elements(${reconciliationOutputs.sourceRefs}) AS source_ref
     WHERE source_ref ->> 'rawEventId' IN (${sourceRefIdList})
   )`;
-}
-
-function cursorCondition(
-  cursor: string | null | undefined,
-  atColumn: unknown,
-  idColumn: unknown,
-): ReturnType<typeof or> | undefined {
-  const decoded = decodeCursor(cursor);
-  if (cursor && !decoded) throw new Error('Invalid cursor');
-  if (!decoded) return undefined;
-  const cursorDate = new Date(decoded.at);
-  return or(
-    lt(atColumn as never, cursorDate),
-    and(eq(atColumn as never, cursorDate), lt(idColumn as never, decoded.id)),
-  );
 }
 
 export async function getObjectSectionPage(
@@ -2356,6 +1990,15 @@ export async function getObjectSectionPage(
   if (!exists[0]) return null;
 
   const limit = Math.min(Math.max(args.limit ?? 20, 1), 100);
+  if (section === 'notes') {
+    const cursorSql = cursorCondition(args.cursor, objectNotes.createdAt, objectNotes.id);
+    const rows = await listDiscussionNotes(db, scope, entityId, limit + 1, cursorSql);
+    const page = pageWindow(rows, limit, (row) => ({
+      at: row.createdAt.toISOString(),
+      id: row.id,
+    }));
+    return { ...page, items: page.items.map(({ total: _total, ...note }) => note) };
+  }
   if (section === 'changes') {
     const cursorSql = cursorCondition(args.cursor, objectChanges.changedAt, objectChanges.id);
     const rows = await db
@@ -2414,61 +2057,42 @@ export async function getObjectSectionPage(
       entityRelationships.createdAt,
       entityRelationships.id,
     );
-    const [outRows, inRows] = await Promise.all([
-      db
-        .select({
-          id: entityRelationships.id,
-          direction: sql<'out'>`'out'`,
-          kind: entityRelationships.kind,
-          otherId: entities.id,
-          otherName: entities.canonicalName,
-          otherType: entities.type,
-          createdAt: entityRelationships.createdAt,
-        })
-        .from(entityRelationships)
-        .innerJoin(entities, eq(entityRelationships.toEntityId, entities.id))
-        .where(
-          and(
-            eq(entityRelationships.teamId, scope.teamId),
-            eq(entityRelationships.fromEntityId, entityId),
-            eq(entities.teamId, scope.teamId),
-            isNull(entities.mergedIntoId),
-            ...(cursorSql ? [cursorSql] : []),
-          ),
-        )
-        .orderBy(desc(entityRelationships.createdAt), desc(entityRelationships.id))
-        .limit(limit + 1),
-      db
-        .select({
-          id: entityRelationships.id,
-          direction: sql<'in'>`'in'`,
-          kind: entityRelationships.kind,
-          otherId: entities.id,
-          otherName: entities.canonicalName,
-          otherType: entities.type,
-          createdAt: entityRelationships.createdAt,
-        })
-        .from(entityRelationships)
-        .innerJoin(entities, eq(entityRelationships.fromEntityId, entities.id))
-        .where(
-          and(
-            eq(entityRelationships.teamId, scope.teamId),
-            eq(entityRelationships.toEntityId, entityId),
-            eq(entities.teamId, scope.teamId),
-            isNull(entities.mergedIntoId),
-            ...(cursorSql ? [cursorSql] : []),
-          ),
-        )
-        .orderBy(desc(entityRelationships.createdAt), desc(entityRelationships.id))
-        .limit(limit + 1),
-    ]);
-    const rows = [...outRows, ...inRows]
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))
-      .slice(0, limit + 1);
+    const isOut = sql`${entityRelationships.fromEntityId} = ${entityId}`;
+    const rows = await db
+      .select({
+        id: entityRelationships.id,
+        direction: sql<'out' | 'in'>`CASE WHEN ${isOut} THEN 'out' ELSE 'in' END`,
+        kind: entityRelationships.kind,
+        otherId: entities.id,
+        otherName: entities.canonicalName,
+        otherType: entities.type,
+        createdAt: entityRelationships.createdAt,
+      })
+      .from(entityRelationships)
+      .innerJoin(
+        entities,
+        sql`${entities.id} = CASE WHEN ${isOut} THEN ${entityRelationships.toEntityId} ELSE ${entityRelationships.fromEntityId} END`,
+      )
+      .where(
+        and(
+          eq(entityRelationships.teamId, scope.teamId),
+          or(isOut, eq(entityRelationships.toEntityId, entityId)),
+          eq(entities.teamId, scope.teamId),
+          isNull(entities.mergedIntoId),
+          ...(cursorSql ? [cursorSql] : []),
+        ),
+      )
+      .orderBy(desc(entityRelationships.createdAt), desc(entityRelationships.id))
+      .limit(limit + 1);
     return pageWindow(rows, limit, (row) => ({ at: row.createdAt.toISOString(), id: row.id }));
   }
   if (section === 'facts') {
-    const cursorSql = cursorCondition(args.cursor, rawEvents.occurredAt, factsTable.id);
+    const cursorSql = cursorCondition(
+      args.cursor,
+      rawEvents.occurredAt,
+      factsTable.id,
+      sql`${factsTable} INNER JOIN ${rawEvents} ON ${rawEvents.id} = ${factsTable.rawEventId}`,
+    );
     const rows = await db
       .select({
         id: factsTable.id,
@@ -2593,7 +2217,13 @@ export async function getObjectSectionPage(
     .orderBy(desc(rawEvents.occurredAt), desc(rawEvents.id))
     .limit(limit + 1);
   const factRawEventIdSet = new Set(factRawEventIds);
-  const filteredRows = rows.filter((row) => {
+  // The cursor follows the rows read, not the matches: a page whose matches are
+  // filtered out must still lead to the next one.
+  const page = pageWindow(rows, limit, (row) => ({
+    at: row.occurredAt.toISOString(),
+    id: row.id,
+  }));
+  const items = page.items.filter((row) => {
     if (
       row.sourceEntityId === entityId ||
       factRawEventIdSet.has(row.id) ||
@@ -2603,10 +2233,7 @@ export async function getObjectSectionPage(
     }
     return textMatchesObjectSearch(row.contentText ?? '', names, tokens);
   });
-  return pageWindow(filteredRows, limit, (row) => ({
-    at: row.occurredAt.toISOString(),
-    id: row.id,
-  }));
+  return { items, nextCursor: page.nextCursor };
 }
 
 const CONNECTED_TASK_TYPES = ['task', 'follow_up'] as const;
@@ -2755,29 +2382,31 @@ async function getConnectedWork(
   const names = objectNamesForMatching(object);
   const tokens = objectEvidenceTokens(object);
 
-  const factIdRows = await db
-    .select({ factId: factEntities.factId, rawEventId: factsTable.rawEventId })
-    .from(factEntities)
-    .innerJoin(factsTable, eq(factsTable.id, factEntities.factId))
-    .innerJoin(rawEvents, eq(rawEvents.id, factsTable.rawEventId))
-    .where(
-      and(
-        eq(factEntities.entityId, object.id),
-        eq(factsTable.teamId, scope.teamId),
-        eq(rawEvents.teamId, scope.teamId),
-        rawEventVisibility(scope),
-      ),
-    )
-    .limit(300);
+  const [factIdRows, imported, excerpts] = await Promise.all([
+    db
+      .select({ factId: factEntities.factId, rawEventId: factsTable.rawEventId })
+      .from(factEntities)
+      .innerJoin(factsTable, eq(factsTable.id, factEntities.factId))
+      .innerJoin(rawEvents, eq(rawEvents.id, factsTable.rawEventId))
+      .where(
+        and(
+          eq(factEntities.entityId, object.id),
+          eq(factsTable.teamId, scope.teamId),
+          eq(rawEvents.teamId, scope.teamId),
+          rawEventVisibility(scope),
+        ),
+      )
+      .limit(300),
+    importedWorkEvents(db, scope, object.id),
+    relatedMeetingExcerpts(db, scope, object),
+  ]);
   const factIds = Array.from(new Set(factIdRows.map((row) => row.factId)));
   const factRawEventIds = Array.from(new Set(factIdRows.map((row) => row.rawEventId)));
-  const imported = await importedWorkEvents(db, scope, object.id);
   const explicit = await relatedWorkReferences(db, scope, [...imported, ...factRawEventIds], false);
   const reasons = new Map([
     ...imported.map((id) => [id, 'Imported source record'] as const),
     ...explicit.map(({ event, reason }) => [event.id, reason] as const),
   ]);
-  const excerpts = await relatedMeetingExcerpts(db, scope, object);
   for (const [id, excerpt] of excerpts) if (!reasons.has(id)) reasons.set(id, excerpt.reason);
 
   const [
@@ -2914,10 +2543,9 @@ async function getConnectedWork(
       .from(reconciliationOutputs)
       .where(
         and(
-          eq(reconciliationOutputs.teamId, scope.teamId),
           eq(reconciliationOutputs.status, 'pending'),
           eq(reconciliationOutputs.requiresApproval, true),
-          reconciliationOutputVisibleToScope(scope),
+          reconciliationOutputVisibilityPredicate(scope.teamId, scope.userId),
           or(
             eq(reconciliationOutputs.targetId, object.id),
             sql`${reconciliationOutputs.payload}::text LIKE ${likePattern(object.id)}`,
@@ -3087,10 +2715,9 @@ async function getConnectedWork(
           .from(reconciliationOutputs)
           .where(
             and(
-              eq(reconciliationOutputs.teamId, scope.teamId),
               eq(reconciliationOutputs.status, 'pending'),
               eq(reconciliationOutputs.requiresApproval, true),
-              reconciliationOutputVisibleToScope(scope),
+              reconciliationOutputVisibilityPredicate(scope.teamId, scope.userId),
               reconciliationOutputCitesAnyRawEventId(artifactRawEventIds),
             ),
           )
@@ -3381,50 +3008,128 @@ async function getConnectedWork(
   };
 }
 
+/** Newest first; `total` counts every note on the object, not only this page. */
+async function listDiscussionNotes(
+  db: Db,
+  scope: TeamScopeCore,
+  entityId: string,
+  limit: number,
+  cursorSql?: SQL,
+) {
+  const noteAuthors = alias(users, 'note_authors');
+  const noteRows = await db
+    .select({
+      id: objectNotes.id,
+      body: objectNotes.body,
+      authorUserId: objectNotes.authorUserId,
+      authorName: noteAuthors.name,
+      createdAt: objectNotes.createdAt,
+      updatedAt: objectNotes.updatedAt,
+      total: sql<number>`(count(*) OVER ())::int`,
+    })
+    .from(objectNotes)
+    .leftJoin(noteAuthors, eq(noteAuthors.id, objectNotes.authorUserId))
+    .where(
+      and(
+        eq(objectNotes.teamId, scope.teamId),
+        eq(objectNotes.entityId, entityId),
+        isNull(objectNotes.deletedAt),
+        cursorSql,
+      ),
+    )
+    .orderBy(desc(objectNotes.createdAt), desc(objectNotes.id))
+    .limit(limit);
+  if (noteRows.length === 0) return [];
+  const mentionRows = await db
+    .select({
+      noteId: objectNoteMentions.noteId,
+      kind: objectNoteMentions.kind,
+      mentionedUserId: objectNoteMentions.mentionedUserId,
+      startOffset: objectNoteMentions.startOffset,
+      endOffset: objectNoteMentions.endOffset,
+    })
+    .from(objectNoteMentions)
+    .where(
+      and(
+        eq(objectNoteMentions.teamId, scope.teamId),
+        inArray(
+          objectNoteMentions.noteId,
+          noteRows.map((row) => row.id),
+        ),
+      ),
+    );
+  return noteRows.map((note) => ({
+    ...note,
+    mentions: mentionRows
+      .filter((mention) => mention.noteId === note.id)
+      .map(({ noteId: _noteId, kind, ...mention }) => ({
+        ...mention,
+        kind: kind === 'agent' ? ('agent' as const) : ('user' as const),
+      })),
+  }));
+}
+
+async function findObjectRow(
+  db: Db,
+  scope: TeamScopeCore,
+  idOrName: string,
+): Promise<EntityRow | null> {
+  await scope.requireMembership();
+  const trimmed = idOrName.trim();
+  if (!trimmed) return null;
+  const [row] = await db
+    .select()
+    .from(entities)
+    .where(
+      and(
+        eq(entities.teamId, scope.teamId),
+        isNull(entities.mergedIntoId),
+        UUID_RE.test(trimmed)
+          ? eq(entities.id, trimmed)
+          : sql`lower(${entities.canonicalName}) = lower(${trimmed})`,
+      ),
+    )
+    .orderBy(desc(entities.updatedAt))
+    .limit(1);
+  return row ?? null;
+}
+
+/** The record alone. `getObject` adds the discussion, connected work and evidence of a detail page. */
+export async function getObjectRecord(
+  db: Db,
+  scope: TeamScopeCore,
+  idOrName: string,
+): Promise<ObjectRow | null> {
+  const row = await findObjectRow(db, scope, idOrName);
+  return row ? toObjectRow(row) : null;
+}
+
+/** The record with the approved proposals that created or changed it. */
+export async function getObjectWithProposals(
+  db: Db,
+  scope: TeamScopeCore,
+  id: string,
+): Promise<
+  (ObjectRow & Pick<ObjectDetail['provenance'], 'whyThisExists' | 'whatChangedIt'>) | null
+> {
+  const object = await getObjectRecord(db, scope, id);
+  if (!object) return null;
+  const { whyThisExists, whatChangedIt } = await getObjectProvenance(db, scope, object);
+  return { ...object, whyThisExists, whatChangedIt };
+}
+
 export async function getObject(
   db: Db,
   scope: TeamScopeCore,
   idOrName: string,
 ): Promise<ObjectDetail | null> {
-  await scope.requireMembership();
-  const trimmed = idOrName.trim();
-  if (!trimmed) return null;
-
-  let entityRow: EntityRow | undefined;
-  if (UUID_RE.test(trimmed)) {
-    const rows = await db
-      .select()
-      .from(entities)
-      .where(
-        and(
-          eq(entities.id, trimmed),
-          eq(entities.teamId, scope.teamId),
-          isNull(entities.mergedIntoId),
-        ),
-      )
-      .limit(1);
-    entityRow = rows[0];
-  } else {
-    const rows = await db
-      .select()
-      .from(entities)
-      .where(
-        and(
-          eq(entities.teamId, scope.teamId),
-          isNull(entities.mergedIntoId),
-          sql`lower(${entities.canonicalName}) = lower(${trimmed})`,
-        ),
-      )
-      .orderBy(desc(entities.updatedAt))
-      .limit(1);
-    entityRow = rows[0];
-  }
+  const entityRow = await findObjectRow(db, scope, idOrName);
   if (!entityRow) return null;
+  const base = toObjectRow(entityRow);
 
-  const noteAuthors = alias(users, 'note_authors');
   const changeActors = alias(users, 'change_actors');
   const [
-    noteRows,
+    notes,
     outRows,
     inRows,
     changeRows,
@@ -3432,32 +3137,13 @@ export async function getObject(
     viewRows,
     factCountRows,
     summaryNoteCountRows,
-    summaryRelationshipOutCountRows,
-    summaryRelationshipInCountRows,
     summaryTaskCountRows,
     summaryChangeCountRows,
     createEvidenceCountRows,
+    statusSources,
+    { connectedWork, provenance },
   ] = await Promise.all([
-    db
-      .select({
-        id: objectNotes.id,
-        body: objectNotes.body,
-        authorUserId: objectNotes.authorUserId,
-        authorName: noteAuthors.name,
-        createdAt: objectNotes.createdAt,
-        updatedAt: objectNotes.updatedAt,
-      })
-      .from(objectNotes)
-      .leftJoin(noteAuthors, eq(noteAuthors.id, objectNotes.authorUserId))
-      .where(
-        and(
-          eq(objectNotes.teamId, scope.teamId),
-          eq(objectNotes.entityId, entityRow.id),
-          isNull(objectNotes.deletedAt),
-        ),
-      )
-      .orderBy(asc(objectNotes.createdAt), asc(objectNotes.id))
-      .limit(DISCUSSION_NOTE_LIMIT),
+    listDiscussionNotes(db, scope, entityRow.id, DISCUSSION_NOTE_LIMIT),
     db
       .select({
         id: entityRelationships.id,
@@ -3549,7 +3235,19 @@ export async function getObject(
       )
       .orderBy(objectIdentityFacets.kind, objectIdentityFacets.value),
     db
-      .select({ lastVisitedAt: objectViews.lastVisitedAt })
+      .select({
+        lastVisitedAt: objectViews.lastVisitedAt,
+        // Counted separately because `changeRows` is capped. Creating, editing
+        // or deleting a note writes a change row, so notes are included. The
+        // reader's own changes are not news to them; agent changes are.
+        newChanges: sql<number>`(
+          SELECT count(*)::int FROM ${objectChanges}
+          WHERE ${objectChanges.teamId} = ${scope.teamId}
+            AND ${objectChanges.entityId} = ${entityRow.id}
+            AND ${objectChanges.changedAt} >= ${objectViews.lastVisitedAt}
+            AND ${objectChanges.actorUserId} IS DISTINCT FROM ${scope.userId}
+        )`,
+      })
       .from(objectViews)
       .where(
         and(
@@ -3607,48 +3305,6 @@ export async function getObject(
           .orderBy(desc(objectNotes.updatedAt), desc(objectNotes.id))
           .limit(8)
           .as('summary_note_sources'),
-      ),
-    db
-      .select({
-        relationships: sql<number>`count(*)::int`,
-      })
-      .from(
-        db
-          .select({ id: entityRelationships.id })
-          .from(entityRelationships)
-          .innerJoin(entities, eq(entities.id, entityRelationships.toEntityId))
-          .where(
-            and(
-              eq(entityRelationships.teamId, scope.teamId),
-              eq(entityRelationships.fromEntityId, entityRow.id),
-              eq(entities.teamId, scope.teamId),
-              isNull(entities.mergedIntoId),
-            ),
-          )
-          .orderBy(desc(entityRelationships.createdAt))
-          .limit(8)
-          .as('summary_relationship_out_sources'),
-      ),
-    db
-      .select({
-        relationships: sql<number>`count(*)::int`,
-      })
-      .from(
-        db
-          .select({ id: entityRelationships.id })
-          .from(entityRelationships)
-          .innerJoin(entities, eq(entities.id, entityRelationships.fromEntityId))
-          .where(
-            and(
-              eq(entityRelationships.teamId, scope.teamId),
-              eq(entityRelationships.toEntityId, entityRow.id),
-              eq(entities.teamId, scope.teamId),
-              isNull(entities.mergedIntoId),
-            ),
-          )
-          .orderBy(desc(entityRelationships.createdAt))
-          .limit(8)
-          .as('summary_relationship_in_sources'),
       ),
     db
       .select({
@@ -3723,111 +3379,22 @@ export async function getObject(
           ),
         ),
       ),
+    base.type === 'task'
+      ? scope
+          .requireMembership()
+          .then((role) => taskStatusSources(db, scope.teamId, scope.userId, role, [base.id]))
+      : null,
+    getConnectedWork(db, scope, base).then(async (work) => ({
+      connectedWork: work,
+      provenance: await getObjectProvenance(db, scope, base, work.timelineEvents),
+    })),
   ]);
 
   const lastVisitedAt = viewRows[0]?.lastVisitedAt ?? null;
-  // `changeRows` is capped at 50 for the recent-changes pane, so filtering it
-  // would undercount once an object accumulates more than 50 changes between
-  // visits. Run a dedicated COUNT(*) instead. Notes are NOT added separately
-  // here — `createNote`/`updateNote`/`deleteNote` each write a matching
-  // `__note_create__` / `__note_update__` / `__note_delete__` row into
-  // object_changes, so they're already counted. Summing noteRows on top
-  // would double-count every new note.
-  let newSinceLastVisit = 0;
-  if (lastVisitedAt) {
-    // Exclude changes the current user authored. Without this, a mutation
-    // by the user immediately followed by router.refresh() reads
-    // newSinceLastVisit BEFORE markVisited rolls the timestamp forward,
-    // so their own edit echoes back as "1 new change since your last
-    // visit." Filtering by actorUserId yields a true "what did OTHERS
-    // change while I was away" signal — which is what the banner copy
-    // actually claims. Rows authored by the agent (actorUserId IS NULL)
-    // still count, since users genuinely want to know what the agent
-    // did since their last visit.
-    const countRows = await db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(objectChanges)
-      .where(
-        and(
-          eq(objectChanges.teamId, scope.teamId),
-          eq(objectChanges.entityId, entityRow.id),
-          gte(objectChanges.changedAt, lastVisitedAt),
-          sql`(${objectChanges.actorUserId} IS NULL OR ${objectChanges.actorUserId} <> ${scope.userId})`,
-        ),
-      );
-    newSinceLastVisit = countRows[0]?.count ?? 0;
-  }
-
-  const mentionRows =
-    noteRows.length === 0
-      ? []
-      : await db
-          .select({
-            noteId: objectNoteMentions.noteId,
-            kind: objectNoteMentions.kind,
-            mentionedUserId: objectNoteMentions.mentionedUserId,
-            startOffset: objectNoteMentions.startOffset,
-            endOffset: objectNoteMentions.endOffset,
-          })
-          .from(objectNoteMentions)
-          .where(
-            and(
-              eq(objectNoteMentions.teamId, scope.teamId),
-              inArray(
-                objectNoteMentions.noteId,
-                noteRows.map((row) => row.id),
-              ),
-            ),
-          );
-  const mentionsByNoteId = new Map<
-    string,
-    {
-      kind: 'user' | 'agent';
-      mentionedUserId: string | null;
-      startOffset: number;
-      endOffset: number;
-    }[]
-  >();
-  for (const mention of mentionRows) {
-    const list = mentionsByNoteId.get(mention.noteId) ?? [];
-    list.push({
-      kind: mention.kind === 'agent' ? 'agent' : 'user',
-      mentionedUserId: mention.mentionedUserId,
-      startOffset: mention.startOffset,
-      endOffset: mention.endOffset,
-    });
-    mentionsByNoteId.set(mention.noteId, list);
-  }
-  const notes = noteRows.map((note) => ({
-    ...note,
-    mentions: mentionsByNoteId.get(note.id) ?? [],
-  }));
-  const commentCountRows = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(objectNotes)
-    .where(
-      and(
-        eq(objectNotes.teamId, scope.teamId),
-        eq(objectNotes.entityId, entityRow.id),
-        isNull(objectNotes.deletedAt),
-      ),
-    );
-  const commentCount = commentCountRows[0]?.count ?? notes.length;
-
-  const base = toObjectRow(entityRow);
-  if (base.type === 'task') {
-    const statusSources = await taskStatusSources(
-      db,
-      scope.teamId,
-      scope.userId,
-      await scope.requireMembership(),
-      [base.id],
-    );
-    const source = statusSources.get(base.id);
-    if (source) base.statusSource = source;
-  }
-  const connectedWork = await getConnectedWork(db, scope, base);
-  const provenance = await getObjectProvenance(db, scope, base, connectedWork);
+  const commentCount = notes[0]?.total ?? 0;
+  const oldestNote = notes.at(-1);
+  const statusSource = statusSources?.get(base.id);
+  if (statusSource) base.statusSource = statusSource;
   const relationships = [
     ...outRows.map((r) => ({ ...r, direction: 'out' as const })),
     ...inRows.map((r) => ({ ...r, direction: 'in' as const })),
@@ -3841,8 +3408,8 @@ export async function getObject(
       events: (factCountRows[0]?.events ?? 0) + (createEvidenceCountRows[0]?.events ?? 0),
       notes: summaryNoteCountRows[0]?.notes ?? 0,
       relationships:
-        (summaryRelationshipOutCountRows[0]?.relationships ?? 0) +
-        (summaryRelationshipInCountRows[0]?.relationships ?? 0),
+        Math.min(outRows.length, SUMMARY_RELATIONSHIP_LIMIT) +
+        Math.min(inRows.length, SUMMARY_RELATIONSHIP_LIMIT),
       tasks: summaryTaskCountRows[0]?.tasks ?? 0,
       changes: summaryChangeCountRows[0]?.changes ?? 0,
     }),
@@ -3850,7 +3417,11 @@ export async function getObject(
   return {
     ...base,
     ...(commentCount > 0 ? { commentCount } : {}),
-    notes,
+    notes: notes.map(({ total: _total, ...note }) => note).reverse(),
+    olderNotesCursor:
+      oldestNote && commentCount > notes.length
+        ? encodeCursor({ at: oldestNote.createdAt.toISOString(), id: oldestNote.id })
+        : null,
     relationships,
     recentChanges: changeRows,
     identityFacets: identityFacetRows,
@@ -3858,7 +3429,7 @@ export async function getObject(
     connectedWork,
     provenance,
     summary,
-    newSinceLastVisit,
+    newSinceLastVisit: viewRows[0]?.newChanges ?? 0,
     lastVisitedAt,
   };
 }
@@ -4010,226 +3581,6 @@ export async function searchObjectsBySummary(
     .orderBy(desc(objectSummaries.updatedAt))
     .limit(Math.min(Math.max(input.limit ?? 100, 1), OBJECT_QUERY_LIMIT_MAX));
   return rows.map((row) => toObjectRow(row.object));
-}
-
-export async function getMergedObjectTarget(
-  db: Db,
-  scope: TeamScopeCore,
-  entityId: string,
-): Promise<{ id: string; canonicalName: string } | null> {
-  await scope.requireMembership();
-  if (!UUID_RE.test(entityId)) return null;
-  const seen = new Set<string>();
-  let currentId = entityId;
-  let foundMerge = false;
-
-  for (;;) {
-    if (seen.has(currentId)) return null;
-    seen.add(currentId);
-
-    const rows = await db
-      .select({
-        id: entities.id,
-        canonicalName: entities.canonicalName,
-        mergedIntoId: entities.mergedIntoId,
-      })
-      .from(entities)
-      .where(and(eq(entities.id, currentId), eq(entities.teamId, scope.teamId)))
-      .limit(1);
-    const row = rows[0];
-    if (!row) return null;
-    if (!row.mergedIntoId) {
-      return foundMerge ? { id: row.id, canonicalName: row.canonicalName } : null;
-    }
-
-    foundMerge = true;
-    currentId = row.mergedIntoId;
-  }
-}
-
-async function resolveCurrentObjectIds(
-  db: Db,
-  scope: TeamScopeCore,
-  entityIds: string[],
-): Promise<string[]> {
-  const resolved: string[] = [];
-  for (const entityId of entityIds) {
-    if (!UUID_RE.test(entityId)) continue;
-    const target = await getMergedObjectTarget(db, scope, entityId);
-    const currentId = target?.id ?? entityId;
-    if (!resolved.includes(currentId)) resolved.push(currentId);
-  }
-  return resolved;
-}
-
-export async function getObjectMergePreview(
-  db: Db,
-  scope: TeamScopeCore,
-  entityIds: string[],
-  survivorId?: string,
-): Promise<ObjectMergePreview> {
-  await scope.requireMembership();
-  const ids = await resolveCurrentObjectIds(db, scope, entityIds);
-  const resolvedSurvivorId = survivorId
-    ? ((await getMergedObjectTarget(db, scope, survivorId))?.id ?? survivorId)
-    : undefined;
-  if (ids.length < 2) throw new Error('Select at least two objects to merge');
-  if (ids.length > 10) throw new Error('Merge at most 10 objects at once');
-
-  const rows = await db
-    .select()
-    .from(entities)
-    .where(
-      and(
-        eq(entities.teamId, scope.teamId),
-        inArray(entities.id, ids),
-        isNull(entities.mergedIntoId),
-      ),
-    );
-  if (rows.length !== ids.length) throw new Error('One or more objects no longer exists');
-  const objects = rows
-    .map(toObjectRow)
-    .sort((a, b) => a.canonicalName.localeCompare(b.canonicalName));
-  if (!canMergeTypes(objects)) {
-    throw new Error('Only same-type objects can be merged, except company/vendor cleanup');
-  }
-
-  const survivor = objects.find((row) => row.id === resolvedSurvivorId) ?? objects[0];
-  if (!survivor) throw new Error('Survivor object not found');
-  const losers = objects.filter((row) => row.id !== survivor.id);
-
-  async function getFactSamples(
-    objectIds: string[],
-  ): Promise<ObjectMergePreview['factSamplesByObjectId']> {
-    const rankedFacts = db
-      .select({
-        entityId: factEntities.entityId,
-        id: factsTable.id,
-        statement: factsTable.statement,
-        confidence: factsTable.confidence,
-        rawEventId: factsTable.rawEventId,
-        extractedAt: factsTable.extractedAt,
-        rank: sql<number>`row_number() over (partition by ${factEntities.entityId} order by ${factsTable.extractedAt} desc, ${factsTable.id} desc)`.as(
-          'fact_sample_rank',
-        ),
-      })
-      .from(factEntities)
-      .innerJoin(factsTable, eq(factsTable.id, factEntities.factId))
-      .innerJoin(rawEvents, eq(rawEvents.id, factsTable.rawEventId))
-      .where(
-        and(
-          inArray(factEntities.entityId, objectIds),
-          eq(factsTable.teamId, scope.teamId),
-          eq(rawEvents.teamId, scope.teamId),
-          rawEventVisibility(scope),
-        ),
-      )
-      .as('ranked_object_facts');
-
-    const rows = await db
-      .select({
-        entityId: rankedFacts.entityId,
-        id: rankedFacts.id,
-        statement: rankedFacts.statement,
-        confidence: rankedFacts.confidence,
-        rawEventId: rankedFacts.rawEventId,
-        extractedAt: rankedFacts.extractedAt,
-      })
-      .from(rankedFacts)
-      .where(sql`${rankedFacts.rank} <= 6`)
-      .orderBy(rankedFacts.entityId, rankedFacts.rank);
-
-    const samplesByObjectId: ObjectMergePreview['factSamplesByObjectId'] = Object.fromEntries(
-      objectIds.map((id) => [id, []]),
-    );
-    for (const row of rows) {
-      samplesByObjectId[row.entityId]?.push({
-        id: row.id,
-        statement: row.statement,
-        confidence: row.confidence,
-        rawEventId: row.rawEventId,
-        extractedAt: row.extractedAt,
-      });
-    }
-    return samplesByObjectId;
-  }
-
-  async function countMergeImpact(mergeIds: string[]): Promise<ObjectMergePreview['counts']> {
-    const [factCountRows, noteCountRows, relCountRows, taskCountRows] = await Promise.all([
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(factEntities)
-        .where(inArray(factEntities.entityId, mergeIds)),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(objectNotes)
-        .where(
-          and(
-            eq(objectNotes.teamId, scope.teamId),
-            inArray(objectNotes.entityId, mergeIds),
-            isNull(objectNotes.deletedAt),
-          ),
-        ),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(entityRelationships)
-        .where(
-          and(
-            eq(entityRelationships.teamId, scope.teamId),
-            or(
-              inArray(entityRelationships.fromEntityId, mergeIds),
-              inArray(entityRelationships.toEntityId, mergeIds),
-            ),
-          ),
-        ),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(entityRelationships)
-        .innerJoin(entities, eq(entities.id, entityRelationships.fromEntityId))
-        .where(
-          and(
-            eq(entityRelationships.teamId, scope.teamId),
-            inArray(entityRelationships.toEntityId, mergeIds),
-            eq(entityRelationships.kind, 'child'),
-            eq(entities.teamId, scope.teamId),
-            eq(entities.type, 'task'),
-            isNull(entities.archivedAt),
-            isNull(entities.mergedIntoId),
-            ne(entities.status, 'done'),
-            ne(entities.status, 'cancelled'),
-          ),
-        ),
-    ]);
-    return {
-      facts: factCountRows[0]?.count ?? 0,
-      notes: noteCountRows[0]?.count ?? 0,
-      relationships: relCountRows[0]?.count ?? 0,
-      openTasks: taskCountRows[0]?.count ?? 0,
-    };
-  }
-
-  const mergeCounts = await countMergeImpact(ids);
-  const countEntries = objects.map((object) => [object.id, mergeCounts] as const);
-  const countsBySurvivorId = Object.fromEntries(countEntries);
-  const counts = countsBySurvivorId[survivor.id] ?? {
-    facts: 0,
-    notes: 0,
-    relationships: 0,
-    openTasks: 0,
-  };
-  const factSamplesByObjectId = await getFactSamples(ids);
-
-  return {
-    objects,
-    survivorId: survivor.id,
-    aliasesToAdd: mergeAliases(survivor, losers).filter(
-      (alias) =>
-        !survivor.aliases.some((existing) => existing.toLowerCase() === alias.toLowerCase()),
-    ),
-    factSamplesByObjectId,
-    counts,
-    countsBySurvivorId,
-  };
 }
 
 export interface TaskFieldEvidence {
@@ -5381,9 +4732,11 @@ export async function archiveSuggestedProjectIfUnused(
 function suggestionCreatedObjectAdoptionCondition(
   teamId: string,
   entityId: string,
-  createdAt: Date,
   suggestionItemId: string,
 ): SQL {
+  // Compared in SQL: a JS Date drops microseconds, so rows written with the
+  // object itself would look like later activity.
+  const createdAt = entities.createdAt;
   return sql`(
     EXISTS (
       SELECT 1
@@ -5481,7 +4834,6 @@ export async function archiveSuggestionCreatedObjectIfUnadopted(
       .select({
         id: entities.id,
         type: entities.type,
-        createdAt: entities.createdAt,
         archivedAt: entities.archivedAt,
       })
       .from(entities)
@@ -5504,12 +4856,7 @@ export async function archiveSuggestionCreatedObjectIfUnadopted(
         and(
           eq(entities.teamId, scope.teamId),
           eq(entities.id, created.id),
-          suggestionCreatedObjectAdoptionCondition(
-            scope.teamId,
-            created.id,
-            created.createdAt,
-            suggestionItemId,
-          ),
+          suggestionCreatedObjectAdoptionCondition(scope.teamId, created.id, suggestionItemId),
         ),
       )
       .limit(1);
@@ -5546,607 +4893,6 @@ export async function unarchiveObject(
     expectedUpdatedAt,
   });
   return { ...result.object, changedFields: result.changedFields };
-}
-
-export async function mergeObjects(
-  db: Db,
-  scope: TeamScopeCore,
-  input: { survivorId: string; mergedIds: string[]; actor: UpdateActor },
-): Promise<{ survivor: ObjectRow; mergedIds: string[] }> {
-  await scope.requireMembership();
-  const requestedMergedIds = Array.from(new Set(input.mergedIds)).filter(
-    (id) => id !== input.survivorId,
-  );
-  const ids = [input.survivorId, ...requestedMergedIds];
-  if (!ids.every((id) => UUID_RE.test(id))) throw new Error('Invalid entity id');
-  if (ids.length < 2) throw new Error('Select at least two objects to merge');
-  if (ids.length > 10) throw new Error('Merge at most 10 objects at once');
-
-  const result = await db.transaction(async (tx) => {
-    await lockBoardImports(tx, scope.teamId);
-    const rows = await tx
-      .select()
-      .from(entities)
-      .where(and(eq(entities.teamId, scope.teamId), inArray(entities.id, ids)))
-      .orderBy(asc(entities.id))
-      .for('update');
-    if (rows.length !== ids.length) throw new Error('One or more objects no longer exists');
-    if (rows.some((row) => row.mergedIntoId))
-      throw new Error('Merged objects cannot be merged again');
-
-    const objects = rows.map(toObjectRow);
-    if (!canMergeTypes(objects)) {
-      throw new Error('Only same-type objects can be merged, except company/vendor cleanup');
-    }
-    const survivor = objects.find((row) => row.id === input.survivorId);
-    if (!survivor) throw new Error('Survivor object not found');
-    const objectsById = new Map(objects.map((row) => [row.id, row]));
-    const losers = requestedMergedIds
-      .map((id) => objectsById.get(id))
-      .filter((row): row is ObjectRow => row !== undefined);
-    const loserIds = losers.map((row) => row.id);
-    const nextAliases = mergeAliases(survivor, losers);
-
-    const syncLinks = await tx
-      .select({
-        entityId: boardImportLinks.entityId,
-        itemId: boardImportLinks.itemId,
-        state: boardImportLinks.state,
-        field: boardImportLinks.field,
-      })
-      .from(boardImportLinks)
-      .where(
-        and(
-          eq(boardImportLinks.teamId, scope.teamId),
-          inArray(boardImportLinks.entityId, ids),
-          inArray(boardImportLinks.state, ['active', 'paused']),
-        ),
-      );
-    if (syncLinks.some((link) => objectsById.get(link.entityId)?.type !== survivor.type)) {
-      throw new Error(
-        'Choose a survivor of the synced object’s type or stop syncing before merging.',
-      );
-    }
-    const ownedLanes = new Set(
-      syncLinks.flatMap((link) =>
-        link.state === 'active' && link.field === 'lane' && link.itemId ? [link.itemId] : [],
-      ),
-    );
-
-    const relationships = await tx
-      .select()
-      .from(entityRelationships)
-      .where(
-        and(
-          eq(entityRelationships.teamId, scope.teamId),
-          or(
-            inArray(entityRelationships.fromEntityId, loserIds),
-            inArray(entityRelationships.toEntityId, loserIds),
-          ),
-        ),
-      );
-    for (const rel of relationships) {
-      const rawNextFrom = loserIds.includes(rel.fromEntityId) ? survivor.id : rel.fromEntityId;
-      const rawNextTo = loserIds.includes(rel.toEntityId) ? survivor.id : rel.toEntityId;
-      const { fromEntityId: nextFrom, toEntityId: nextTo } = canonicalRelationshipEndpoints(
-        rawNextFrom,
-        rawNextTo,
-        rel.kind,
-      );
-      if (nextFrom === nextTo) {
-        await tx.delete(entityRelationships).where(eq(entityRelationships.id, rel.id));
-        continue;
-      }
-      const existing = await tx
-        .select({ id: entityRelationships.id })
-        .from(entityRelationships)
-        .where(
-          and(
-            eq(entityRelationships.teamId, scope.teamId),
-            eq(entityRelationships.fromEntityId, nextFrom),
-            eq(entityRelationships.toEntityId, nextTo),
-            eq(entityRelationships.kind, rel.kind),
-            ne(entityRelationships.id, rel.id),
-          ),
-        )
-        .limit(1);
-      if (existing[0]) {
-        await tx.delete(entityRelationships).where(eq(entityRelationships.id, rel.id));
-      } else {
-        await tx
-          .update(entityRelationships)
-          .set({ fromEntityId: nextFrom, toEntityId: nextTo })
-          .where(eq(entityRelationships.id, rel.id));
-      }
-    }
-
-    await tx.execute(sql`
-      DELETE FROM ${factEntities} AS loser
-      USING ${factEntities} AS keeper
-      WHERE loser.entity_id IN (${sql.join(
-        loserIds.map((id) => sql`${id}`),
-        sql`, `,
-      )})
-        AND keeper.entity_id = ${survivor.id}
-        AND keeper.fact_id = loser.fact_id
-        AND keeper.role = loser.role
-    `);
-    await tx
-      .update(factEntities)
-      .set({ entityId: survivor.id })
-      .where(inArray(factEntities.entityId, loserIds));
-
-    await tx
-      .update(objectNotes)
-      .set({ entityId: survivor.id })
-      .where(and(eq(objectNotes.teamId, scope.teamId), inArray(objectNotes.entityId, loserIds)));
-    await tx
-      .update(objectChanges)
-      .set({ entityId: survivor.id })
-      .where(
-        and(eq(objectChanges.teamId, scope.teamId), inArray(objectChanges.entityId, loserIds)),
-      );
-    await tx
-      .update(notifications)
-      .set({ entityId: survivor.id })
-      .where(
-        and(eq(notifications.teamId, scope.teamId), inArray(notifications.entityId, loserIds)),
-      );
-    await tx
-      .update(chatSessions)
-      .set({ pinnedEntityId: survivor.id })
-      .where(
-        and(eq(chatSessions.teamId, scope.teamId), inArray(chatSessions.pinnedEntityId, loserIds)),
-      );
-    await tx.execute(sql`
-      INSERT INTO ${userPins} ("team_id", "user_id", "target_kind", "target_key", "sort_key", "created_at", "updated_at")
-      SELECT
-        "team_id",
-        "user_id",
-        'object',
-        ${survivor.id},
-        MIN("sort_key"),
-        MIN("created_at"),
-        MIN("updated_at")
-      FROM ${userPins}
-      WHERE "team_id" = ${scope.teamId}
-        AND "target_kind" = 'object'
-        AND "target_key" IN (${sql.join(
-          loserIds.map((id) => sql`${id}`),
-          sql`, `,
-        )})
-      GROUP BY "team_id", "user_id"
-      ON CONFLICT ("team_id", "user_id", "target_kind", "target_key") DO UPDATE
-      SET
-        "sort_key" = LEAST(${userPins}."sort_key", EXCLUDED."sort_key"),
-        "created_at" = LEAST(${userPins}."created_at", EXCLUDED."created_at"),
-        "updated_at" = LEAST(${userPins}."updated_at", EXCLUDED."updated_at")
-    `);
-    await tx
-      .delete(userPins)
-      .where(
-        and(
-          eq(userPins.teamId, scope.teamId),
-          eq(userPins.targetKind, 'object'),
-          inArray(userPins.targetKey, loserIds),
-        ),
-      );
-    await tx.execute(sql`
-      DELETE FROM ${calendarEventEntities} AS loser
-      USING ${calendarEventEntities} AS keeper
-      WHERE loser.team_id = ${scope.teamId}
-        AND loser.entity_id IN (${sql.join(
-          loserIds.map((id) => sql`${id}`),
-          sql`, `,
-        )})
-        AND keeper.team_id = loser.team_id
-        AND keeper.calendar_event_id = loser.calendar_event_id
-        AND keeper.entity_id = ${survivor.id}
-    `);
-    await tx
-      .update(calendarEventEntities)
-      .set({ entityId: survivor.id })
-      .where(
-        and(
-          eq(calendarEventEntities.teamId, scope.teamId),
-          inArray(calendarEventEntities.entityId, loserIds),
-        ),
-      );
-
-    const now = new Date();
-    const dueDateCalendarSyncResults: DueDateCalendarSyncResult[] = [];
-    const loserBoardItems = await tx
-      .select({ item: boardItems, board: boards })
-      .from(boardItems)
-      .innerJoin(boards, eq(boardItems.boardId, boards.id))
-      .where(and(eq(boardItems.teamId, scope.teamId), inArray(boardItems.entityId, loserIds)));
-    for (const { item, board } of loserBoardItems) {
-      if (item.archivedAt) {
-        const updatedItem = { ...item, entityId: survivor.id, updatedAt: now };
-        await tx
-          .update(boardItems)
-          .set({ entityId: updatedItem.entityId, updatedAt: updatedItem.updatedAt })
-          .where(and(eq(boardItems.id, item.id), eq(boardItems.teamId, scope.teamId)));
-        dueDateCalendarSyncResults.push(
-          await syncBoardItemDueDateCalendarEvent(tx, updatedItem, survivor, board),
-        );
-        continue;
-      }
-
-      const duplicateActive = await tx
-        .select({ id: boardItems.id })
-        .from(boardItems)
-        .where(
-          and(
-            eq(boardItems.teamId, scope.teamId),
-            eq(boardItems.boardId, item.boardId),
-            eq(boardItems.entityId, survivor.id),
-            isNull(boardItems.archivedAt),
-          ),
-        )
-        .limit(1);
-      const keeper = duplicateActive[0];
-      if (keeper) {
-        if (ownedLanes.has(item.id)) {
-          if (ownedLanes.has(keeper.id)) {
-            throw new Error('Both cards have a synced lane. Stop syncing one before merging.');
-          }
-          await tx
-            .update(boardItems)
-            .set({ laneId: item.laneId, updatedAt: now })
-            .where(and(eq(boardItems.teamId, scope.teamId), eq(boardItems.id, keeper.id)));
-          ownedLanes.add(keeper.id);
-        }
-        await tx
-          .update(boardImportLinks)
-          .set({ itemId: keeper.id })
-          .where(
-            and(eq(boardImportLinks.teamId, scope.teamId), eq(boardImportLinks.itemId, item.id)),
-          );
-        const updatedItem = { ...item, entityId: survivor.id, archivedAt: now, updatedAt: now };
-        await tx
-          .update(boardItems)
-          .set({
-            entityId: updatedItem.entityId,
-            archivedAt: updatedItem.archivedAt,
-            updatedAt: updatedItem.updatedAt,
-          })
-          .where(and(eq(boardItems.id, item.id), eq(boardItems.teamId, scope.teamId)));
-        dueDateCalendarSyncResults.push(
-          await syncBoardItemDueDateCalendarEvent(tx, updatedItem, survivor, board),
-        );
-      } else {
-        const updatedItem = { ...item, entityId: survivor.id, updatedAt: now };
-        await tx
-          .update(boardItems)
-          .set({ entityId: updatedItem.entityId, updatedAt: updatedItem.updatedAt })
-          .where(and(eq(boardItems.id, item.id), eq(boardItems.teamId, scope.teamId)));
-        dueDateCalendarSyncResults.push(
-          await syncBoardItemDueDateCalendarEvent(tx, updatedItem, survivor, board),
-        );
-      }
-    }
-    await tx
-      .update(boardImportLinks)
-      .set({ entityId: survivor.id })
-      .where(
-        and(
-          eq(boardImportLinks.teamId, scope.teamId),
-          inArray(boardImportLinks.entityId, loserIds),
-        ),
-      );
-    if (survivor.type === 'project') {
-      await tx
-        .update(boardImportRules)
-        .set({ projectId: survivor.id })
-        .where(
-          and(
-            eq(boardImportRules.teamId, scope.teamId),
-            inArray(boardImportRules.projectId, loserIds),
-          ),
-        );
-    }
-    await tx
-      .update(boardItemChanges)
-      .set({ entityId: survivor.id })
-      .where(
-        and(
-          eq(boardItemChanges.teamId, scope.teamId),
-          inArray(boardItemChanges.entityId, loserIds),
-        ),
-      );
-
-    const views = await tx
-      .select()
-      .from(objectViews)
-      .where(and(eq(objectViews.teamId, scope.teamId), inArray(objectViews.entityId, loserIds)));
-    for (const view of views) {
-      const existing = await tx
-        .select()
-        .from(objectViews)
-        .where(
-          and(
-            eq(objectViews.teamId, scope.teamId),
-            eq(objectViews.userId, view.userId),
-            eq(objectViews.entityId, survivor.id),
-          ),
-        )
-        .limit(1);
-      if (existing[0]) {
-        const lastVisitedAt =
-          existing[0].lastVisitedAt.getTime() > view.lastVisitedAt.getTime()
-            ? existing[0].lastVisitedAt
-            : view.lastVisitedAt;
-        await tx
-          .update(objectViews)
-          .set({ lastVisitedAt })
-          .where(
-            and(
-              eq(objectViews.teamId, scope.teamId),
-              eq(objectViews.userId, view.userId),
-              eq(objectViews.entityId, survivor.id),
-            ),
-          );
-        await tx
-          .delete(objectViews)
-          .where(
-            and(
-              eq(objectViews.teamId, scope.teamId),
-              eq(objectViews.userId, view.userId),
-              eq(objectViews.entityId, view.entityId),
-            ),
-          );
-      } else {
-        await tx
-          .update(objectViews)
-          .set({ entityId: survivor.id })
-          .where(
-            and(
-              eq(objectViews.teamId, scope.teamId),
-              eq(objectViews.userId, view.userId),
-              eq(objectViews.entityId, view.entityId),
-            ),
-          );
-      }
-    }
-
-    const facets = await tx
-      .select()
-      .from(objectIdentityFacets)
-      .where(
-        and(
-          eq(objectIdentityFacets.teamId, scope.teamId),
-          inArray(objectIdentityFacets.entityId, loserIds),
-        ),
-      );
-    for (const facet of facets) {
-      const duplicateConditions = [
-        and(
-          eq(objectIdentityFacets.status, 'approved'),
-          eq(objectIdentityFacets.kind, facet.kind),
-          eq(objectIdentityFacets.normalizedValue, facet.normalizedValue),
-        ),
-      ];
-      if (facet.externalId) {
-        duplicateConditions.push(
-          and(
-            eq(objectIdentityFacets.status, 'approved'),
-            eq(objectIdentityFacets.kind, facet.kind),
-            facet.provider
-              ? eq(objectIdentityFacets.provider, facet.provider)
-              : isNull(objectIdentityFacets.provider),
-            eq(objectIdentityFacets.externalId, facet.externalId),
-          ),
-        );
-      }
-      if (facet.kind === 'timeline_user' && facet.linkedUserId) {
-        duplicateConditions.push(
-          and(
-            eq(objectIdentityFacets.status, 'approved'),
-            eq(objectIdentityFacets.kind, 'timeline_user'),
-            eq(objectIdentityFacets.linkedUserId, facet.linkedUserId),
-          ),
-        );
-      }
-      const duplicate = await tx
-        .select({ id: objectIdentityFacets.id })
-        .from(objectIdentityFacets)
-        .where(
-          and(
-            eq(objectIdentityFacets.teamId, scope.teamId),
-            eq(objectIdentityFacets.entityId, survivor.id),
-            or(...duplicateConditions),
-          ),
-        )
-        .limit(1);
-      if (duplicate[0]) {
-        await tx
-          .update(objectIdentityFacets)
-          .set({ status: 'archived', archivedAt: new Date(), updatedAt: new Date() })
-          .where(eq(objectIdentityFacets.id, facet.id));
-      } else {
-        await tx
-          .update(objectIdentityFacets)
-          .set({ entityId: survivor.id, updatedAt: new Date() })
-          .where(eq(objectIdentityFacets.id, facet.id));
-      }
-    }
-
-    const rawEventId = randomUUID();
-    const eventText = `Merged ${losers.map((row) => row.canonicalName).join(', ')} into ${survivor.canonicalName}`;
-    const eventInsert = await tx
-      .insert(rawEvents)
-      .values({
-        id: rawEventId,
-        teamId: scope.teamId,
-        authorUserId: input.actor.kind === 'user' ? input.actor.userId : null,
-        source: 'system',
-        contentText: eventText,
-        occurredAt: new Date(),
-        visibility: 'team',
-        sourceMetadata: systemDirectWriteSourceMetadata({
-          rawEventId,
-          kind: 'object_merge',
-          metadata: {
-            entity_id: survivor.id,
-            merged_entity_ids: loserIds,
-            actor_kind: input.actor.kind,
-          },
-          snapshot: {
-            entity_id: survivor.id,
-            object_type: survivor.type,
-            canonical_name: survivor.canonicalName,
-            merged_entity_ids: loserIds,
-            merged_objects: losers.map((loser) => ({
-              id: loser.id,
-              canonicalName: loser.canonicalName,
-              type: loser.type,
-            })),
-            aliases: nextAliases,
-            actor_kind: input.actor.kind,
-            actor_user_id: input.actor.userId ?? null,
-          },
-        }),
-      })
-      .returning({ id: rawEvents.id });
-    const sourceEventId = eventInsert[0]?.id ?? null;
-    await normalizeSystemRawEventEvidence({
-      db: tx,
-      teamId: scope.teamId,
-      rawEventId: sourceEventId,
-    });
-    await reconcileObjectAuditLinks(tx, {
-      teamId: scope.teamId,
-      rawEventId: sourceEventId,
-      text: eventText,
-    });
-
-    await remapIntegrationSelectionObjectLinks(tx as unknown as Db, {
-      teamId: scope.teamId,
-      fromObjectIds: loserIds,
-      toObjectId: survivor.id,
-    });
-
-    await tx
-      .update(entities)
-      .set({ aliases: nextAliases, updatedAt: new Date() })
-      .where(eq(entities.id, survivor.id));
-    await tx
-      .update(entities)
-      .set({ mergedIntoId: survivor.id, updatedAt: new Date() })
-      .where(and(eq(entities.teamId, scope.teamId), inArray(entities.id, loserIds)));
-    dueDateCalendarSyncResults.push(
-      await tombstoneObjectDueDateCalendarEventsForEntities(tx, {
-        teamId: scope.teamId,
-        entityIds: loserIds,
-      }),
-    );
-
-    await tx.insert(objectChanges).values([
-      {
-        teamId: scope.teamId,
-        entityId: survivor.id,
-        actorUserId: input.actor.userId,
-        actorKind: input.actor.kind,
-        status: 'applied',
-        field: '__merge__',
-        previousValue: null,
-        newValue: {
-          survivor_id: survivor.id,
-          merged_entity_ids: loserIds,
-          aliases: nextAliases,
-        },
-        sourceEventId: null,
-      },
-      ...losers.map((loser) => ({
-        teamId: scope.teamId,
-        entityId: survivor.id,
-        actorUserId: input.actor.userId,
-        actorKind: input.actor.kind,
-        status: 'applied' as const,
-        field: '__merged_from__',
-        previousValue: { id: loser.id, canonicalName: loser.canonicalName, type: loser.type },
-        newValue: { mergedIntoId: survivor.id },
-        sourceEventId: null,
-      })),
-    ]);
-    await emitObjectDirectWriteOutput({
-      db: tx,
-      teamId: scope.teamId,
-      userId: scope.userId,
-      entityId: survivor.id,
-      objectType: survivor.type,
-      canonicalName: survivor.canonicalName,
-      actor: input.actor,
-      sourceEventId,
-      operation: 'merge',
-      systemEventKind: 'object_merge',
-      merge: {
-        mergedEntityIds: loserIds,
-        mergedObjects: losers.map((loser) => ({
-          id: loser.id,
-          canonicalName: loser.canonicalName,
-          type: loser.type,
-        })),
-        aliases: nextAliases,
-      },
-    });
-
-    const linkedTaskCategoryInvalidation =
-      survivor.type === 'project'
-        ? await invalidateLinkedTaskCategoriesForProject(tx, scope.teamId, survivor)
-        : { jobs: [], fanout: null };
-
-    const updatedRows = await tx
-      .select()
-      .from(entities)
-      .where(eq(entities.id, survivor.id))
-      .limit(1);
-    const updated = updatedRows[0];
-    if (!updated) throw new Error('Merge failed');
-    return {
-      survivor: toObjectRow(updated),
-      mergedIds: loserIds,
-      dueDateCalendarSync: mergeDueDateCalendarSyncResults(dueDateCalendarSyncResults),
-      linkedTaskCategoryJobs: linkedTaskCategoryInvalidation.jobs,
-      linkedTaskCategoryFanout: linkedTaskCategoryInvalidation.fanout,
-    };
-  });
-
-  runOrDeferPostCommit(scope, () => {
-    fireAndForgetEmbed(
-      () => dispatchDueDateCalendarEffects({ teamId: scope.teamId }, result.dueDateCalendarSync),
-      { teamId: scope.teamId, op: 'mergeObjectsDueDateCalendar' },
-    );
-    fireAndForgetEmbed(() => embedQueue.enqueueObjectEmbedJob(scope.teamId, result.survivor.id), {
-      teamId: scope.teamId,
-      objectId: result.survivor.id,
-      op: 'mergeObjects',
-    });
-    fireAndForgetEmbed(() => embedQueue.enqueueEntityEmbedJob(scope.teamId, result.survivor.id), {
-      teamId: scope.teamId,
-      entityId: result.survivor.id,
-      op: 'mergeObjects',
-    });
-    void fireAndForgetObjectSummaryRefresh(scope.postCommitDb ?? db, scope, result.survivor.id, {
-      teamId: scope.teamId,
-      objectId: result.survivor.id,
-      op: 'mergeObjects',
-    });
-    for (const mergedId of result.mergedIds) {
-      fireAndForgetEmbed(() => deleteMergedObjectEmbeddingPoints(scope.teamId, mergedId), {
-        teamId: scope.teamId,
-        entityId: mergedId,
-        op: 'mergeObjects:deleteMergedEmbeddings',
-      });
-    }
-    enqueueProjectTaskCategoryInvalidation(
-      scope.teamId,
-      { jobs: result.linkedTaskCategoryJobs, fanout: result.linkedTaskCategoryFanout },
-      'mergeObjects',
-    );
-  });
-  return result;
 }
 
 export async function addRelationship(
@@ -6926,10 +5672,7 @@ export async function setPersonCompany(
 
     // Oldest person↔company related link is the primary (matches listPrimaryCompaniesForPeople).
     const primary = existing[0] ?? null;
-    if (
-      (primary === null && companyId === null) ||
-      (primary !== null && primary.companyId === companyId)
-    ) {
+    if ((primary?.companyId ?? null) === companyId) {
       return {
         changed: false,
         company: company
@@ -8413,610 +7156,7 @@ export async function markVisited(db: Db, scope: TeamScopeCore, entityId: string
 
 // ---------- Notifications ----------
 
-export interface NotificationRow {
-  id: string;
-  kind:
-    | 'object_changed'
-    | 'task_due'
-    | 'board_item_due'
-    | 'task_overdue'
-    | 'follow_up_overdue'
-    | 'mention'
-    | 'agent_suggestion'
-    | 'connection_attention'
-    | 'calendar_reminder';
-  entityId: string | null;
-  objectChangeId: string | null;
-  agentSuggestionId: string | null;
-  summary: string;
-  payload: Record<string, unknown>;
-  createdAt: Date;
-  readAt: Date | null;
-}
-
-export async function listNotifications(
-  db: Db,
-  scope: TeamScopeCore,
-  filter: {
-    unreadOnly?: boolean;
-    limit?: number;
-    offset?: number;
-  } = {},
-): Promise<NotificationRow[]> {
-  await scope.requireMembership();
-  const conds = [eq(notifications.teamId, scope.teamId), eq(notifications.userId, scope.userId)];
-  if (filter.unreadOnly) conds.push(isNull(notifications.readAt));
-  const limit = Math.min(Math.max(filter.limit ?? 100, 1), NOTIFICATION_QUERY_LIMIT_MAX);
-  const offset = Math.max(filter.offset ?? 0, 0);
-  const rows = await db
-    .select()
-    .from(notifications)
-    .where(and(...conds))
-    .orderBy(desc(notifications.createdAt), desc(notifications.id))
-    .limit(limit)
-    .offset(offset);
-  return rows.map((r) => ({
-    id: r.id,
-    kind: r.kind,
-    entityId: r.entityId,
-    objectChangeId: r.objectChangeId,
-    agentSuggestionId: r.agentSuggestionId,
-    summary: r.summary,
-    payload: (r.payload ?? {}) as Record<string, unknown>,
-    createdAt: r.createdAt,
-    readAt: r.readAt,
-  }));
-}
-
-export async function notificationCount(
-  db: Db,
-  scope: TeamScopeCore,
-  filter: { unreadOnly?: boolean } = {},
-): Promise<number> {
-  await scope.requireMembership();
-  const conds = [eq(notifications.teamId, scope.teamId), eq(notifications.userId, scope.userId)];
-  if (filter.unreadOnly) conds.push(isNull(notifications.readAt));
-  const rows = await db
-    .select({ c: sql<number>`COUNT(*)::int` })
-    .from(notifications)
-    .where(and(...conds));
-  return rows[0]?.c ?? 0;
-}
-
-export async function unreadNotificationCount(db: Db, scope: TeamScopeCore): Promise<number> {
-  await scope.requireMembership();
-  const rows = await db
-    .select({ c: sql<number>`COUNT(*)::int` })
-    .from(notifications)
-    .where(
-      and(
-        eq(notifications.teamId, scope.teamId),
-        eq(notifications.userId, scope.userId),
-        isNull(notifications.readAt),
-      ),
-    );
-  return rows[0]?.c ?? 0;
-}
-
-export async function markNotificationRead(
-  db: Db,
-  scope: TeamScopeCore,
-  notificationId: string,
-): Promise<boolean> {
-  await scope.requireMembership();
-  if (!UUID_RE.test(notificationId)) return false;
-  const result = await db
-    .update(notifications)
-    .set({ readAt: new Date() })
-    .where(
-      and(
-        eq(notifications.id, notificationId),
-        eq(notifications.teamId, scope.teamId),
-        eq(notifications.userId, scope.userId),
-        isNull(notifications.readAt),
-      ),
-    )
-    .returning({ id: notifications.id });
-  return result.length > 0;
-}
-
-export async function markAllNotificationsRead(db: Db, scope: TeamScopeCore): Promise<number> {
-  await scope.requireMembership();
-  const result = await db
-    .update(notifications)
-    .set({ readAt: new Date() })
-    .where(
-      and(
-        eq(notifications.teamId, scope.teamId),
-        eq(notifications.userId, scope.userId),
-        isNull(notifications.readAt),
-      ),
-    )
-    .returning({ id: notifications.id });
-  return result.length;
-}
-
 // ---------- Chat sessions ----------
-
-export interface ChatSessionRow {
-  id: string;
-  surface: string;
-  title: string | null;
-  pinnedEntityId: string | null;
-  contextTrail: ChatContextRef[];
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-function chatSessionRowFromRecord(r: {
-  id: string;
-  surface: string;
-  title: string | null;
-  pinnedEntityId: string | null;
-  contextTrail: unknown;
-  createdAt: Date;
-  updatedAt: Date;
-}): ChatSessionRow {
-  return {
-    id: r.id,
-    surface: r.surface,
-    title: r.title,
-    pinnedEntityId: r.pinnedEntityId,
-    contextTrail: parseChatContextTrail(r.contextTrail),
-    createdAt: r.createdAt,
-    updatedAt: r.updatedAt,
-  };
-}
-
-export interface ChatMessageRow {
-  id: string;
-  role: 'user' | 'assistant' | 'tool' | 'system';
-  authorUserId: string | null;
-  content: unknown;
-  createdAt: Date;
-}
-
-export async function hasCompletedChatAnswer(db: Db, scope: TeamScopeCore): Promise<boolean> {
-  await scope.requireMembership();
-  const rows = await db
-    .select({ id: chatMessages.id })
-    .from(chatMessages)
-    .innerJoin(chatSessions, eq(chatMessages.sessionId, chatSessions.id))
-    .where(
-      and(
-        eq(chatMessages.teamId, scope.teamId),
-        eq(chatSessions.teamId, scope.teamId),
-        eq(chatSessions.createdBy, scope.userId),
-        isNull(chatSessions.archivedAt),
-        eq(chatMessages.role, 'assistant'),
-        sql`length(trim(coalesce(${chatMessages.content}->>'text', ''))) > 0`,
-      ),
-    )
-    .limit(1);
-  return rows.length > 0;
-}
-
-export async function listChatSessions(
-  db: Db,
-  scope: TeamScopeCore,
-  filter: {
-    pinnedEntityId?: string;
-    limit?: number;
-    cursor?: string | null;
-    includeArchived?: boolean;
-  } = {},
-): Promise<ChatSessionRow[]> {
-  await scope.requireMembership();
-  // Chat sessions are private to their creator within a team. Without
-  // the createdBy filter, every team member would see every other
-  // member's AI conversations in the sidebar and be able to read/write
-  // them. `createdBy` is set to `scope.userId` at session creation
-  // (see `createChatSession`) — every chat helper below mirrors this
-  // (createdBy + teamId) pair.
-  const conds = [eq(chatSessions.teamId, scope.teamId), eq(chatSessions.createdBy, scope.userId)];
-  if (!filter.includeArchived) conds.push(isNull(chatSessions.archivedAt));
-  if (filter.pinnedEntityId && UUID_RE.test(filter.pinnedEntityId)) {
-    conds.push(eq(chatSessions.pinnedEntityId, filter.pinnedEntityId));
-  }
-  const cursorSql = cursorCondition(filter.cursor, chatSessions.updatedAt, chatSessions.id);
-  if (cursorSql) conds.push(cursorSql);
-  const rows = await db
-    .select()
-    .from(chatSessions)
-    .where(and(...conds))
-    .orderBy(desc(chatSessions.updatedAt), desc(chatSessions.id))
-    .limit(Math.min(Math.max(filter.limit ?? 50, 1), 200));
-  return rows.map((r) => chatSessionRowFromRecord(r));
-}
-
-export async function createChatSession(
-  db: Db,
-  scope: TeamScopeCore,
-  input: {
-    title?: string | null;
-    pinnedEntityId?: string | null;
-    surface?: string;
-    contextTrail?: ChatContextRef[];
-  } = {},
-): Promise<ChatSessionRow> {
-  await scope.requireMembership();
-  const contextTrail = parseChatContextTrail(input.contextTrail);
-  const pinnedEntityId = input.pinnedEntityId ?? pinnedObjectIdFromContext(contextTrail) ?? null;
-  // If pinnedEntityId is given, verify team membership of that object.
-  if (pinnedEntityId) {
-    if (!UUID_RE.test(pinnedEntityId)) throw new Error('Invalid pinnedEntityId');
-    const ent = await db
-      .select({ id: entities.id })
-      .from(entities)
-      .where(and(eq(entities.id, pinnedEntityId), eq(entities.teamId, scope.teamId)))
-      .limit(1);
-    if (!ent[0]) throw new Error('Pinned object not in this team');
-  }
-  const rows = await db
-    .insert(chatSessions)
-    .values({
-      teamId: scope.teamId,
-      createdBy: scope.userId,
-      surface: input.surface ?? 'web',
-      title: input.title ?? null,
-      pinnedEntityId,
-      contextTrail,
-    })
-    .returning();
-  const r = rows[0];
-  if (!r) throw new Error('Failed to create chat session');
-  return chatSessionRowFromRecord(r);
-}
-
-/**
- * Lightweight existence + team-scope check. Use this instead of
- * `getChatSession` when you only need to validate that a session id is
- * legal for the current team — `getChatSession` also loads every message,
- * which grows unbounded over the life of a conversation and turns into
- * wasted bandwidth on every /api/chat turn.
- */
-export async function chatSessionExists(
-  db: Db,
-  scope: TeamScopeCore,
-  sessionId: string,
-): Promise<boolean> {
-  await scope.requireMembership();
-  if (!UUID_RE.test(sessionId)) return false;
-  // Archived sessions must not accept new persisted turns. Without this
-  // filter, `/api/chat` would happily route appendChatMessages into a
-  // session the user has archived from the sidebar — confusing because
-  // the chat appears "gone" from the UI but still grows in the DB.
-  const rows = await db
-    .select({ id: chatSessions.id })
-    .from(chatSessions)
-    .where(
-      and(
-        eq(chatSessions.id, sessionId),
-        eq(chatSessions.teamId, scope.teamId),
-        // See listChatSessions — sessions are per-user within a team.
-        eq(chatSessions.createdBy, scope.userId),
-        isNull(chatSessions.archivedAt),
-      ),
-    )
-    .limit(1);
-  return rows.length > 0;
-}
-
-export async function chatSessionTitleStatus(
-  db: Db,
-  scope: TeamScopeCore,
-  sessionId: string,
-): Promise<{ exists: boolean; needsTitle: boolean }> {
-  await scope.requireMembership();
-  if (!UUID_RE.test(sessionId)) return { exists: false, needsTitle: false };
-  const rows = await db
-    .select({ title: chatSessions.title })
-    .from(chatSessions)
-    .where(
-      and(
-        eq(chatSessions.id, sessionId),
-        eq(chatSessions.teamId, scope.teamId),
-        eq(chatSessions.createdBy, scope.userId),
-        isNull(chatSessions.archivedAt),
-      ),
-    )
-    .limit(1);
-  const row = rows[0];
-  return { exists: Boolean(row), needsTitle: row?.title === null };
-}
-
-export async function getChatSession(
-  db: Db,
-  scope: TeamScopeCore,
-  sessionId: string,
-): Promise<{ session: ChatSessionRow; messages: ChatMessageRow[] } | null> {
-  await scope.requireMembership();
-  if (!UUID_RE.test(sessionId)) return null;
-  // Archived sessions are also hidden from hydration. The chat page
-  // would otherwise render an archived transcript that the route then
-  // refuses to write to (chatSessionExists + appendChatMessages both
-  // filter archived), so the user sees old messages but every new turn
-  // returns session_not_found. Returning null here makes the page
-  // resolve activeSessionId to null and behave like a fresh chat.
-  const sessionRows = await db
-    .select()
-    .from(chatSessions)
-    .where(
-      and(
-        eq(chatSessions.id, sessionId),
-        eq(chatSessions.teamId, scope.teamId),
-        // See listChatSessions — sessions are per-user within a team.
-        eq(chatSessions.createdBy, scope.userId),
-        isNull(chatSessions.archivedAt),
-      ),
-    )
-    .limit(1);
-  const s = sessionRows[0];
-  if (!s) return null;
-  const msgs = await db
-    .select()
-    .from(chatMessages)
-    .where(and(eq(chatMessages.sessionId, sessionId), eq(chatMessages.teamId, scope.teamId)))
-    .orderBy(chatMessages.sequence);
-  return {
-    session: chatSessionRowFromRecord(s),
-    messages: msgs.map((m) => ({
-      id: m.id,
-      role: m.role,
-      authorUserId: m.authorUserId,
-      content: m.content,
-      createdAt: m.createdAt,
-    })),
-  };
-}
-
-export interface AppendChatMessageInput {
-  role: 'user' | 'assistant' | 'tool' | 'system';
-  content: unknown;
-  authorUserId?: string | null;
-}
-
-export async function appendChatMessages(
-  db: Db,
-  scope: TeamScopeCore,
-  sessionId: string,
-  messages: AppendChatMessageInput[],
-): Promise<void> {
-  await scope.requireMembership();
-  if (!UUID_RE.test(sessionId)) throw new Error('Invalid sessionId');
-  if (messages.length === 0) return;
-  await db.transaction(async (tx) => {
-    // Reject archived sessions: belt-and-braces with `chatSessionExists`
-    // in the route. A session archived between the route's existence
-    // check and this append would otherwise grow under the user's nose.
-    const sessionRows = await tx
-      .select({ id: chatSessions.id })
-      .from(chatSessions)
-      .where(
-        and(
-          eq(chatSessions.id, sessionId),
-          eq(chatSessions.teamId, scope.teamId),
-          // See listChatSessions — sessions are per-user within a team.
-          // Without this, /api/chat could write a teammate's message into
-          // someone else's transcript.
-          eq(chatSessions.createdBy, scope.userId),
-          isNull(chatSessions.archivedAt),
-        ),
-      )
-      .limit(1);
-    if (!sessionRows[0]) throw new Error('Session not found');
-    await tx.insert(chatMessages).values(
-      messages.map((m) => ({
-        teamId: scope.teamId,
-        sessionId,
-        role: m.role,
-        authorUserId: m.authorUserId ?? null,
-        content: m.content as never,
-      })),
-    );
-    await tx
-      .update(chatSessions)
-      .set({ updatedAt: new Date() })
-      .where(eq(chatSessions.id, sessionId));
-  });
-}
-
-export async function setChatSessionTitle(
-  db: Db,
-  scope: TeamScopeCore,
-  sessionId: string,
-  title: string,
-  options: { touchUpdatedAt?: boolean } = {},
-): Promise<void> {
-  await scope.requireMembership();
-  if (!UUID_RE.test(sessionId)) return;
-  await db
-    .update(chatSessions)
-    .set(options.touchUpdatedAt === false ? { title } : { title, updatedAt: new Date() })
-    .where(
-      and(
-        eq(chatSessions.id, sessionId),
-        eq(chatSessions.teamId, scope.teamId),
-        // See listChatSessions — sessions are per-user within a team.
-        eq(chatSessions.createdBy, scope.userId),
-      ),
-    );
-}
-
-export async function setUniqueChatSessionTitle(
-  db: Db,
-  scope: TeamScopeCore,
-  sessionId: string,
-  title: string,
-  options: { touchUpdatedAt?: boolean } = {},
-): Promise<void> {
-  await scope.requireMembership();
-  if (!UUID_RE.test(sessionId)) return;
-  await db.transaction(async (tx) => {
-    const lockKey = `${scope.teamId}:${scope.userId}:chat-title`;
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
-
-    const targetRows = await tx
-      .select({ id: chatSessions.id, title: chatSessions.title })
-      .from(chatSessions)
-      .where(
-        and(
-          eq(chatSessions.id, sessionId),
-          eq(chatSessions.teamId, scope.teamId),
-          eq(chatSessions.createdBy, scope.userId),
-          isNull(chatSessions.archivedAt),
-        ),
-      )
-      .limit(1);
-    const target = targetRows[0];
-    if (target?.title !== null) return;
-
-    const existingRows = await tx
-      .select({ title: chatSessions.title })
-      .from(chatSessions)
-      .where(
-        and(
-          eq(chatSessions.teamId, scope.teamId),
-          eq(chatSessions.createdBy, scope.userId),
-          ne(chatSessions.id, sessionId),
-          isNull(chatSessions.archivedAt),
-          isNotNull(chatSessions.title),
-        ),
-      );
-    const uniqueTitle = uniqueChatTitle(
-      title,
-      existingRows.map((row) => row.title).filter((value): value is string => value !== null),
-    );
-    await tx
-      .update(chatSessions)
-      .set(
-        options.touchUpdatedAt === false
-          ? { title: uniqueTitle }
-          : { title: uniqueTitle, updatedAt: new Date() },
-      )
-      .where(eq(chatSessions.id, sessionId));
-  });
-}
-
-export async function linkChatSessionToObject(
-  db: Db,
-  scope: TeamScopeCore,
-  sessionId: string,
-  entityId: string | null,
-): Promise<void> {
-  await scope.requireMembership();
-  if (!UUID_RE.test(sessionId)) return;
-  if (entityId !== null && !UUID_RE.test(entityId)) return;
-  // Verify the entity belongs to this team before pinning. The WHERE on
-  // chat_sessions only checks the session's team; without this re-select a
-  // caller could pin a session to another team's entity UUID, and the
-  // session page would render an object id that resolves to nothing (or
-  // worse — to that entity, if a future tool walks the pinned id without
-  // its own team check). Mirror the guard from `createChatSession`.
-  if (entityId !== null) {
-    const ent = await db
-      .select({ id: entities.id })
-      .from(entities)
-      .where(and(eq(entities.id, entityId), eq(entities.teamId, scope.teamId)))
-      .limit(1);
-    if (!ent[0]) throw new Error('Pinned object not in this team');
-  }
-  await db
-    .update(chatSessions)
-    .set({ pinnedEntityId: entityId, updatedAt: new Date() })
-    .where(
-      and(
-        eq(chatSessions.id, sessionId),
-        eq(chatSessions.teamId, scope.teamId),
-        // See listChatSessions — sessions are per-user within a team.
-        eq(chatSessions.createdBy, scope.userId),
-      ),
-    );
-}
-
-export async function mergeChatSessionContextTrail(
-  db: Db,
-  scope: TeamScopeCore,
-  sessionId: string,
-  incoming: ChatContextRef[],
-): Promise<ChatContextRef[]> {
-  await scope.requireMembership();
-  if (!UUID_RE.test(sessionId)) return [];
-  const nextTrail = parseChatContextTrail(incoming);
-  if (nextTrail.length === 0) {
-    const existing = await db
-      .select({ contextTrail: chatSessions.contextTrail })
-      .from(chatSessions)
-      .where(
-        and(
-          eq(chatSessions.id, sessionId),
-          eq(chatSessions.teamId, scope.teamId),
-          eq(chatSessions.createdBy, scope.userId),
-          isNull(chatSessions.archivedAt),
-        ),
-      )
-      .limit(1);
-    return parseChatContextTrail(existing[0]?.contextTrail);
-  }
-
-  const rows = await db
-    .select({ contextTrail: chatSessions.contextTrail })
-    .from(chatSessions)
-    .where(
-      and(
-        eq(chatSessions.id, sessionId),
-        eq(chatSessions.teamId, scope.teamId),
-        eq(chatSessions.createdBy, scope.userId),
-        isNull(chatSessions.archivedAt),
-      ),
-    )
-    .limit(1);
-  if (!rows[0]) return [];
-  const existing = parseChatContextTrail(rows[0].contextTrail);
-  const merged = mergeChatContextTrail(existing, nextTrail);
-  if (chatContextTrailEqual(existing, merged)) return existing;
-  await db
-    .update(chatSessions)
-    .set({ contextTrail: merged })
-    .where(
-      and(
-        eq(chatSessions.id, sessionId),
-        eq(chatSessions.teamId, scope.teamId),
-        eq(chatSessions.createdBy, scope.userId),
-        isNull(chatSessions.archivedAt),
-      ),
-    );
-  return merged;
-}
-
-export async function archiveChatSession(
-  db: Db,
-  scope: TeamScopeCore,
-  sessionId: string,
-): Promise<void> {
-  await scope.requireMembership();
-  if (!UUID_RE.test(sessionId)) return;
-  await db.transaction(async (tx) => {
-    const archived = await tx
-      .update(chatSessions)
-      .set({ archivedAt: new Date(), updatedAt: new Date() })
-      .where(
-        and(
-          eq(chatSessions.id, sessionId),
-          eq(chatSessions.teamId, scope.teamId),
-          // See listChatSessions — sessions are per-user within a team.
-          eq(chatSessions.createdBy, scope.userId),
-        ),
-      )
-      .returning({ id: chatSessions.id });
-    if (!archived[0]) return;
-    await resetSurfaceSessionByIdInTransaction(tx, {
-      sessionId,
-      teamId: scope.teamId,
-      userId: scope.userId,
-    });
-  });
-}
 
 // ---------- Object changes (queries + agent suggestions + review) ----------
 
@@ -9391,6 +7531,8 @@ export function createObjectScope(db: Db, scope: TeamScopeCore) {
       >,
     ) => searchObjectsBySummary(db, scope, input),
     getObject: (idOrName: string) => getObject(db, scope, idOrName),
+    getObjectRecord: (idOrName: string) => getObjectRecord(db, scope, idOrName),
+    getObjectWithProposals: (id: string) => getObjectWithProposals(db, scope, id),
     findActiveObjectsByNameOrAlias: (type: 'person' | 'project', name: string) =>
       findActiveObjectsByNameOrAlias(db, scope, type, name, true),
     findActiveProjectsByNameOrAlias: (name: string) =>

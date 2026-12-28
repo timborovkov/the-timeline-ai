@@ -3,6 +3,7 @@
 import { BOARD_LANE_KINDS, BOARD_TEMPLATE_KINDS } from '@timeline/db/contracts/board-kinds';
 import * as boardDomain from '@timeline/shared/boards';
 import * as objects from '@timeline/shared/objects';
+import { postgresError } from '@timeline/shared/postgres-errors';
 import { z } from 'zod';
 
 import type { ActionState } from '@/lib/action-result';
@@ -76,11 +77,12 @@ const quickCreateSchema = z.object({
 
 function friendlyError(err: unknown, fallback: string): string {
   if (err instanceof z.ZodError) return err.issues[0]?.message ?? 'Invalid board settings';
-  if (err && typeof err === 'object' && 'code' in err) {
-    const code = (err as { code?: unknown }).code;
-    if (code === '23505') return 'That item is already on this board.';
-    if (code === '23503') return 'Linked record no longer exists.';
-  }
+  const failure = postgresError(err);
+  if (failure?.code === '23505')
+    return failure.constraint === 'entities_team_type_canonical_name_unq'
+      ? 'An object with that name already exists.'
+      : 'That item is already on this board.';
+  if (failure?.code === '23503') return 'Linked record no longer exists.';
   return publicActionError(err, {
     operation: fallback,
     fallback: 'Board action failed.',

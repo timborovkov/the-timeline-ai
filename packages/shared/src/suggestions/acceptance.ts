@@ -523,6 +523,7 @@ export async function acceptAll(
   ctx: SuggestionContext,
   suggestionId: string,
 ): Promise<{ accepted: number; failed: number; failedItemIds: string[] }> {
+  await recoverInterruptedTaskCreateAcceptances(ctx);
   const bundle = await loadBundle(ctx, suggestionId);
   if (!bundle) return { accepted: 0, failed: 0, failedItemIds: [] };
   let accepted = 0;
@@ -551,6 +552,7 @@ export async function acceptSelected(
   },
 ): Promise<{ accepted: number; failed: number; failedItemIds: string[] }> {
   const itemIds = [...new Set(input.itemIds)];
+  await recoverInterruptedTaskCreateAcceptances(ctx);
   const bundle = await loadBundle(ctx, input.suggestionId);
   if (!bundle) return { accepted: 0, failed: itemIds.length, failedItemIds: itemIds };
   const selectedIds = new Set(itemIds);

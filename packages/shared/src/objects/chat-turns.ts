@@ -14,7 +14,16 @@ export interface ChatTurnInput {
   assistantMessage: UIMessage;
   metadata?: Record<string, unknown>;
   approvalClaimId?: string;
-  save?: { id: string; expectedRevision: string | null; replace?: boolean };
+  save?: {
+    id: string;
+    expectedRevision: string | null;
+    replace?: boolean;
+    /**
+     * Questions this turn's conversation already contains. A stopped answer to one of them is
+     * saved after the browser has moved on, so it may land while this turn runs.
+     */
+    knownUserMessageIds?: string[];
+  };
 }
 
 function revision(row: { id: string; content: unknown } | undefined): string | null {
@@ -135,9 +144,15 @@ export function createChatTurnScope(db: Db, scope: TeamScopeCore) {
           if ((existing?.content as TurnContent | undefined)?.turn_save_id === input.save.id)
             return 'saved';
           const expectedHead = input.save.replace ? existing : await latest(tx, sessionId);
+          const stoppedUserMessageId = (expectedHead?.content as TurnContent | undefined)
+            ?.stopped_user_message_id;
+          const followsStoppedAnswer =
+            !input.save.replace &&
+            typeof stoppedUserMessageId === 'string' &&
+            input.save.knownUserMessageIds?.includes(stoppedUserMessageId);
           if (
             (input.save.replace && !existing) ||
-            revision(expectedHead) !== input.save.expectedRevision
+            (revision(expectedHead) !== input.save.expectedRevision && !followsStoppedAnswer)
           )
             return 'conflict';
         }

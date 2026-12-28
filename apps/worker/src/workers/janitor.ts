@@ -32,6 +32,7 @@ import {
   activeWorkspaceCondition,
   isInactiveWorkspaceError,
 } from '@timeline/shared/platform-admin/runtime';
+import { listTeamsWithInterruptedTaskCreateAcceptances } from '@timeline/shared/suggestions';
 import { withTeam } from '@timeline/shared/team-scope';
 import {
   expireTimelineMomentHeadlineRequests,
@@ -44,6 +45,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { sweepOrphanDriveTransientExtracts } from '#src/integrations/drive-extract-runtime.js';
 import { startQueueWorker } from '#src/job-runner.js';
 import { captureWorkerException } from '#src/monitoring.js';
+import { deleteExpiredTeamExportArchives } from '#src/workers/teamExport.js';
 
 // Keyset paging by id keeps memory bounded on a backlog that hasn't been
 // swept in a while. UUIDs sort lexicographically — total + stable, which
@@ -84,6 +86,7 @@ export interface JanitorTickResult {
   meetingsRequeued: number;
   taskCategoriesRequeued: number;
   taskCategoryFanoutsRequeued: number;
+  taskAcceptancesRecovered: number;
   timelineMomentPinsDeleted: number;
   mcpOAuthAuthorizationCodesDeleted: number;
   mcpOAuthTokensDeleted: number;
@@ -123,6 +126,7 @@ export async function processJanitorTick(deps: JanitorDeps): Promise<JanitorTick
     enqueueTaskCategory,
   );
   await expirePausedDerivedWork(deps.db, usage);
+  const taskAcceptancesRecovered = await sweepInterruptedTaskAcceptances(deps.db);
   const timelineMomentPinsDeleted = await sweepDeletedTimelineMomentPins(deps.db);
   const mcpOAuthDeleted = await sweepExpiredMcpOAuthCredentials(deps.db);
   const sweepDriveExtracts =
@@ -137,6 +141,7 @@ export async function processJanitorTick(deps: JanitorDeps): Promise<JanitorTick
     meetingsRequeued,
     taskCategoriesRequeued,
     taskCategoryFanoutsRequeued,
+    taskAcceptancesRecovered,
     timelineMomentPinsDeleted,
     mcpOAuthAuthorizationCodesDeleted: mcpOAuthDeleted.authorizationCodesDeleted,
     mcpOAuthTokensDeleted: mcpOAuthDeleted.tokensDeleted,
@@ -169,6 +174,19 @@ async function sweepExpiredMcpOAuthCredentials(db: Db) {
     total.grantsDeleted += result.grantsDeleted;
   }
   return total;
+}
+
+async function sweepInterruptedTaskAcceptances(db: Db): Promise<number> {
+  let recovered = 0;
+  for (const teamId of await listTeamsWithInterruptedTaskCreateAcceptances(db)) {
+    const scope = withTeam(db, teamId, MCP_TEAM_ACTOR_USER_ID, { skipMembershipCheck: true });
+    try {
+      recovered += await scope.suggestions.recoverInterruptedTaskCreateAcceptances();
+    } catch (error) {
+      if (!isInactiveWorkspaceError(error)) throw error;
+    }
+  }
+  return recovered;
 }
 
 async function sweepDeletedTimelineMomentPins(db: Db): Promise<number> {
@@ -575,6 +593,10 @@ async function runJanitorJob(db: Db, job: Job<queue.JanitorJobData>) {
   await runMaintenanceStep('diagnostic_report_retention', async () => {
     const deleted = await pruneDiagnosticReports(db);
     if (deleted > 0) log.info({ deleted }, 'janitor: expired diagnostic reports removed');
+  });
+  await runMaintenanceStep('expired_team_export_archives', async () => {
+    const deleted = await deleteExpiredTeamExportArchives({ db });
+    if (deleted > 0) log.info({ deleted }, 'janitor: expired team export archives deleted');
   });
   await runMaintenanceStep('evaluation_trace_cleanup', async () => {
     const cleanup = await pruneEvaluationTraces(db);

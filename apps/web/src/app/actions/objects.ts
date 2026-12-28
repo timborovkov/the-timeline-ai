@@ -2,6 +2,7 @@
 import { IDENTITY_FACET_KINDS, RELATIONSHIP_KINDS } from '@timeline/db/contracts/object-kinds';
 import { bucketAnalyticsCount, bucketSearchResultCount } from '@timeline/shared/analytics';
 import * as objects from '@timeline/shared/objects';
+import { postgresError } from '@timeline/shared/postgres-errors';
 import { enqueueSuggestionJob } from '@timeline/shared/queue';
 import * as rateLimit from '@timeline/shared/rate-limit';
 import { taskCategorySchema } from '@timeline/shared/task-categories/types';
@@ -297,18 +298,15 @@ export async function loadObjectRowsAction(input: unknown): Promise<{
 }
 
 /**
- * Map opaque Postgres error codes to UI-friendly messages. drizzle/postgres-js
- * exposes `err.code` (the 5-char SQLSTATE) on driver errors. Without this
+ * Map opaque Postgres error codes to UI-friendly messages. Without this
  * mapping, the user sees the raw 'duplicate key value violates unique
  * constraint "entities_team_type_canonical_name_unq"' string in the toast.
  */
 function friendlyError(err: unknown, fallback: string): string {
-  if (err && typeof err === 'object' && 'code' in err) {
-    const code = (err as { code?: unknown }).code;
-    if (code === '23505') return 'An object with that name already exists.';
-    if (code === '23503') return 'Linked record no longer exists.';
-    if (code === '23514') return 'Value violates a constraint.';
-  }
+  const code = postgresError(err)?.code;
+  if (code === '23505') return 'An object with that name already exists.';
+  if (code === '23503') return 'Linked record no longer exists.';
+  if (code === '23514') return 'Value violates a constraint.';
   return publicActionError(err, {
     operation: fallback.toLowerCase().replace(/\s+/g, '_'),
     fallback,
@@ -578,7 +576,7 @@ export async function updateObjectMetadataAction(input: unknown): Promise<Object
     const r = await resolveScope();
     if (!r.ok) return { error: r.error };
     try {
-      const current = await r.scope.objects.getObject(parsed.data.id);
+      const current = await r.scope.objects.getObjectRecord(parsed.data.id);
       if (!current) return { error: 'Object not found' };
       const validated = objects.parseObjectMetadataPatch(current.type, parsed.data.metadata);
       if (!validated.ok) return { error: validated.error };
@@ -703,7 +701,7 @@ export async function structureContactFromBoardNotesAction(
     try {
       const { extractContactsFromText } =
         await import('@timeline/shared/conversational/contact-artifacts');
-      const detail = await r.scope.objects.getObject(parsed.data.entityId);
+      const detail = await r.scope.objects.getObjectRecord(parsed.data.entityId);
       if (!detail) return { error: 'Object not found' };
       if (!objects.objectSupportsIdentityFacets(detail.type)) {
         return { error: 'Contact structuring is only available for people and companies' };
@@ -1101,7 +1099,7 @@ export async function repairObjectMemoryAction(input: unknown): Promise<ObjectAc
     const r = await resolveScope();
     if (!r.ok) return { error: r.error };
     try {
-      const object = await r.scope.objects.getObject(parsed.data.id);
+      const object = await r.scope.objects.getObjectRecord(parsed.data.id);
       if (!object) return { error: 'Object not found' };
       if (object.archivedAt) return { error: 'Repair memory is unavailable for archived objects' };
       const result = await enqueueSuggestionJob(

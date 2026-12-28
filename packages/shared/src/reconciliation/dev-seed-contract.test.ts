@@ -273,6 +273,7 @@ describe('reconciliation cutover contracts', () => {
       'packages/shared/src/ingest-webhooks/accept.ts',
       'packages/shared/src/integrations/event-writer.ts',
       'packages/shared/src/objects/index.ts',
+      'packages/shared/src/objects/merge.ts',
       'packages/shared/src/slack/dispatcher.ts',
       'packages/shared/src/team-scope.ts',
       'packages/shared/src/telegram/dispatcher.ts',
@@ -287,6 +288,7 @@ describe('reconciliation cutover contracts', () => {
         'normalizeRawEventsToEvidence',
         'normalizeIntegrationEventsToEvidence',
         'normalizeCalendarRawEventIds',
+        'normalizeSystemRawEventEvidence',
         'reconciliationEvidence',
       ].some((needle) => source.includes(needle));
     });
@@ -305,6 +307,7 @@ describe('reconciliation cutover contracts', () => {
         'payloadDigest',
         'source_payload_digest',
         'buildCalendarSourcePayloadMetadata',
+        'systemDirectWriteSourceMetadata',
         'reconciliationEvidence',
       ].some((needle) => source.includes(needle));
     });

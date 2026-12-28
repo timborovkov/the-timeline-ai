@@ -498,6 +498,43 @@ describe('withTeam timeline semantic search', () => {
     expect(result.evidence.filter((row) => row.role === 'core')).toHaveLength(24);
   });
 
+  it('links records through visible facts without one read per event', async () => {
+    const [shared, hidden, foreign] = [1, 2, 3].map(() => crypto.randomUUID());
+    await pg.exec(`
+      INSERT INTO entities (id, team_id, type, canonical_name) VALUES
+        ('${shared}', '${TEAM_A}', 'project', 'Shared escalation'),
+        ('${hidden}', '${TEAM_A}', 'project', 'Owner-only plan'),
+        ('${foreign}', '${TEAM_B}', 'project', 'Other team plan');
+      INSERT INTO facts (id, team_id, raw_event_id, statement, confidence, model_version) VALUES
+        ('${shared}', '${TEAM_A}', '${SPECIFIC_EVENT}', 'Shared fact', 0.9, 'test-model'),
+        ('${hidden}', '${TEAM_A}', '${PRIVATE_EVENT}', 'Hidden fact', 0.9, 'test-model');
+      INSERT INTO fact_entities (fact_id, entity_id, role) VALUES
+        ('${TEAM_FACT}', '${ENTITY_ID}', 'subject'),
+        ('${shared}', '${shared}', 'subject'),
+        ('${hidden}', '${hidden}', 'subject'),
+        ('${OTHER_TEAM_FACT}', '${foreign}', 'subject');
+    `);
+    const eventIds = [SPECIFIC_EVENT, PRIVATE_EVENT, TEAM_EVENT, OTHER_TEAM_EVENT];
+    const timeline = scopeFor(MEMBER).timeline;
+    const query = vi.spyOn(pg, 'query');
+    let factReads: number;
+    try {
+      expect(await timeline.listFactEntityIdsForEvents(eventIds)).toEqual([shared, ENTITY_ID]);
+      factReads = query.mock.calls.filter(([text]) => text.includes('"facts"')).length;
+    } finally {
+      query.mockRestore();
+    }
+    expect(factReads).toBe(1);
+
+    const context = await enrichEvidenceContext(scopeFor(MEMBER), { eventIds });
+    expect(context.objects.map((object) => object.objectId)).toEqual([shared, ENTITY_ID]);
+    const audited = await pg.query<{ target_id: string }>(
+      `SELECT DISTINCT target_id FROM audit_log WHERE action='event.detail_read' AND actor_user_id=$1`,
+      [MEMBER],
+    );
+    expect(audited.rows).toEqual([{ target_id: SPECIFIC_EVENT }]);
+  });
+
   it('keeps pending board updates for their exactly associated object', async () => {
     const boardId = crypto.randomUUID(),
       boardItemId = crypto.randomUUID(),
@@ -606,7 +643,7 @@ describe('withTeam timeline semantic search', () => {
       ...scope,
       objects: {
         ...scope.objects,
-        getObject: () => Promise.reject(new Error('unavailable')),
+        getObjectWithProposals: () => Promise.reject(new Error('unavailable')),
       },
     };
     const context = await enrichEvidenceContext(failed, { objectIds: [ENTITY_ID] });

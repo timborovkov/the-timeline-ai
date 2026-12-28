@@ -9,13 +9,15 @@ import { and, eq, exists, inArray, or, sql } from 'drizzle-orm';
 
 import { documentProposalEvidenceIsCurrent } from '#src/documents/visibility.js';
 import type { SuggestionContext } from '#src/suggestions/context.js';
+import type { TargetKind } from '#src/suggestions/types.js';
 import { rawEventVisibleToUser } from '#src/visibility.js';
 
-export function pendingItemExistsPredicate() {
+export function pendingItemExistsPredicate(targetKinds?: TargetKind[]) {
   return sql`EXISTS (
     SELECT 1 FROM ${agentSuggestionItems}
     WHERE ${agentSuggestionItems.suggestionId} = ${agentSuggestions.id}
       AND ${agentSuggestionItems.status} = 'pending'
+      ${targetKinds ? sql`AND ${inArray(agentSuggestionItems.targetKind, targetKinds)}` : sql``}
   )`;
 }
 

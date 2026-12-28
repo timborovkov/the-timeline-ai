@@ -17,13 +17,14 @@ import {
   teamBillingAccounts,
   teamMembers,
   teamOnboardingCompletions,
+  teams,
   telegramChatBindings,
   telegramLinkTokens,
   telegramUserTeams,
   userOnboardingDismissals,
 } from '@timeline/db';
 import type { TeamRole } from '@timeline/db/contracts/workspace-access';
-import { and, count, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 
 import { isActiveComp } from '#src/billing/operator.js';
 import { createFirstRunHandlers } from '#src/onboarding/first-run-scope.js';
@@ -177,6 +178,24 @@ export function createOnboardingScope({
   }
 
   return {
+    async isEmailForwarded(): Promise<boolean> {
+      await ensureMember();
+      const [row] = await db
+        .select({
+          forwarded: sql<boolean>`EXISTS (
+            SELECT 1 FROM ${teamOnboardingCompletions}
+            WHERE ${teamOnboardingCompletions.teamId} = ${teamId}
+              AND ${teamOnboardingCompletions.step} = 'email_forwarding'
+          ) OR EXISTS (
+            SELECT 1 FROM ${rawEvents}
+            WHERE ${rawEvents.teamId} = ${teamId} AND ${rawEvents.source} = 'email'
+          )`,
+        })
+        .from(teams)
+        .where(eq(teams.id, teamId));
+      return row?.forwarded ?? false;
+    },
+
     async getChecklistState(): Promise<OnboardingChecklistState> {
       const role = await ensureMember();
       const [
