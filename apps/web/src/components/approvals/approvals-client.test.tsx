@@ -2524,6 +2524,22 @@ describe('ApprovalsClient', () => {
       expect(fakes.acceptSuggestionItemAction).toHaveBeenCalledWith({ itemId: 'older' });
     });
 
+    it('brings every version back when accepting one fails', async () => {
+      const user = userEvent.setup();
+      fakes.acceptSuggestionItemAction.mockResolvedValue({
+        error: 'Could not apply',
+        failedItemIds: ['newer'],
+      });
+      render(createElement(ApprovalsClient, { suggestions: [older, newer] }));
+
+      await user.click(screen.getByRole('button', { name: 'Accept Send the launch brief' }));
+
+      await waitFor(() => {
+        expect(fakes.refresh).toHaveBeenCalled();
+      });
+      expect(screen.getByText('2 versions · Priority: 3 / 1')).toBeTruthy();
+    });
+
     it('keeps proposals with different readers on separate rows', () => {
       render(
         createElement(ApprovalsClient, {

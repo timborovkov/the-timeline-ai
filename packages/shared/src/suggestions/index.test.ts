@@ -9926,6 +9926,48 @@ describe('suggestion scope', () => {
       expect(Object.values(await statuses()).sort()).toEqual(['accepted', 'superseded']);
     });
 
+    it('leaves a newer version for review when an older one is approved automatically', async () => {
+      const sourceId = crypto.randomUUID();
+      const text = 'Please send the launch brief.';
+      await db.insert(rawEvents).values({
+        id: sourceId,
+        teamId: TEAM_ID,
+        source: 'slack',
+        contentText: text,
+        visibility: 'team',
+        occurredAt: new Date('2026-06-01T12:00:00Z'),
+      });
+      const human = withTeam(db as never, TEAM_ID, USER_ID);
+      const older = await human.suggestions.createOrMergeSuggestionBundle({
+        source: 'background',
+        title: 'Launch brief',
+        dedupeKey: 'automatic-version',
+        metadata: { suggestion_model_version: 'test-communication-completeness-v91' },
+        evidence: [{ rawEventId: sourceId, quote: text }],
+        items: [
+          {
+            operation: 'create',
+            targetKind: 'task',
+            title: 'Send the launch brief',
+            dedupeKey: 'automatic-version:item',
+            evidenceRawEventIds: [sourceId],
+            proposedPayload: { canonicalName: 'Send the launch brief', ownerUserId: USER_ID },
+          },
+        ],
+      });
+      const olderId = older.items[0]?.id ?? '';
+      const newer = await proposeVersion(human, 'b', { ownerUserId: REVIEWER_ID });
+      await db.execute(sql`UPDATE agent_suggestion_items
+        SET updated_at = TIMESTAMPTZ '2026-06-01 12:00:00.123456+00' WHERE id = ${olderId}`);
+
+      await withTeam(db as never, TEAM_ID, '00000000-0000-0000-0000-000000000000', {
+        skipMembershipCheck: true,
+        recordMaintenanceWorker: true,
+      }).suggestions.applyPendingRecordMaintenance([olderId]);
+
+      expect(await statuses()).toEqual({ [olderId]: 'accepted', [newer.itemId]: 'pending' });
+    });
+
     it('honours an older version the reviewer picks and retires the newer one', async () => {
       const scope = withTeam(db as never, TEAM_ID, USER_ID);
       const older = await proposeVersion(scope, 'a', { dueAt: '2026-08-03T10:00:00.000Z' });
@@ -9983,10 +10025,14 @@ describe('suggestion scope', () => {
           },
         ],
       });
-    const older = await update('older', { priority: 1, dueAt: '2026-08-03T10:00:00.000Z' });
-    const newer = await update('newer', { priority: 3 });
+    const older = await update('older', {
+      priority: 1,
+      dueAt: '2026-08-03T10:00:00.000Z',
+      metadata: { description: 'Old wording' },
+    });
+    const newer = await update('newer', { priority: 3, metadata: { description: 'New wording' } });
 
-    for (const bundle of [older, newer])
+    for (const bundle of [newer, older])
       await expect(scope.suggestions.acceptAll(bundle.id)).resolves.toMatchObject({
         accepted: 1,
         failed: 0,
@@ -9995,6 +10041,7 @@ describe('suggestion scope', () => {
     await expect(scope.objects.getObject(task.id)).resolves.toMatchObject({
       priority: 3,
       dueAt: new Date('2026-08-03T10:00:00.000Z'),
+      metadata: { description: 'New wording' },
     });
   });
 

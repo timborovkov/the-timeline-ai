@@ -585,7 +585,9 @@ async function reconcileAcceptedItem(
     );
 
   for (const candidate of candidateRows) {
+    // Only a reviewer's choice settles the other versions; automatic approval made none.
     const otherVersion =
+      !ctx.recordMaintenanceWorker &&
       areTaskVersions(candidate.item, item) &&
       sameAudience(candidate.suggestion, acceptedSuggestion);
     if (

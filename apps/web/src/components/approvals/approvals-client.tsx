@@ -890,7 +890,12 @@ export function ApprovalsClient({
               ? (result.failedItemIds ?? []).filter((id) => optimisticIds.has(id))
               : [];
           const restoreItemIds = failedItemIds.length > 0 ? failedItemIds : optimisticItemIds;
-          restoreItems(restoreItemIds);
+          // A failed choice retires no other version, so the whole row returns.
+          restoreItems(
+            restoreItemIds.flatMap(
+              (id) => versions.get(id)?.map((version) => version.item.id) ?? [id],
+            ),
+          );
           markActionFailures(restoreItemIds);
           dispatch({ type: 'setError', error: result.error });
         }

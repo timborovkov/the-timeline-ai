@@ -37,10 +37,14 @@ export function createMemberMatcher(
     const [first, ...rest] = wanted.split(/\s+/);
     if (!first || rest.length === 0) return null;
     const shortProfiles = members.filter((member) => {
-      const localPart = member.email.toLowerCase().split('@')[0] ?? '';
+      if (member.name?.trim().toLowerCase() !== first) return false;
+      const parts = (member.email.toLowerCase().split('@')[0] ?? '').split(/[._+\-\d]+/);
+      const surname = rest.join('');
+      const joined = parts.join('');
       return (
-        member.name?.trim().toLowerCase() === first &&
-        rest.every((token) => token.length >= 2 && localPart.includes(token))
+        rest.every((token) => token.length >= 2 && parts.includes(token)) ||
+        (surname.length >= 2 &&
+          (joined === `${first}${surname}` || joined === `${first.charAt(0)}${surname}`))
       );
     });
     return shortProfiles.length === 1 ? (shortProfiles[0]?.userId ?? null) : null;
