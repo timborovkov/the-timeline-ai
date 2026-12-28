@@ -45,7 +45,7 @@
     "reset:objects": "bun --conditions=development src/scripts/reset-objects.ts"
   },
   "dependencies": {
-    "@daytonaio/sdk": "^0.242.0",
+    "@daytonaio/sdk": "^0.244.0",
     "@sentry/node": "^11.29.0",
     "@timeline/db": "workspace:*",
     "@timeline/shared": "workspace:*",
