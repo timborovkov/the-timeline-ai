@@ -176,10 +176,13 @@ jobs:
           done
           echo 'All static checks passed'
 
-  full-tests:
-    name: Full test suite
-    if: github.base_ref == 'production' || github.ref == 'refs/heads/production' || github.event_name == 'workflow_dispatch'
+  tests:
+    name: Tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -188,7 +191,53 @@ jobs:
         uses: ./.github/actions/setup-workspace
 
       - name: Unit and integration tests
-        run: bun run test
+        run: bun run test --shard=${{ matrix.shard }}/4
+
+  postgres-tests:
+    name: Postgres driver tests and reconciliation evals
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: timeline
+          POSTGRES_PASSWORD: timeline
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U timeline"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      # PGlite uses a different driver, so these run on the one production uses.
+      - name: Postgres driver tests
+        env:
+          TEST_POSTGRES_URL: postgres://timeline:timeline@127.0.0.1:5432/timeline
+        run: bun run test:postgres
 
       - name: Reconciliation evals
         run: bun run test:reconciliation-eval
+
+  # Required status check name for branch protection. Gates on the parallel jobs.
+  full-tests:
+    name: Full test suite
+    needs: [tests, postgres-tests]
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - name: Require every test job
+        run: |
+          set -euo pipefail
+          for result in '${{ needs.tests.result }}' '${{ needs.postgres-tests.result }}'; do
+            if [ "$result" != 'success' ]; then
+              echo "Test dependency finished as: $result"
+              exit 1
+            fi
+          done
+          echo 'All tests passed'

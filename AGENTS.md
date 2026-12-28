@@ -72,7 +72,7 @@ Track active maintainer work in its GitHub issue. External proposals use the con
 
 Navigation inside the app should feel immediate. No check measures this, so each change has to hold the line itself.
 
-- The app shell renders on every navigation. Anything the layout or the auth proxy loads is paid on every click: keep it to small, indexed reads, load detail only on the page that shows it, and share a lookup within a request through React `cache()` instead of repeating it.
+- The auth proxy runs on every navigation. The app shell renders on hard loads, refreshes and every server action that revalidates, so anything the layout loads is paid on each mutation: keep both to small, indexed reads, load detail only on the page that shows it, and share a lookup within a request through React `cache()` instead of repeating it.
 - A query that reads rows in proportion to a workspace's history does not belong on the shell, Home or any list's first render. Aggregate or filter in SQL, and add the index in the same change.
 - A server action that revalidates already returns the re-rendered page. Do not follow it with `router.refresh()`; refresh only after a failure or after a route-handler fetch.
 - Show the result of a mutation at once with optimistic state and roll it back on failure. A control must not wait for the server to show what the person just chose.

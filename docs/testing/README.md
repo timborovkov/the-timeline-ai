@@ -94,13 +94,14 @@ remove the only test for a behavior, add a behavioral one or record the gap in
 
 - `main` is the development branch. PRs require `Static checks`, which depends
   on the parallel format, typecheck, lint+knip, and runtime-smoke/doctor jobs.
+- `Full test suite` (offline unit/integration tests in parallel shards,
+  Postgres driver tests and reconciliation evals) runs on every PR and push.
 - `production` is the release branch. PRs require both `Static checks` and
-  `Full test suite` (offline unit/integration tests and reconciliation evals),
-  with an up-to-date branch and resolved review threads. Direct pushes,
+  `Full test suite`, with an up-to-date branch and resolved review threads. Direct pushes,
   force pushes, and deletion are blocked; release through a PR from `main`.
-- Full tests also run on production pushes and manual CI dispatches. Superseded
-  PR runs are cancelled. Browser E2E remains a separate manual workflow.
-  Redis is only attached to jobs that need a live instance (runtime smoke).
+- Superseded PR runs are cancelled. Browser E2E remains a separate manual
+  workflow. Redis and PostgreSQL are only attached to jobs that need a live
+  instance.
 - Railway must follow `production` after the operator switches its source branch.
   Changing repository branch policy does not change Railway configuration.
 
@@ -142,6 +143,12 @@ model without creating board items or approvals. Cases cover inclusion, affirmat
 removal, uncertainty and hostile source text.
 
 Use `bun` only. Do not use `pnpm`, `npm`, or `yarn`.
+
+Most database tests use PGlite, whose driver accepts values and reports errors
+that postgres.js does not. When behavior depends on parameter encoding, error
+codes or concurrent locks, write a `*.postgres.test.ts` with
+[the Postgres fixture](../../packages/shared/src/test/postgres.ts) and run it
+with `TEST_POSTGRES_URL=<local disposable server> bun run test:postgres`.
 
 Offline test execution is declared in `scripts/testing/manifest.json`: each file
 gets a fresh process by default; `isolation: "registration"` or `"batch"` (with
