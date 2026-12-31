@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { SentryCli } from '@sentry/cli/js/index.js';
+
+import { getPath } from '@sentry/cli';
 
 const required = ['SENTRY_AUTH_TOKEN', 'SENTRY_ORG', 'SENTRY_PROJECT'];
 const missing = required.filter((name) => !process.env[name]);
@@ -23,27 +24,21 @@ if (distDirs.length === 0) {
   process.exit(0);
 }
 
-const baseArgs = [
-  '--org',
-  process.env.SENTRY_ORG,
-  '--project',
-  process.env.SENTRY_PROJECT,
-  '--auth-token',
-  process.env.SENTRY_AUTH_TOKEN,
-];
+const target = `${process.env.SENTRY_ORG}/${process.env.SENTRY_PROJECT}`;
+const releaseArgs = process.env.SENTRY_RELEASE ? ['--release', process.env.SENTRY_RELEASE] : [];
 
-if (process.env.SENTRY_RELEASE) {
-  baseArgs.push('--release', process.env.SENTRY_RELEASE);
+// Both commands fail when a directory holds no source maps.
+for (const distDir of distDirs) {
+  runSentryCli(['sourcemaps', 'inject', distDir]);
+  runSentryCli(['sourcemaps', 'upload', ...releaseArgs, target, distDir]);
 }
 
-runSentryCli(['sourcemaps', 'inject', ...baseArgs, ...distDirs]);
-runSentryCli(['sourcemaps', 'upload', ...baseArgs, '--validate', '--strict', ...distDirs]);
-
+// The CLI ships as a script with a Node shebang; the build image only has Bun.
 function runSentryCli(args) {
-  const result = spawnSync(SentryCli.getPath(), args, {
+  const result = spawnSync(process.execPath, [getPath(), ...args], {
     cwd: root,
     stdio: 'inherit',
-    env: process.env,
+    env: { ...process.env, SENTRY_CLI_NO_TELEMETRY: '1' },
   });
   if (result.error) {
     console.error(`[sentry] failed to run sentry-cli: ${result.error.message}`);
