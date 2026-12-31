@@ -32,6 +32,11 @@ for reproducible, non-sensitive defects. Use only your own or synthetic data.
 Remove customer content, personal data, credentials, tokens, invite links,
 signed URLs, private URLs, and identifiers.
 
+Maintainers set the priority when they triage an issue. `priority: critical` is an
+outage, data loss or a security or privacy breach; `high` has significant user
+impact or a hard deadline; `medium` is normal planning; `low` is minor. An issue
+without a priority label has not been triaged.
+
 Report vulnerabilities privately under [SECURITY.md](./SECURITY.md). Do not open
 a public issue or pull request containing an unpatched vulnerability or working
 exploit.

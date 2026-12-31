@@ -88,7 +88,7 @@ going through `withTeam`. Name the rule in the title.
 Do not export code only so a test can reach it; Knip treats test-only exports as
 dead code. When you remove a structural test, no replacement is needed. When you
 remove the only test for a behavior, add a behavioral one or record the gap in
-[the roadmap](../../todo.md).
+[a GitHub issue](https://github.com/timborovkov/the-timeline-ai/issues).
 
 ## Branch and release CI
 
@@ -161,7 +161,7 @@ when changing this manifest.
 
 ## Local setup and test isolation
 
-Follow [local setup](../setup/local.md) for dependencies, disposable services and E2E fixture requirements. Run a selected file with `bun run test <path-fragment>`. A suite existing does not prove every scenario is covered. Missing product coverage belongs in [the roadmap](../../todo.md); do not keep a second testing backlog.
+Follow [local setup](../setup/local.md) for dependencies, disposable services and E2E fixture requirements. Run a selected file with `bun run test <path-fragment>`. A suite existing does not prove every scenario is covered. Missing product coverage belongs in [a GitHub issue](https://github.com/timborovkov/the-timeline-ai/issues); do not keep a second testing backlog.
 
 ## Live evaluation
 

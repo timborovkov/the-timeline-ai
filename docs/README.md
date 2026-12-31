@@ -14,7 +14,7 @@ Read the document for the task at hand. Current behavior, future work and histor
 
 - [Product brief and positioning](product-brief.md): audience, primary problem,
   direct-connector comparison, working public copy and evidence still needed.
-- [Glossary](../CONTEXT.md), [open work](../todo.md).
+- [Glossary](../CONTEXT.md), [open work](https://github.com/timborovkov/the-timeline-ai/issues), [conditional work](../todo.md).
 - [Memory engine](relational-memory.md), [domain ownership](architecture/ownership.md), [Drive lifecycle](architecture/drive.md), [billing contract](architecture/billing.md).
 - [Website sources](websites.md).
 - [Objects and boards](objects.md), [calendar](calendar.md), [captured files](captured-files.md), [agent coworkers](agent-coworkers.md).
@@ -32,7 +32,7 @@ Read the document for the task at hand. Current behavior, future work and histor
 
 ## Documentation maintenance
 
-Each fact has one owner: policy in the security standard, provider facts in the register, unresolved controls in the gap register, procedures in runbooks, product tasks in `todo.md`, decisions in ADRs, and external observations in dated evidence. Link to the owner; do not maintain copied checklists or status tables.
+Each fact has one owner: policy in the security standard, provider facts in the register, unresolved controls in the gap register, procedures in runbooks, product tasks in GitHub issues, conditional work in `todo.md`, decisions in ADRs, and external observations in dated evidence. Link to the owner; do not maintain copied checklists or status tables.
 
 Product positioning and working public copy belong in [the product brief](product-brief.md).
 Public design guidance links to it for the audience and narrative; technical
@@ -40,7 +40,7 @@ contracts continue to own behavior, authority and rollout. Runtime copy is edite
 in its feature or shared source, then propagated through the public document
 registry. A positioning decision does not establish that the site was updated.
 
-Remove completed roadmap items in the completing change. Ordinary implementation/test/merge history stays in Git, PRs and CI. Preserve historical material only when it contains unique decision or external evidence; label its date and scope.
+Close completed issues and remove met conditions from `todo.md` in the completing change. Ordinary implementation/test/merge history stays in Git, PRs and CI. Preserve historical material only when it contains unique decision or external evidence; label its date and scope.
 
 Use Markdown for internal authoring. Product email templates, public app content and the distributed Timeline skill are runtime artifacts with their own validation. Bundled third-party skills retain attribution and package structure; update them deliberately from their provenance rather than hand-merging reference files.
 

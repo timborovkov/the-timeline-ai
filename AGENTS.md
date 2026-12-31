@@ -20,7 +20,7 @@ A local reason the code cannot show goes in a short nearby comment. Use `docs/` 
 
 When a documented decision or constraint changes, rewrite or remove the affected text. Do not append another account of the new behavior. A new page needs a distinct, durable reason to exist.
 
-Keep `todo.md` open-only: remove completed items in the completing change. Never infer deployment, provider settings, legal approval or completed deletion from source code; keep unresolved evidence gaps explicit. Prefer Markdown for internal authoring. At handoff, apply `document-release` to affected docs and inbound links; a full documentation audit only when asked or when a concrete cross-cutting change requires one.
+Track open work in GitHub issues. `todo.md` holds only work waiting on a decision or dependency: open an issue and remove the row when its condition is met. Never infer deployment, provider settings, legal approval or completed deletion from source code; keep unresolved evidence gaps explicit. Prefer Markdown for internal authoring. At handoff, apply `document-release` to affected docs and inbound links; a full documentation audit only when asked or when a concrete cross-cutting change requires one.
 
 ## Validation and delivery
 
@@ -48,6 +48,12 @@ UI changes need before/after images. Motion or timing changes need a short video
 One request is one pull request. Split only when asked. Outside contributions follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
 When babysitting a pull request, act on what is new and end the turn. Do not poll or sleep. Verify each bot finding against the source, fix real ones, and dismiss false positives with a written reason. Stay quiet when nothing is new. Stop when required checks are green on the latest commit.
+
+## Issues
+
+Agents must use the matching [issue form](.github/ISSUE_TEMPLATE) for every issue they open: bug report, feature or improvement, or maintainer task. The GitHub CLI and API do not apply the forms, so read the form, use its field labels as `##` headings, fill every required field and add its labels.
+
+Before opening one, search open and closed issues for a duplicate. Record blockers as GitHub issue dependencies, not only in the text. When working for a maintainer, add one `priority:` label using the levels in [CONTRIBUTING.md](CONTRIBUTING.md). Issues are public: the rules on sensitive information below apply.
 
 ## Plans and work artifacts
 
