@@ -16,6 +16,6 @@ This page holds only work that waits on a decision or dependency. When a conditi
 | C6 | DCR registrations accumulate without grants. | Bounded cleanup of unused clients without deleting active grants or token evidence. |
 | C7 | A CRM/provider app listing is approved as product scope. | Separate reversible encrypted provider credentials and uninstall lifecycle; update disclosures before enabling write-back. Never reuse hashed MCP-server grants. |
 | C8 | Duplicate canonical names within a user-authored object type are needed. | Revisit the partial uniqueness constraint with migration-safe semantics; the current index and UI disambiguation remain intentional. |
-| C9 | Extend board imports after [live provider acceptance](https://github.com/timborovkov/the-timeline-ai/issues/798). | Evaluate monday.com items using an explicit status-column mapping where needed. Attio is the next CRM candidate. See [integration surfaces](docs/integration-surfaces.md#give-a-native-source-a-board-workflow). |
+| C9 | Extend board imports after [live provider acceptance](https://github.com/timborovkov/the-timeline-ai/issues/798). | Evaluate monday.com items using an explicit status-column mapping where needed. Attio is the next CRM candidate. Consider further CRM adapters for captured-work evidence at the same time. See [integration surfaces](docs/integration-surfaces.md#give-a-native-source-a-board-workflow). |
 
 Recurring backups, rotation, capacity review and isolation checks are procedures in [operations](docs/operations.md), not permanently unchecked roadmap entries.
