@@ -39,9 +39,10 @@ export default tseslint.config(
         'error',
         { allowNumber: true, allowBoolean: true },
       ],
-      // typescript-eslint 8.73+ ships this in strictTypeChecked, but bun lint
+      // typescript-eslint 8.73+ ships these in strictTypeChecked, but bun lint
       // cannot run type-aware rules implemented in JavaScript yet.
       '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
+      '@typescript-eslint/no-unused-destructure-type-properties': 'off',
       eqeqeq: ['error', 'always'],
       'no-console': ['warn', { allow: ['warn', 'error'] }],
       // Bun loads the built-in import plugin via bunfig.toml [lint].plugins.
