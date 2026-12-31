@@ -98,8 +98,10 @@ remove the only test for a behavior, add a behavioral one or record the gap in
 - `Full test suite` (offline unit/integration tests in parallel shards,
   Postgres driver tests and reconciliation evals) runs on every PR, including stacked PRs
   that target another feature branch, and on pushes to `main` and `production`.
-- `production` is the release branch. PRs require both `Static checks` and
-  `Full test suite`, and also run the browser E2E workflow. Release through a PR
+- `production` is the release branch. PRs require `Static checks`,
+  `Full test suite` and both browser E2E jobs, `Playwright E2E` and
+  `Production-ish web smoke`. Renaming a required job blocks every release until
+  the `production` ruleset uses the new name. Release through a PR
   from `main`. It uses a merge commit: a squash would leave the branches without
   shared history, and the next release would conflict.
 - Both branches require resolved review threads and block direct pushes, force
