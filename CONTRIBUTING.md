@@ -93,15 +93,18 @@ fork stay as single PRs.
 
 ## Review
 
-CodeRabbit reviews every pull request automatically, including drafts and each
-new commit. Do not tag `@coderabbitai` or `@codex` to request a review.
+CodeRabbit does not review this repository automatically, because it limits
+automatic reviews to public repositories with at least 10 stars. A maintainer
+starts each review with the "Trigger review" checkbox in CodeRabbit's PR comment.
+Do not tag `@coderabbitai` or `@codex` to request one.
 
 Before marking a PR ready:
 
-1. Wait for CodeRabbit's review of the current head.
+1. Ask a maintainer to start CodeRabbit's review, and wait for it to cover the
+   current head.
 2. Address actionable findings yourself. Verify each one first, and reply with
    evidence when you disagree.
-3. Rerun checks affected by the fixes. New commits are reviewed again automatically.
+3. Rerun checks affected by the fixes, and ask for another review of new commits.
 4. Repeat until no actionable findings remain.
 
 The PR's author or agent makes the fixes: do not use CodeRabbit's fix commands or
