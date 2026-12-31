@@ -49,6 +49,12 @@ One request is one pull request. Split only when asked. Outside contributions fo
 
 When babysitting a pull request, act on what is new and end the turn. Do not poll or sleep. Verify each bot finding against the source, fix real ones, and dismiss false positives with a written reason. Stay quiet when nothing is new. Stop when required checks are green on the latest commit.
 
+## Issues
+
+Agents must use the matching [issue form](.github/ISSUE_TEMPLATE) for every issue they open: bug report, feature or improvement, or maintainer task. The GitHub CLI and API do not apply the forms, so read the form, use its field labels as `##` headings, fill every required field and add its labels.
+
+Before opening one, search open and closed issues for a duplicate. Record blockers as GitHub issue dependencies, not only in the text. When working for a maintainer, add one `priority:` label using the levels in [CONTRIBUTING.md](CONTRIBUTING.md). Issues are public: the rules on sensitive information below apply.
+
 ## Plans and work artifacts
 
 Do not commit implementation plans, research notes, or agent scratch files. Keep temporary material outside the worktree.

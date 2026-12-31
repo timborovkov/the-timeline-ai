@@ -40,6 +40,13 @@ body:
       required: true
 
   - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: Who does this affect, how often, and is there a workaround or deadline? Maintainers use this to set the priority.
+      placeholder: Every member who opens Calendar, daily. No workaround.
+
+  - type: textarea
     id: environment
     attributes:
       label: Environment

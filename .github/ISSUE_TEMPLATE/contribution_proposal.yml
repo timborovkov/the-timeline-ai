@@ -1,5 +1,7 @@
 name: Feature or improvement
 description: Suggest a feature or improvement
+labels:
+  - enhancement
 body:
   - type: markdown
     attributes:
@@ -29,6 +31,13 @@ body:
       placeholder: What should be true when this is complete?
     validations:
       required: true
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: Who does this affect, how often, and is there a workaround or deadline? Maintainers use this to set the priority.
+      placeholder: Every member who opens Calendar, daily. No workaround.
 
   - type: textarea
     id: scope

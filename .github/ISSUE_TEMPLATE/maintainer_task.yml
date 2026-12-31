@@ -1,0 +1,37 @@
+name: Maintainer task
+description: For maintainers. Track a release check, operating task or other planned work
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For maintainers and their agents. To report a problem or suggest an improvement, use the other forms.
+        This issue is public. Leave out personal/customer data, credentials, private links and
+        sensitive operational details.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is missing or unverified, and why it matters. Link the owning document instead of copying it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Outcomes that can be checked, not implementation steps.
+      placeholder: |
+        - [ ] …
+        - [ ] …
+    validations:
+      required: true
+
+  - type: textarea
+    id: linked
+    attributes:
+      label: Linked work
+      description: Related issues. Also record blockers as GitHub issue dependencies.
+      placeholder: |
+        - Blocked by #…
+        - Related to #…
