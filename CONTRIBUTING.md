@@ -79,6 +79,18 @@ Use the [PR template](.github/pull_request_template.md).
 Never include production data, customer content, credentials, tokens, private
 logs, or screenshots containing sensitive information.
 
+### Stacked pull requests
+
+Maintainers split larger work into a stack with the official
+[`gh stack`](https://github.com/github/gh-stack) extension. The bottom PR targets
+`main` and each PR above targets the branch below it. Every PR must make sense
+and pass checks on its own.
+
+Use the extension rather than setting base branches by hand. PRs in a GitHub stack
+follow the rules of `main`; a hand-made PR into a feature branch has no protection.
+Merge from the bottom up. Stacks do not work across forks, so contributions from a
+fork stay as single PRs.
+
 ## Review
 
 CodeRabbit reviews every pull request automatically, including drafts and each

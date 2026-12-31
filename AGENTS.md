@@ -45,7 +45,7 @@ The body states the problem in a sentence or two, then how it was fixed. When an
 
 UI changes need before/after images. Motion or timing changes need a short video. Upload that evidence on the pull request. Do not commit screenshots or other assets that exist only for review.
 
-One request is one pull request. Split only when asked. Outside contributions follow [CONTRIBUTING.md](CONTRIBUTING.md).
+Prefer stacked pull requests: when a request has parts that can be reviewed separately, give each its own branch and target the branch below it. A small change stays one pull request. [CONTRIBUTING.md](CONTRIBUTING.md#stacked-pull-requests) has the procedure. Outside contributions follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
 When babysitting a pull request, act on what is new and end the turn. Do not poll or sleep. Verify each bot finding against the source, fix real ones, and dismiss false positives with a written reason. Stay quiet when nothing is new. Stop when required checks are green on the latest commit.
 
