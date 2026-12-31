@@ -4,8 +4,8 @@ name: CI
 on:
   push:
     branches: [main, production]
+  # No base filter: a stacked PR targets the branch below it and still needs CI.
   pull_request:
-    branches: [main, production]
   workflow_dispatch:
 
 concurrency:

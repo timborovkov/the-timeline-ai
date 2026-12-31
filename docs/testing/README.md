@@ -93,15 +93,23 @@ remove the only test for a behavior, add a behavioral one or record the gap in
 ## Branch and release CI
 
 - `main` is the development branch. PRs require `Static checks`, which depends
-  on the parallel format, typecheck, lint+knip, and runtime-smoke/doctor jobs.
+  on the parallel format, typecheck, lint+knip, and runtime-smoke/doctor jobs,
+  and merge by squash.
 - `Full test suite` (offline unit/integration tests in parallel shards,
-  Postgres driver tests and reconciliation evals) runs on every PR and push.
+  Postgres driver tests and reconciliation evals) runs on every PR, including stacked PRs
+  that target another feature branch, and on pushes to `main` and `production`.
 - `production` is the release branch. PRs require both `Static checks` and
-  `Full test suite`, with an up-to-date branch and resolved review threads. Direct pushes,
-  force pushes, and deletion are blocked; release through a PR from `main`.
-- Superseded PR runs are cancelled. Browser E2E remains a separate manual
-  workflow. Redis and PostgreSQL are only attached to jobs that need a live
-  instance.
+  `Full test suite`, and also run the browser E2E workflow. Release through a PR
+  from `main`. It uses a merge commit: a squash would leave the branches without
+  shared history, and the next release would conflict.
+- Both branches require resolved review threads and block direct pushes, force
+  pushes and deletion. Neither requires the PR branch to be up to date.
+- Browser E2E does not run on PRs into `main`. Dispatch the `E2E` workflow on the
+  branch when a change needs it.
+- Auto-merge waits only for required checks and resolved threads. Check
+  `Full test suite` yourself before enabling it on a PR into `main`.
+- Superseded PR runs are cancelled. Redis and PostgreSQL are only attached to
+  jobs that need a live instance.
 - Railway must follow `production` after the operator switches its source branch.
   Changing repository branch policy does not change Railway configuration.
 

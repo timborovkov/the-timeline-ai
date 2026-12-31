@@ -1,7 +1,17 @@
 name: E2E
 
+# Runs on release PRs. PRs into main skip it; dispatch it on a branch when needed.
 on:
+  pull_request:
+    branches: [production]
   workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   e2e:

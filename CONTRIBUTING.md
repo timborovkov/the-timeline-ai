@@ -84,17 +84,32 @@ Use the [PR template](.github/pull_request_template.md).
 Never include production data, customer content, credentials, tokens, private
 logs, or screenshots containing sensitive information.
 
+### Stacked pull requests
+
+Maintainers split larger work into a stack with the official
+[`gh stack`](https://github.com/github/gh-stack) extension. The bottom PR targets
+`main` and each PR above targets the branch below it. Every PR must make sense
+and pass checks on its own.
+
+Use the extension rather than setting base branches by hand. PRs in a GitHub stack
+follow the rules of `main`; a hand-made PR into a feature branch has no protection.
+Merge from the bottom up. Stacks do not work across forks, so contributions from a
+fork stay as single PRs.
+
 ## Review
 
-CodeRabbit reviews every pull request automatically, including drafts and each
-new commit. Do not tag `@coderabbitai` or `@codex` to request a review.
+CodeRabbit does not review this repository automatically, because it limits
+automatic reviews to public repositories with at least 10 stars. A maintainer
+starts each review with the "Trigger review" checkbox in CodeRabbit's PR comment.
+Do not tag `@coderabbitai` or `@codex` to request one.
 
 Before marking a PR ready:
 
-1. Wait for CodeRabbit's review of the current head.
+1. Ask a maintainer to start CodeRabbit's review, and wait for it to cover the
+   current head.
 2. Address actionable findings yourself. Verify each one first, and reply with
    evidence when you disagree.
-3. Rerun checks affected by the fixes. New commits are reviewed again automatically.
+3. Rerun checks affected by the fixes, and ask for another review of new commits.
 4. Repeat until no actionable findings remain.
 
 The PR's author or agent makes the fixes: do not use CodeRabbit's fix commands or
